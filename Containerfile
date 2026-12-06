@@ -7,7 +7,7 @@
 
 # Base images are pinned by digest, so CI's layer cache stays valid until
 # Dependabot proposes a new one.
-FROM docker.io/library/node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS web
+FROM docker.io/library/node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund --loglevel=error
@@ -22,7 +22,7 @@ RUN npm run build
 # static by default. TLS roots are compiled in (webpki-roots): the image has
 # no certificate store. sqlx checks queries against the committed cache in
 # server/.sqlx, no database needed.
-FROM docker.io/library/rust:1.100-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS chef
+FROM docker.io/library/rust:1.100-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 AS chef
 RUN apk add --no-cache gcc musl-dev make perl
 RUN cargo install cargo-chef --version 0.1.78 --locked
 WORKDIR /src/server
