@@ -8,9 +8,10 @@
 	import Failure from './Failure.svelte';
 	import Field from './Field.svelte';
 	import RowForm from './RowForm.svelte';
+	import RowStatus from './RowStatus.svelte';
 	import SplitLines from './SplitLines.svelte';
 	import Tags from './Tags.svelte';
-	import { today } from '../dates';
+	import { dayName, today } from '../dates';
 	import DateField from './dates/DateField.svelte';
 	import { forgetReference, reference, sorted, type Reference } from '../reference';
 	import {
@@ -33,7 +34,7 @@
 	}: {
 		/** The transaction to edit, or `null` for a new one. */
 		id: string | null;
-		/** A new one: like this transaction, dated today. */
+		/** A new one: like this transaction, until changed (`differsFrom`). */
 		copy?: string;
 		/** A new one: from this account. */
 		account?: string;
@@ -48,10 +49,12 @@
 	let ref: Reference | null = $state(null);
 	let draft: Draft | null = $state(null);
 	let tx: Transaction | null = $state(null);
+	/** The transaction a new one was copied from, as it was. */
+	let original: Draft | null = $state(null);
 	let etag = $state('');
 	// Shown from the first save on, and updated as the draft changes.
 	let tried = $state(false);
-	let issues = $derived(tried && draft && ref ? problems(draft, ref) : []);
+	let issues = $derived(tried && draft && ref ? problems(draft, ref, original ?? undefined) : []);
 	let failure: unknown = $state(null);
 	let busy = $state(false);
 	let lines: SplitLines | undefined = $state();
@@ -66,6 +69,7 @@
 	async function load() {
 		failure = null;
 		draft = null;
+		original = null;
 		tried = false;
 		try {
 			const r = await reference();
@@ -75,8 +79,9 @@
 				tx = got.tx;
 				draft = fromTransaction(got.tx, r);
 			} else if (copy) {
-				const d = fromTransaction((await get(copy)).tx, r);
-				draft = { ...d, date: today(), externalRefs: [] };
+				const got = (await get(copy)).tx;
+				original = fromTransaction(got, r);
+				draft = { ...fromTransaction(got, r), externalRefs: [] };
 			} else {
 				const d = blankDraft(household(r), today());
 				if (account && r.accounts.has(account)) d.splits[0].from.account = account;
@@ -92,7 +97,7 @@
 	async function save() {
 		if (!draft || !ref) return;
 		tried = true;
-		if (problems(draft, ref).length) return;
+		if (problems(draft, ref, original ?? undefined).length) return;
 		busy = true;
 		failure = null;
 		try {
@@ -141,15 +146,30 @@
 	}
 </script>
 
+{#snippet fresh()}
+	<RowStatus
+		tone="open"
+		state="New"
+		words={original ? 'New transaction, copy of' : 'New transaction'}
+	>
+		{#if original}{dayName(original.date)} {original.description}{/if}
+	</RowStatus>
+{/snippet}
+
 {#if draft && ref}
 	<RowForm
-		label={creating ? 'Add transaction' : `Edit ${tx?.description ?? 'transaction'}`}
+		label={creating
+			? original
+				? `New transaction, copy of ${dayName(original.date)} ${original.description}`
+				: 'New transaction'
+			: `Edit ${tx?.description ?? 'transaction'}`}
 		{busy}
 		{issues}
 		{failure}
 		onsave={save}
 		oncancel={() => onclose()}
 		onreload={load}
+		status={creating ? fresh : undefined}
 	>
 		<Field label="Date" id="{uid}-date">
 			<DateField id="{uid}-date" bind:value={draft.date} required />

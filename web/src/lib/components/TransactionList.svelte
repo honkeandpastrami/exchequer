@@ -55,6 +55,8 @@
 	let top: HTMLElement | undefined = $state();
 	/** Bumped when a transaction is added, so the list shows it. */
 	let reloads = $state(0);
+	/** The transaction last added, and what it was copied from: marked in the list until a reload. */
+	let fresh: { id: string; from?: string } | undefined = $state();
 	// One account's complete history (dates aside): it gets a running balance.
 	let history = $derived(
 		filters.account_id?.length === 1 &&
@@ -80,8 +82,11 @@
 
 	/** The form at the top closed: a saved transaction shows in the list. */
 	function added(change?: { saved?: Schemas['Transaction'] }) {
+		const from = adding?.copy;
 		adding = null;
-		if (change?.saved) reloads++;
+		if (!change?.saved) return;
+		fresh = { id: change.saved.id, from };
+		reloads++;
 	}
 
 	async function copyAsNew(id: string) {
@@ -216,6 +221,7 @@
 			balance={!only && history}
 			open={only ?? undefined}
 			oncopy={copyAsNew}
+			added={fresh}
 		/>
 	{/key}
 {:catch error}

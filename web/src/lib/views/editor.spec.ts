@@ -5,6 +5,7 @@ import {
 	OUTSIDE,
 	blankDraft,
 	blankSplit,
+	differsFrom,
 	fromTransaction,
 	legOf,
 	legText,
@@ -15,6 +16,7 @@ import {
 	splitTotals,
 	toRequest,
 	UNKNOWN,
+	type Draft,
 	type SplitDraft
 } from './editor';
 
@@ -116,6 +118,63 @@ describe('editor checks', () => {
 			'Split 2: choose both sides, at least one of them your account.',
 			'Split 2: the amount must be more than zero.'
 		]);
+	});
+});
+
+describe('a copy', () => {
+	const original = (): Draft => ({
+		...blankDraft('usd', '2026-03-01'),
+		description: 'Lunch',
+		notes: 'with Sam',
+		tags: ['work'],
+		splits: [split('alex', 'Grocer', { quantity: '12.50', category: 'food', purpose: 'p-alex' })]
+	});
+
+	it("can't be saved as it was copied", () => {
+		const o = original();
+		expect(differsFrom(original(), o)).toBe(false);
+		expect(problems(original(), ref, o)).toEqual([
+			'Change something first: this is the same as the original.'
+		]);
+		const d = { ...original(), date: '2026-03-02' };
+		expect(problems(d, ref, o)).toEqual([]);
+	});
+
+	it('differs by its date, description, sides, amount, currency, category or who it is for', () => {
+		const o = original();
+		const changed = (more: Partial<SplitDraft>) => ({
+			...original(),
+			splits: [{ ...original().splits[0], ...more }]
+		});
+		expect(differsFrom({ ...original(), date: '2026-04-01' }, o)).toBe(true);
+		expect(differsFrom({ ...original(), description: 'Dinner' }, o)).toBe(true);
+		expect(differsFrom(changed({ from: { account: 'sam', outside: '' } }), o)).toBe(true);
+		expect(differsFrom(changed({ to: { account: OUTSIDE, outside: 'Bakery' } }), o)).toBe(true);
+		expect(differsFrom(changed({ quantity: '12.51' }), o)).toBe(true);
+		expect(differsFrom(changed({ commodity: 'eur' }), o)).toBe(true);
+		expect(differsFrom(changed({ converted: true, toCommodity: 'eur', toQuantity: '11' }), o)).toBe(
+			true
+		);
+		expect(differsFrom(changed({ category: 'fun' }), o)).toBe(true);
+		expect(differsFrom(changed({ purpose: 'p-sam' }), o)).toBe(true);
+	});
+
+	it('differs by a split added or removed', () => {
+		const o = original();
+		const more = { ...original(), splits: [...original().splits, split('alex', 'Grocer')] };
+		expect(differsFrom(more, o)).toBe(true);
+		expect(differsFrom(o, more)).toBe(true);
+	});
+
+	it("doesn't differ by notes, tags, or the same amount written another way", () => {
+		const o = original();
+		expect(differsFrom({ ...original(), notes: 'alone', tags: [] }, o)).toBe(false);
+		const same = (more: Partial<SplitDraft>) => ({
+			...original(),
+			splits: [{ ...original().splits[0], ...more }]
+		});
+		expect(differsFrom(same({ quantity: '12.5' }), o)).toBe(false);
+		expect(differsFrom(same({ to: { account: OUTSIDE, outside: ' grocer ' } }), o)).toBe(false);
 	});
 });
 
