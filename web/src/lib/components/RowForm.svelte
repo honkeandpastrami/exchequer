@@ -17,6 +17,7 @@
 		oncancel,
 		onreload,
 		children,
+		status,
 		actions,
 		facts
 	}: {
@@ -32,6 +33,8 @@
 		onreload?: () => void;
 		/** Its fields; none for an item with nothing to change, only actions. */
 		children?: Snippet;
+		/** What the item is, above its fields: "New transaction". */
+		status?: Snippet;
 		/** More actions, at the end of Save's line: Add split, Copy as new, Delete. */
 		actions?: Snippet;
 		/** Facts about the item: its ID, where it came from. */
@@ -47,6 +50,7 @@
 		onsave();
 	}}
 >
+	{#if status}<div class="status">{@render status()}</div>{/if}
 	{#if children}<Section>{@render children()}</Section>{/if}
 
 	{#if issues.length}
@@ -107,6 +111,9 @@
 	.row-form :global(.danger) {
 		color: var(--color-negative);
 		border-color: var(--color-negative);
+	}
+	.status {
+		margin-bottom: var(--space-3);
 	}
 	.issues {
 		padding: var(--space-3) var(--space-5);

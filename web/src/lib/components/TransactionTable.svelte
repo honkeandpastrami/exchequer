@@ -5,6 +5,7 @@
 	// the same amount the report or statement with that filter added up; the
 	// total is that figure. Given items, it only draws them. Edit opens the
 	// transaction's form under its row (§7), which holds Copy as new.
+	import { resolve } from '$app/paths';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { api, ok, type Schemas } from '../api/client';
 	import type { Filter } from '../filters';
@@ -13,6 +14,7 @@
 	import Failure from './Failure.svelte';
 	import LegName from './LegName.svelte';
 	import Quantities from './Quantities.svelte';
+	import RowStatus from './RowStatus.svelte';
 	import Section from './Section.svelte';
 	import TransactionForm from './TransactionForm.svelte';
 	import TransactionRow from './TransactionRow.svelte';
@@ -31,7 +33,8 @@
 		empty = 'No transactions match.',
 		values: more,
 		oncopy,
-		onchange
+		onchange,
+		added
 	}: {
 		/** Fetch what this filter matches. */
 		filter?: Filter;
@@ -50,6 +53,8 @@
 		oncopy?: (id: string) => void;
 		/** A transaction was saved or deleted. */
 		onchange?: () => void;
+		/** Just added by the page, maybe as a copy of `from`: marked Added, brought into view. */
+		added?: { id: string; from?: string };
 	} = $props();
 
 	let fetched: Transaction[] = $state([]);
@@ -60,6 +65,9 @@
 	let opening: Map<string, string> | null = $state(null);
 	let editing: Record<string, boolean> = $state(untrack(() => (opened ? { [opened]: true } : {})));
 	let generation = 0;
+	// The added row, highlighted for a moment the first time it's shown.
+	let flashed = $state(false);
+	let brought = false;
 
 	let items = $derived(given ?? fetched);
 
@@ -90,6 +98,7 @@
 			fetched = cursor ? [...fetched, ...r.items] : r.items;
 			totals = r.totals;
 			next = r.next_cursor ?? null;
+			if (!cursor) bring();
 		} catch (e) {
 			if (mine === generation) failure = e;
 		} finally {
@@ -122,7 +131,20 @@
 		}
 	}
 
+	/** Brings the added row into view and highlights it, once. */
+	async function bring() {
+		const id = added?.id;
+		if (!id || brought || !fetched.some((x) => x.id === id)) return;
+		brought = true;
+		await tick();
+		document.getElementById(`tx-${id}`)?.scrollIntoView({ block: 'center' });
+		flashed = true;
+		setTimeout(() => (flashed = false), 2000);
+	}
+
+	/** The copy opens on its own: the original's form closes, so only one form can be saved. */
 	async function copy(id: string) {
+		editing[id] = false;
 		await tick();
 		oncopy?.(id);
 	}
@@ -207,6 +229,17 @@
 			onclick={() => (editing[tx.id] = !editing[tx.id])}>Edit</button
 		>
 	{/snippet}
+	{#snippet status()}
+		{@const from = items.find((x) => x.id === added?.from)}
+		<RowStatus tone="ok" state="Added" words={from ? 'Added, copy of' : 'Added'}>
+			{#if from}
+				<a href={resolve('/transactions/[id]', { id: from.id })}
+					>{dayName(from.date)}
+					{from.description} ↗</a
+				>
+			{/if}
+		</RowStatus>
+	{/snippet}
 	{#snippet form()}
 		<TransactionForm
 			id={tx.id}
@@ -214,11 +247,16 @@
 			oncopy={oncopy ? copy : undefined}
 		/>
 	{/snippet}
+	{@const isAdded = added?.id === tx.id}
 	<TransactionRow
+		id={isAdded ? `tx-${tx.id}` : undefined}
 		label="{dayName(tx.date)} {tx.description}"
 		date={tx.date}
+		tone={isAdded ? 'ok' : undefined}
+		flash={isAdded && flashed}
 		{description}
 		{amount}
+		status={isAdded ? status : undefined}
 		{values}
 		{actions}
 		form={editing[tx.id] ? form : undefined}

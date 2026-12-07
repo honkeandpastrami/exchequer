@@ -54,6 +54,8 @@ export type Preview = {
 
 const leg = (): LegDraft => ({ account: '', outside: '' });
 
+const key = (name: string) => name.trim().toLowerCase();
+
 export function blankSplit(commodity: string, like?: SplitDraft): SplitDraft {
 	return {
 		from: like ? { ...like.from } : leg(),
@@ -175,9 +177,47 @@ function quantityProblem(q: string, commodity: string, ref: Reference): string |
 	return null;
 }
 
-/** Problems the form can point out before asking the server. */
-export function problems(d: Draft, ref: Reference): string[] {
+/** A quantity as a number reads it: `1,234.50` and `1234.5` are the same. */
+const amount = (q: string) => {
+	const v = cleanQuantity(q);
+	return v.includes('.') ? v.replace(/0+$/, '').replace(/\.$/, '') : v;
+};
+
+/**
+ * Whether a copy is another transaction than the one it was copied from: a
+ * different date, description, sides, amount, currency, category, who it's
+ * for, or number of splits. Notes and tags alone don't make it one.
+ */
+export function differsFrom(copy: Draft, original: Draft): boolean {
+	if (copy.date !== original.date) return true;
+	if (copy.description.trim() !== original.description.trim()) return true;
+	if (copy.splits.length !== original.splits.length) return true;
+	const side = (l: LegDraft) =>
+		l.account === OUTSIDE ? `${OUTSIDE}:${key(l.outside)}` : l.account;
+	return copy.splits.some((s, i) => {
+		const o = original.splits[i];
+		return (
+			side(s.from) !== side(o.from) ||
+			side(s.to) !== side(o.to) ||
+			s.commodity !== o.commodity ||
+			amount(s.quantity) !== amount(o.quantity) ||
+			s.converted !== o.converted ||
+			(s.converted &&
+				(s.toCommodity !== o.toCommodity || amount(s.toQuantity) !== amount(o.toQuantity))) ||
+			s.category !== o.category ||
+			s.purpose !== o.purpose
+		);
+	});
+}
+
+/**
+ * Problems the form can point out before asking the server. `original`: the
+ * transaction a new one was copied from, which it must differ from.
+ */
+export function problems(d: Draft, ref: Reference, original?: Draft): string[] {
 	const out: string[] = [];
+	if (original && !differsFrom(d, original))
+		out.push('Change something first: this is the same as the original.');
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) out.push('Pick a date.');
 	if (!d.description.trim()) out.push('Add a description.');
 	if (!d.splits.length) out.push('Add a split.');
@@ -200,8 +240,6 @@ export function problems(d: Draft, ref: Reference): string[] {
 	});
 	return out;
 }
-
-const key = (name: string) => name.trim().toLowerCase();
 
 /** What a side shows, typed: an account's label, a counterparty's name. */
 export const UNKNOWN = 'Unknown';
