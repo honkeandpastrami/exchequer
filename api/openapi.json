@@ -2741,7 +2741,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "Commit the import: all or nothing. Every row's label is worked out again\nfirst; if any changed (the ledger moved on since), nothing is committed\nand the import comes back with a 409 to review again. Then each row's\nchoice is carried out: new transactions go into one `file` import\nbatch, a transfer pair added as one becomes one transfer, and every row\nthat's now in the ledger is recorded as imported, so the same row is a\nduplicate next time, and what this file says about it is kept with its\ntransaction (once per file, whatever its name). Each statement's ledger\nbalance becomes a balance check. The staged import is then gone. Rows to\nreview don't stop it; rows that need you do.",
+        "summary": "Commit the import: all or nothing. Every row's label is worked out again\nfirst; if any changed (the ledger moved on since), nothing is committed\nand the import comes back with a 409 to check again. Then each row's\nchoice is carried out: new transactions go into one `file` import\nbatch, a transfer pair added as one becomes one transfer, and every row\nthat's now in the ledger is recorded as imported, so the same row is a\nduplicate next time, and what this file says about it is kept with its\ntransaction (once per file, whatever its name). Each statement's ledger\nbalance becomes a balance check. The staged import is then gone. Unconfirmed\nrows don't stop it; incomplete ones do.",
         "operationId": "imports_commit",
         "parameters": [
           {
@@ -2822,6 +2822,99 @@
         ]
       }
     },
+    "/api/v1/imports/{id}/confirm": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Confirm rows, or untick them (design §6.7): what a ticked row\ntakes counts as yours, so an import whose rows you ticked is ready to\ncommit. A row that's incomplete or omitted isn't ticked. Each tick\ngoes by itself when its row changes under it.",
+        "operationId": "imports_confirm",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag from your last read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/imports/{id}/refresh": {
       "post": {
         "tags": [
@@ -2879,99 +2972,6 @@
           },
           "412": {
             "description": "Precondition Failed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/imports/{id}/review": {
-      "post": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Tick rows as reviewed, or untick them (design §6.7): what a ticked row\ntakes counts as yours, so an import whose rows you ticked is ready to\ncommit. A row that needs you, or isn't added, isn't ticked. Each tick\ngoes by itself when its row changes under it.",
-        "operationId": "imports_review",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "description": "ETag from your last read",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Review"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Import"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Precondition Failed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3191,7 +3191,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "Set the account a statement is for, or tick its suggested account as\nreviewed; either remembers the file's account number for the account.\nIts rows' labels are worked out again, and their suggestions made again\n(yours stay).",
+        "summary": "Set the account a statement is for, or confirm its suggested\naccount; either remembers the file's account number for the account. Its\nrows' labels are worked out again, and their suggestions made again\n(yours stay).",
         "operationId": "imports_set_statement",
         "parameters": [
           {
@@ -7517,7 +7517,7 @@
         "required": [
           "added",
           "transfers",
-          "not_added",
+          "omitted",
           "balance_checks"
         ],
         "properties": {
@@ -7542,10 +7542,10 @@
             "format": "uuid",
             "description": "The batch the new transactions are in; absent if there were none."
           },
-          "not_added": {
+          "omitted": {
             "type": "integer",
             "format": "int64",
-            "description": "Rows not added: duplicates recorded as what they matched, and rows\nleft out.",
+            "description": "Rows omitted: duplicates recorded as what they matched, and rows\nleft out.",
             "minimum": 0
           },
           "transfers": {
@@ -7644,6 +7644,28 @@
         },
         "additionalProperties": false
       },
+      "Confirm": {
+        "type": "object",
+        "description": "Rows to confirm, or untick.",
+        "required": [
+          "rows",
+          "confirmed"
+        ],
+        "properties": {
+          "confirmed": {
+            "type": "boolean",
+            "description": "`true` ticks the rows that can be (not those incomplete or\nomitted; they stay as they are); `false` unticks them all."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowRef"
+            },
+            "description": "The rows, as you saw them; at most 500."
+          }
+        },
+        "additionalProperties": false
+      },
       "Counterparty": {
         "type": "object",
         "required": [
@@ -7713,7 +7735,7 @@
         "enum": [
           "add",
           "add_separately",
-          "dont_add"
+          "omit"
         ]
       },
       "DecisionSuggestion": {
@@ -9752,7 +9774,7 @@
                 "status",
                 "options",
                 "decided",
-                "reviewed",
+                "confirmed",
                 "state",
                 "tags",
                 "chosen",
@@ -9781,6 +9803,10 @@
                     "$ref": "#/components/schemas/Label"
                   },
                   "description": "The labels you set (a `null` one is an explicit none)."
+                },
+                "confirmed": {
+                  "type": "boolean",
+                  "description": "Whether you confirmed the row, and it still shows what you\nsaw then: what it takes counts as yours."
                 },
                 "counterparty_id": {
                   "type": [
@@ -9857,7 +9883,7 @@
                   "items": {
                     "$ref": "#/components/schemas/Decision"
                   },
-                  "description": "The choices the row has, in the order shown: `add` and `dont_add`,\nand for a transfer pair `add` (one transfer), `add_separately` and\n`dont_add`. None while the statement has no account."
+                  "description": "The choices the row has, in the order shown: `add` and `omit`,\nand for a transfer pair `add` (one transfer), `add_separately` and\n`omit`. None while the statement has no account."
                 },
                 "position": {
                   "type": "integer",
@@ -9874,10 +9900,6 @@
                 "raw": {
                   "type": "object",
                   "description": "The row's fields as the file had them."
-                },
-                "reviewed": {
-                  "type": "boolean",
-                  "description": "Whether you ticked the row as reviewed, and it still shows what you\nsaw then: what it takes counts as yours."
                 },
                 "set_description": {
                   "type": [
@@ -10401,14 +10423,14 @@
           "state",
           "rows",
           "no_account",
-          "accounts_to_review",
+          "accounts_unconfirmed",
           "adds"
         ],
         "properties": {
-          "accounts_to_review": {
+          "accounts_unconfirmed": {
             "type": "integer",
             "format": "int32",
-            "description": "Statements whose account is a suggestion short of certain, not\nticked as reviewed.",
+            "description": "Statements whose account is a suggestion short of certain, not\nconfirmed.",
             "minimum": 0
           },
           "adds": {
@@ -10429,7 +10451,7 @@
           },
           "state": {
             "$ref": "#/components/schemas/ReviewState",
-            "description": "Needs you if a statement or a row does; else to review if one is;\nelse ready. Never not added."
+            "description": "Incomplete if a statement or a row is; else unconfirmed if one is;\nelse ready. Never omitted."
           }
         }
       },
@@ -10561,36 +10583,14 @@
           }
         }
       },
-      "Review": {
-        "type": "object",
-        "description": "Rows to tick as reviewed, or untick.",
-        "required": [
-          "rows",
-          "reviewed"
-        ],
-        "properties": {
-          "reviewed": {
-            "type": "boolean",
-            "description": "`true` ticks the rows that can be (not those that need you or\naren't added; they stay as they are); `false` unticks them all."
-          },
-          "rows": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RowRef"
-            },
-            "description": "The rows, as you saw them; at most 500."
-          }
-        },
-        "additionalProperties": false
-      },
       "ReviewState": {
         "type": "string",
         "description": "What a row, a statement or an import needs (design §6.7), shown as its\ncolour.",
         "enum": [
-          "needs_you",
-          "to_review",
+          "incomplete",
+          "unconfirmed",
           "ready",
-          "not_added"
+          "omitted"
         ]
       },
       "RevokedAll": {
@@ -10779,6 +10779,13 @@
             ],
             "format": "uuid"
           },
+          "confirmed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` confirms the row as it is after this change: you\nagree with what it shows, so what it takes counts as yours. Not for\na row that's incomplete or omitted. `false` unticks it. The tick\ngoes by itself when the row changes under it: a new suggestion, a\nnew label, a transfer pair made or undone."
+          },
           "counterparty_id": {
             "type": [
               "string",
@@ -10810,13 +10817,6 @@
               "$ref": "#/components/schemas/Label"
             },
             "description": "Labels to stop choosing, so their suggestions apply again. Setting a\nlabel (to a value or `null`) makes it your choice."
-          },
-          "reviewed": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "`true` ticks the row as reviewed, as it is after this change: you\nagree with what it shows, so what it takes counts as yours. Not for\na row that needs you or isn't added. `false` unticks it. The tick\ngoes by itself when the row changes under it: a new suggestion, a\nnew label, a transfer pair made or undone."
           },
           "set_description": {
             "type": [
@@ -11274,7 +11274,7 @@
           "status",
           "options",
           "decided",
-          "reviewed",
+          "confirmed",
           "state",
           "tags",
           "chosen",
@@ -11303,6 +11303,10 @@
               "$ref": "#/components/schemas/Label"
             },
             "description": "The labels you set (a `null` one is an explicit none)."
+          },
+          "confirmed": {
+            "type": "boolean",
+            "description": "Whether you confirmed the row, and it still shows what you\nsaw then: what it takes counts as yours."
           },
           "counterparty_id": {
             "type": [
@@ -11379,7 +11383,7 @@
             "items": {
               "$ref": "#/components/schemas/Decision"
             },
-            "description": "The choices the row has, in the order shown: `add` and `dont_add`,\nand for a transfer pair `add` (one transfer), `add_separately` and\n`dont_add`. None while the statement has no account."
+            "description": "The choices the row has, in the order shown: `add` and `omit`,\nand for a transfer pair `add` (one transfer), `add_separately` and\n`omit`. None while the statement has no account."
           },
           "position": {
             "type": "integer",
@@ -11396,10 +11400,6 @@
           "raw": {
             "type": "object",
             "description": "The row's fields as the file had them."
-          },
-          "reviewed": {
-            "type": "boolean",
-            "description": "Whether you ticked the row as reviewed, and it still shows what you\nsaw then: what it takes counts as yours."
           },
           "set_description": {
             "type": [
@@ -11479,7 +11479,7 @@
         "required": [
           "position",
           "account_suggested",
-          "reviewed",
+          "confirmed",
           "state",
           "commodity_id",
           "skipped",
@@ -11501,6 +11501,10 @@
           "commodity_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "description": "Whether you confirmed the suggested account, making it the\nstatement's own."
           },
           "kind": {
             "oneOf": [
@@ -11534,10 +11538,6 @@
             "type": "integer",
             "format": "int32"
           },
-          "reviewed": {
-            "type": "boolean",
-            "description": "Whether you ticked the suggested account as reviewed, making it the\nstatement's own."
-          },
           "rows": {
             "$ref": "#/components/schemas/StateCounts",
             "description": "Its rows by state."
@@ -11550,7 +11550,7 @@
           },
           "state": {
             "$ref": "#/components/schemas/ReviewState",
-            "description": "Needs you without an account; to review while the account is a\nsuggestion short of certain; else ready."
+            "description": "Incomplete without an account; unconfirmed while the account is a\nsuggestion short of certain; else ready."
           },
           "suggested_account": {
             "oneOf": [
@@ -11602,18 +11602,18 @@
         "type": "object",
         "description": "How many rows are in each state.",
         "required": [
-          "needs_you",
-          "to_review",
+          "incomplete",
+          "unconfirmed",
           "ready",
-          "not_added"
+          "omitted"
         ],
         "properties": {
-          "needs_you": {
+          "incomplete": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
           },
-          "not_added": {
+          "omitted": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
@@ -11623,7 +11623,7 @@
             "format": "int32",
             "minimum": 0
           },
-          "to_review": {
+          "unconfirmed": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
@@ -11697,12 +11697,12 @@
             "format": "uuid",
             "description": "The account the statement is for; `null` to unset it."
           },
-          "reviewed": {
+          "confirmed": {
             "type": [
               "boolean",
               "null"
             ],
-            "description": "`true` ticks the suggested account as reviewed: it becomes the\nstatement's own. `false` unticks it: back to the suggestion."
+            "description": "`true` confirms the suggested account: it becomes the\nstatement's own. `false` unticks it: back to the suggestion."
           }
         },
         "additionalProperties": false

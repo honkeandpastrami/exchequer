@@ -526,16 +526,38 @@ export interface paths {
 		/**
 		 * Commit the import: all or nothing. Every row's label is worked out again
 		 *     first; if any changed (the ledger moved on since), nothing is committed
-		 *     and the import comes back with a 409 to review again. Then each row's
+		 *     and the import comes back with a 409 to check again. Then each row's
 		 *     choice is carried out: new transactions go into one `file` import
 		 *     batch, a transfer pair added as one becomes one transfer, and every row
 		 *     that's now in the ledger is recorded as imported, so the same row is a
 		 *     duplicate next time, and what this file says about it is kept with its
 		 *     transaction (once per file, whatever its name). Each statement's ledger
-		 *     balance becomes a balance check. The staged import is then gone. Rows to
-		 *     review don't stop it; rows that need you do.
+		 *     balance becomes a balance check. The staged import is then gone. Unconfirmed
+		 *     rows don't stop it; incomplete ones do.
 		 */
 		post: operations['imports_commit'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/imports/{id}/confirm': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Confirm rows, or untick them (design §6.7): what a ticked row
+		 *     takes counts as yours, so an import whose rows you ticked is ready to
+		 *     commit. A row that's incomplete or omitted isn't ticked. Each tick
+		 *     goes by itself when its row changes under it.
+		 */
+		post: operations['imports_confirm'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -558,28 +580,6 @@ export interface paths {
 		 *     stay) and transfer pairs across every staged import.
 		 */
 		post: operations['imports_refresh'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/imports/{id}/review': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Tick rows as reviewed, or untick them (design §6.7): what a ticked row
-		 *     takes counts as yours, so an import whose rows you ticked is ready to
-		 *     commit. A row that needs you, or isn't added, isn't ticked. Each tick
-		 *     goes by itself when its row changes under it.
-		 */
-		post: operations['imports_review'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -637,9 +637,9 @@ export interface paths {
 		options?: never;
 		head?: never;
 		/**
-		 * Set the account a statement is for, or tick its suggested account as
-		 *     reviewed; either remembers the file's account number for the account.
-		 *     Its rows' labels are worked out again, and their suggestions made again
+		 * Set the account a statement is for, or confirm its suggested
+		 *     account; either remembers the file's account number for the account. Its
+		 *     rows' labels are worked out again, and their suggestions made again
 		 *     (yours stay).
 		 */
 		patch: operations['imports_set_statement'];
@@ -1667,10 +1667,10 @@ export interface components {
 			import_batch_id?: string | null;
 			/**
 			 * Format: int64
-			 * @description Rows not added: duplicates recorded as what they matched, and rows
+			 * @description Rows omitted: duplicates recorded as what they matched, and rows
 			 *     left out.
 			 */
-			not_added: number;
+			omitted: number;
 			/**
 			 * Format: int64
 			 * @description Of them, transfers made of a transfer pair: two rows, one
@@ -1709,6 +1709,16 @@ export interface components {
 			 */
 			precision?: number | null;
 		};
+		/** @description Rows to confirm, or untick. */
+		Confirm: {
+			/**
+			 * @description `true` ticks the rows that can be (not those incomplete or
+			 *     omitted; they stay as they are); `false` unticks them all.
+			 */
+			confirmed: boolean;
+			/** @description The rows, as you saw them; at most 500. */
+			rows: components['schemas']['RowRef'][];
+		};
 		Counterparty: {
 			/** Format: uuid */
 			id: string;
@@ -1738,7 +1748,7 @@ export interface components {
 		 * @description What committing does with a row.
 		 * @enum {string}
 		 */
-		Decision: 'add' | 'add_separately' | 'dont_add';
+		Decision: 'add' | 'add_separately' | 'omit';
 		/** @description What matching suggests choosing for a row: the label's default. */
 		DecisionSuggestion: {
 			/**
@@ -2554,6 +2564,11 @@ export interface components {
 				/** @description The labels you set (a `null` one is an explicit none). */
 				chosen: components['schemas']['Label'][];
 				/**
+				 * @description Whether you confirmed the row, and it still shows what you
+				 *     saw then: what it takes counts as yours.
+				 */
+				confirmed: boolean;
+				/**
 				 * Format: uuid
 				 * @description The labels below are what a new transaction gets: your choice, else a
 				 *     suggestion. For a new transaction: who's on the outside side
@@ -2585,9 +2600,9 @@ export interface components {
 				 */
 				not_applicable: components['schemas']['Label'][];
 				/**
-				 * @description The choices the row has, in the order shown: `add` and `dont_add`,
+				 * @description The choices the row has, in the order shown: `add` and `omit`,
 				 *     and for a transfer pair `add` (one transfer), `add_separately` and
-				 *     `dont_add`. None while the statement has no account.
+				 *     `omit`. None while the statement has no account.
 				 */
 				options: components['schemas']['Decision'][];
 				/** Format: int32 */
@@ -2599,11 +2614,6 @@ export interface components {
 				purpose_id?: string | null;
 				/** @description The row's fields as the file had them. */
 				raw: Record<string, never>;
-				/**
-				 * @description Whether you ticked the row as reviewed, and it still shows what you
-				 *     saw then: what it takes counts as yours.
-				 */
-				reviewed: boolean;
 				/** @description The new transaction's description, if not the bank's. */
 				set_description?: string | null;
 				/**
@@ -2787,9 +2797,9 @@ export interface components {
 			/**
 			 * Format: int32
 			 * @description Statements whose account is a suggestion short of certain, not
-			 *     ticked as reviewed.
+			 *     confirmed.
 			 */
-			accounts_to_review: number;
+			accounts_unconfirmed: number;
 			/**
 			 * Format: int32
 			 * @description Transactions a commit would add now: a transfer pair added as one
@@ -2807,8 +2817,8 @@ export interface components {
 			 */
 			rows: components['schemas']['StateCounts'];
 			/**
-			 * @description Needs you if a statement or a row does; else to review if one is;
-			 *     else ready. Never not added.
+			 * @description Incomplete if a statement or a row is; else unconfirmed if one is;
+			 *     else ready. Never omitted.
 			 */
 			state: components['schemas']['ReviewState'];
 		};
@@ -2860,22 +2870,12 @@ export interface components {
 			/** @description Prices stored or replaced. */
 			stored: number;
 		};
-		/** @description Rows to tick as reviewed, or untick. */
-		Review: {
-			/**
-			 * @description `true` ticks the rows that can be (not those that need you or
-			 *     aren't added; they stay as they are); `false` unticks them all.
-			 */
-			reviewed: boolean;
-			/** @description The rows, as you saw them; at most 500. */
-			rows: components['schemas']['RowRef'][];
-		};
 		/**
 		 * @description What a row, a statement or an import needs (design §6.7), shown as its
 		 *     colour.
 		 * @enum {string}
 		 */
-		ReviewState: 'needs_you' | 'to_review' | 'ready' | 'not_added';
+		ReviewState: 'incomplete' | 'unconfirmed' | 'ready' | 'omitted';
 		/** @description What `POST /revoke-all` did. */
 		RevokedAll: {
 			/** @description How many tokens were still working. */
@@ -2960,6 +2960,14 @@ export interface components {
 		RowUpdate: {
 			/** Format: uuid */
 			category_id?: string | null;
+			/**
+			 * @description `true` confirms the row as it is after this change: you
+			 *     agree with what it shows, so what it takes counts as yours. Not for
+			 *     a row that's incomplete or omitted. `false` unticks it. The tick
+			 *     goes by itself when the row changes under it: a new suggestion, a
+			 *     new label, a transfer pair made or undone.
+			 */
+			confirmed?: boolean | null;
 			/** Format: uuid */
 			counterparty_id?: string | null;
 			decision?: components['schemas']['Decision'] | null;
@@ -2970,14 +2978,6 @@ export interface components {
 			 *     label (to a value or `null`) makes it your choice.
 			 */
 			revert?: components['schemas']['Label'][];
-			/**
-			 * @description `true` ticks the row as reviewed, as it is after this change: you
-			 *     agree with what it shows, so what it takes counts as yours. Not for
-			 *     a row that needs you or isn't added. `false` unticks it. The tick
-			 *     goes by itself when the row changes under it: a new suggestion, a
-			 *     new label, a transfer pair made or undone.
-			 */
-			reviewed?: boolean | null;
 			set_description?: string | null;
 			/**
 			 * @description Split the row into these parts (two or more, adding up to its
@@ -3181,6 +3181,11 @@ export interface components {
 			/** @description The labels you set (a `null` one is an explicit none). */
 			chosen: components['schemas']['Label'][];
 			/**
+			 * @description Whether you confirmed the row, and it still shows what you
+			 *     saw then: what it takes counts as yours.
+			 */
+			confirmed: boolean;
+			/**
 			 * Format: uuid
 			 * @description The labels below are what a new transaction gets: your choice, else a
 			 *     suggestion. For a new transaction: who's on the outside side
@@ -3212,9 +3217,9 @@ export interface components {
 			 */
 			not_applicable: components['schemas']['Label'][];
 			/**
-			 * @description The choices the row has, in the order shown: `add` and `dont_add`,
+			 * @description The choices the row has, in the order shown: `add` and `omit`,
 			 *     and for a transfer pair `add` (one transfer), `add_separately` and
-			 *     `dont_add`. None while the statement has no account.
+			 *     `omit`. None while the statement has no account.
 			 */
 			options: components['schemas']['Decision'][];
 			/** Format: int32 */
@@ -3226,11 +3231,6 @@ export interface components {
 			purpose_id?: string | null;
 			/** @description The row's fields as the file had them. */
 			raw: Record<string, never>;
-			/**
-			 * @description Whether you ticked the row as reviewed, and it still shows what you
-			 *     saw then: what it takes counts as yours.
-			 */
-			reviewed: boolean;
 			/** @description The new transaction's description, if not the bank's. */
 			set_description?: string | null;
 			/**
@@ -3273,6 +3273,11 @@ export interface components {
 			account_suggested: boolean;
 			/** Format: uuid */
 			commodity_id: string;
+			/**
+			 * @description Whether you confirmed the suggested account, making it the
+			 *     statement's own.
+			 */
+			confirmed: boolean;
 			kind?: components['schemas']['StatementKind'] | null;
 			ledger?: components['schemas']['LedgerBalance'] | null;
 			/**
@@ -3282,16 +3287,11 @@ export interface components {
 			number_last4?: string | null;
 			/** Format: int32 */
 			position: number;
-			/**
-			 * @description Whether you ticked the suggested account as reviewed, making it the
-			 *     statement's own.
-			 */
-			reviewed: boolean;
 			/** @description Its rows by state. */
 			rows: components['schemas']['StateCounts'];
 			skipped: components['schemas']['SkippedLine'][];
 			/**
-			 * @description Needs you without an account; to review while the account is a
+			 * @description Incomplete without an account; unconfirmed while the account is a
 			 *     suggestion short of certain; else ready.
 			 */
 			state: components['schemas']['ReviewState'];
@@ -3313,13 +3313,13 @@ export interface components {
 		/** @description How many rows are in each state. */
 		StateCounts: {
 			/** Format: int32 */
-			needs_you: number;
+			incomplete: number;
 			/** Format: int32 */
-			not_added: number;
+			omitted: number;
 			/** Format: int32 */
 			ready: number;
 			/** Format: int32 */
-			to_review: number;
+			unconfirmed: number;
 		};
 		/** @description The statement for one month (design §4.3). */
 		Statement: {
@@ -3352,10 +3352,10 @@ export interface components {
 			 */
 			account_id?: string | null;
 			/**
-			 * @description `true` ticks the suggested account as reviewed: it becomes the
+			 * @description `true` confirms the suggested account: it becomes the
 			 *     statement's own. `false` unticks it: back to the suggestion.
 			 */
-			reviewed?: boolean | null;
+			confirmed?: boolean | null;
 		};
 		/** @description What the Household owes a person for the month. */
 		Stipend: {
@@ -5424,6 +5424,63 @@ export interface operations {
 			};
 		};
 	};
+	imports_confirm: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description ETag from your last read */
+				'If-Match': string;
+			};
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Confirm'];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					ETag?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Import'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Precondition Failed */
+			412: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
 	imports_refresh: {
 		parameters: {
 			query?: never;
@@ -5459,63 +5516,6 @@ export interface operations {
 			};
 			/** @description Precondition Failed */
 			412: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	imports_review: {
-		parameters: {
-			query?: never;
-			header: {
-				/** @description ETag from your last read */
-				'If-Match': string;
-			};
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['Review'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					ETag?: string;
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Import'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Precondition Failed */
-			412: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Unprocessable Entity */
-			422: {
 				headers: {
 					[name: string]: unknown;
 				};

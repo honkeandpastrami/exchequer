@@ -31,38 +31,23 @@ export function statusWords(row: Schemas['StagedRow']): string {
 /** A choice in words: a transfer pair's `add` is one transfer. */
 export function choiceName(status: Status, d: Decision): string {
 	if (d === 'add') return status === 'transfer_pair' ? 'Add as one transfer' : 'Add';
-	return d === 'add_separately' ? 'Add separately' : "Don't add";
+	return d === 'add_separately' ? 'Add separately' : 'Omit';
 }
 
-/** A state's mark (docs/ux.md §5), and its filter's words. */
+/** A state's mark and word (docs/ux.md §5). */
 export const states: Record<State, { tone: Tone; label: string }> = {
-	needs_you: { tone: 'error', label: 'Needs you' },
-	to_review: { tone: 'warning', label: 'To review' },
+	incomplete: { tone: 'error', label: 'Incomplete' },
+	unconfirmed: { tone: 'warning', label: 'Unconfirmed' },
 	ready: { tone: 'ok', label: 'Ready' },
-	not_added: { tone: 'off', label: 'Not added' }
+	omitted: { tone: 'off', label: 'Omitted' }
 };
 
 /** The states in display order. */
-export const stateOrder: State[] = ['needs_you', 'to_review', 'ready', 'not_added'];
+export const stateOrder: State[] = ['incomplete', 'unconfirmed', 'ready', 'omitted'];
 
-/** How many rows a count is, by state: "2 need you". */
-const counts: Record<State, [string, string]> = {
-	needs_you: ['needs you', 'need you'],
-	to_review: ['to review', 'to review'],
-	ready: ['ready', 'ready'],
-	not_added: ['not added', 'not added']
-};
-
-/** Rows by state, those that aren't zero, in order; rows not added are
- * left out unless `all`. */
-export function counted(
-	rows: Schemas['StateCounts'],
-	all = false
-): { state: State; text: string }[] {
-	return stateOrder
-		.filter((s) => rows[s] > 0 && (all || s !== 'not_added'))
-		.map((s) => ({ state: s, text: `${rows[s]} ${counts[s][rows[s] === 1 ? 0 : 1]}` }));
-}
+/** Every row, whatever its state. */
+export const allRows = (rows: Schemas['StateCounts']) =>
+	stateOrder.reduce((n, s) => n + rows[s], 0);
 
 /** `…6789`, or what to call a statement without a number. */
 export function statementName(s: Schemas['StagedStatement']): string {
@@ -76,20 +61,18 @@ export function commitLine(r: Schemas['Readiness']): { blocked: boolean; text: s
 	if (r.no_account)
 		return {
 			blocked: true,
-			text: several(r.no_account, 'statement needs its account', 'statements need their account')
+			text: several(r.no_account, 'statement has no account', 'statements have no account')
 		};
-	if (r.rows.needs_you)
-		return {
-			blocked: true,
-			text: several(r.rows.needs_you, 'row needs', 'rows need') + ' you first'
-		};
+	if (r.rows.incomplete)
+		return { blocked: true, text: several(r.rows.incomplete, 'row', 'rows') + ' incomplete' };
 	return { blocked: false, text: `adds ${several(r.adds, 'transaction', 'transactions')}` };
 }
 
-/** What committing with rows to review asks first; nothing if there are none. */
-export function unreviewedQuestion(r: Schemas['Readiness']): string {
-	const rows = r.rows.to_review;
-	const accounts = r.accounts_to_review;
+/** What committing with anything unconfirmed asks first; nothing if there's
+ * none. */
+export function unconfirmedQuestion(r: Schemas['Readiness']): string {
+	const rows = r.rows.unconfirmed;
+	const accounts = r.accounts_unconfirmed;
 	if (!rows && !accounts) return '';
 	const what = [
 		rows && several(rows, 'row', 'rows'),
@@ -97,8 +80,8 @@ export function unreviewedQuestion(r: Schemas['Readiness']): string {
 	]
 		.filter(Boolean)
 		.join(' and ');
-	const take = rows + accounts === 1 ? 'takes' : 'take';
-	return `${what} ${take} suggestions you haven't reviewed. They'll be committed as shown.`;
+	const one = rows + accounts === 1;
+	return `${what} ${one ? 'is' : 'are'} unconfirmed. ${one ? "It'll" : "They'll"} be committed as shown.`;
 }
 
 /** A row's key, unique in its import. */

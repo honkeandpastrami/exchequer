@@ -88,9 +88,9 @@ def sync_detailed(
     body: StatementUpdate,
     if_match: str,
 ) -> Response[Import | Problem]:
-    """Set the account a statement is for, or tick its suggested account as
-    reviewed; either remembers the file's account number for the account.
-    Its rows' labels are worked out again, and their suggestions made again
+    """Set the account a statement is for, or confirm its suggested
+    account; either remembers the file's account number for the account. Its
+    rows' labels are worked out again, and their suggestions made again
     (yours stay).
 
     Args:
@@ -132,9 +132,9 @@ def sync(
     body: StatementUpdate,
     if_match: str,
 ) -> Import | Problem | None:
-    """Set the account a statement is for, or tick its suggested account as
-    reviewed; either remembers the file's account number for the account.
-    Its rows' labels are worked out again, and their suggestions made again
+    """Set the account a statement is for, or confirm its suggested
+    account; either remembers the file's account number for the account. Its
+    rows' labels are worked out again, and their suggestions made again
     (yours stay).
 
     Args:
@@ -171,9 +171,9 @@ async def asyncio_detailed(
     body: StatementUpdate,
     if_match: str,
 ) -> Response[Import | Problem]:
-    """Set the account a statement is for, or tick its suggested account as
-    reviewed; either remembers the file's account number for the account.
-    Its rows' labels are worked out again, and their suggestions made again
+    """Set the account a statement is for, or confirm its suggested
+    account; either remembers the file's account number for the account. Its
+    rows' labels are worked out again, and their suggestions made again
     (yours stay).
 
     Args:
@@ -213,9 +213,9 @@ async def asyncio(
     body: StatementUpdate,
     if_match: str,
 ) -> Import | Problem | None:
-    """Set the account a statement is for, or tick its suggested account as
-    reviewed; either remembers the file's account number for the account.
-    Its rows' labels are worked out again, and their suggestions made again
+    """Set the account a statement is for, or confirm its suggested
+    account; either remembers the file's account number for the account. Its
+    rows' labels are worked out again, and their suggestions made again
     (yours stay).
 
     Args:

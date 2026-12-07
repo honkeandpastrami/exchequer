@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE staged_statement SET account_id = $3, reviewed = $4\n         WHERE import_id = $1 AND position = $2",
+  "query": "UPDATE staged_statement SET account_id = $3, confirmed = $4\n         WHERE import_id = $1 AND position = $2",
   "describe": {
     "columns": [],
     "parameters": {
@@ -13,5 +13,5 @@
     },
     "nullable": []
   },
-  "hash": "0b874d5fa3f8e0962325a25d299ce6d05f0609552dc506b6a89a32a40ba38975"
+  "hash": "b67c97f005fc96aafda5ff18fc4ed017748ffbd29498c0cb375e559e73829158"
 }

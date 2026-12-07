@@ -127,7 +127,7 @@ async fn two_files_two_sides_one_transfer(pool: PgPool) {
         "{deposit}"
     );
     // Matching's default is one transfer, short of sure of two sides a day
-    // apart: to review.
+    // apart: unconfirmed.
     let side = &rows(&pool, &h, &checking).await[0]["suggested_decision"];
     assert_eq!(
         (&side["decision"], &side["confidence"], &side["reason"]),
@@ -137,7 +137,7 @@ async fn two_files_two_sides_one_transfer(pool: PgPool) {
             &json!("the other side of a transfer, a day apart")
         )
     );
-    assert_eq!(deposit["state"], json!("to_review"));
+    assert_eq!(deposit["state"], json!("unconfirmed"));
     assert_eq!(
         read(&pool, &h, &card).await.body["readiness"]["adds"],
         json!(1)
@@ -187,13 +187,13 @@ async fn two_files_two_sides_one_transfer(pool: PgPool) {
     let payment = &rows(&pool, &h, &checking).await[0];
     assert_eq!(
         (status(payment), &payment["match_transaction_id"]),
-        ((&json!("duplicate"), &json!("dont_add")), &t["id"])
+        ((&json!("duplicate"), &json!("omit")), &t["id"])
     );
-    set_row(&pool, &h, &checking, 1, json!({ "decision": "dont_add" })).await;
+    set_row(&pool, &h, &checking, 1, json!({ "decision": "omit" })).await;
     let r = commit(&pool, &h, &checking).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
-        (&r.body["added"], &r.body["not_added"]),
+        (&r.body["added"], &r.body["omitted"]),
         (&json!(0), &json!(2))
     );
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM transaction")
@@ -246,15 +246,12 @@ async fn a_pair_can_be_split_and_a_lone_transfer_committed(pool: PgPool) {
         status(&rows(&pool, &h, &checking).await[0]),
         (&json!("transfer_pair"), &json!("add"))
     );
-    // Not added: neither row.
-    set_row(&pool, &h, &checking, 0, json!({ "decision": "dont_add" })).await;
+    // Omitted: neither row.
+    set_row(&pool, &h, &checking, 0, json!({ "decision": "omit" })).await;
     let deposit = &rows(&pool, &h, &card).await[0];
     assert_eq!(
         (status(deposit), &deposit["state"]),
-        (
-            (&json!("transfer_pair"), &json!("dont_add")),
-            &json!("not_added")
-        )
+        ((&json!("transfer_pair"), &json!("omit")), &json!("omitted"))
     );
     set_row(
         &pool,
@@ -269,7 +266,7 @@ async fn a_pair_can_be_split_and_a_lone_transfer_committed(pool: PgPool) {
         (&json!("transfer_pair"), &json!("add_separately"))
     );
     // Still a transfer to the card, alone: committed as one.
-    set_row(&pool, &h, &checking, 1, json!({ "decision": "dont_add" })).await;
+    set_row(&pool, &h, &checking, 1, json!({ "decision": "omit" })).await;
     let r = commit(&pool, &h, &checking).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
@@ -282,7 +279,7 @@ async fn a_pair_can_be_split_and_a_lone_transfer_committed(pool: PgPool) {
     assert_eq!(
         (status(deposit), &deposit["match_kind"], &deposit["decided"]),
         (
-            (&json!("possible_duplicate"), &json!("dont_add")),
+            (&json!("possible_duplicate"), &json!("omit")),
             &json!("transfer"),
             &json!(false)
         )
@@ -625,7 +622,7 @@ async fn a_transfer_chosen_elsewhere_keeps_your_choice(pool: PgPool) {
     let card = upload(&pool, &h, &h.alex_credit, CARD).await;
     let checking = upload(&pool, &h, &h.alex_checking, CHECKING).await;
     // You say the deposit came from savings, but the payment from checking
-    // fits it: a transfer pair, added separately as you said, to review.
+    // fits it: a transfer pair, added separately as you said, unconfirmed.
     let r = set_row(
         &pool,
         &h,
@@ -648,7 +645,7 @@ async fn a_transfer_chosen_elsewhere_keeps_your_choice(pool: PgPool) {
             &json!(checking),
             &json!(h.alex_checking),
             &json!(h.joint_savings),
-            &json!("to_review"),
+            &json!("unconfirmed"),
         ),
         "{}",
         r.body
@@ -667,7 +664,7 @@ async fn a_transfer_chosen_elsewhere_keeps_your_choice(pool: PgPool) {
         "{payment}"
     );
     // Ticking confirms it.
-    let r = set_row(&pool, &h, &card, 0, json!({ "reviewed": true })).await;
+    let r = set_row(&pool, &h, &card, 0, json!({ "confirmed": true })).await;
     assert_eq!(r.body["state"], json!("ready"), "{}", r.body);
 
     // Adding them as one transfer, from either row, pairs them: the other
@@ -704,8 +701,8 @@ async fn a_transfer_chosen_elsewhere_keeps_your_choice(pool: PgPool) {
 async fn a_new_label_starts_the_choice_over(pool: PgPool) {
     let h = H::new(&pool).await;
     let checking = upload(&pool, &h, &h.alex_checking, CHECKING).await;
-    let r = set_row(&pool, &h, &checking, 0, json!({ "decision": "dont_add" })).await;
-    assert_eq!(status(&r.body), (&json!("new"), &json!("dont_add")));
+    let r = set_row(&pool, &h, &checking, 0, json!({ "decision": "omit" })).await;
+    assert_eq!(status(&r.body), (&json!("new"), &json!("omit")));
     // The card's file makes the payment a transfer pair: your choice was
     // about something else.
     upload(&pool, &h, &h.alex_credit, CARD).await;

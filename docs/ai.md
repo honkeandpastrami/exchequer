@@ -34,7 +34,7 @@ review and commit treat a row are in [`import.md`](import.md).
 | **Suggester** | The exact system that made a suggestion: its level, name, version and what identifies it |
 | **Level** | Where a suggestion comes from: `rule`, `local`, `remote`, or `match` (matching) |
 | **Confident** | At or above [`CONFIDENT`](../server/crates/suggest/src/params.rs) |
-| **Certain** | At [`CERTAIN`](../server/crates/suggest/src/params.rs): short of it, a row or statement is `to_review` |
+| **Certain** | At [`CERTAIN`](../server/crates/suggest/src/params.rs): short of it, a row or statement is `unconfirmed` |
 | **Fact** | A label already settled for a row, by you or by a confident suggestion, given to a level |
 
 ## What's suggested
@@ -68,10 +68,10 @@ Job: each row's default choice is a suggestion, as sure as what matching found.
 | Row | Suggests | Confidence |
 |---|---|---|
 | `new` | add | [`SURE`](../server/crates/bank-import/src/params.rs) |
-| `duplicate`: the bank row, unchanged | don't add | [`SURE`](../server/crates/bank-import/src/params.rs) |
-| `possible_duplicate`: the bank row, changed since | don't add | [`CHANGED`](../server/crates/bank-import/src/params.rs) |
-| `transfer_pair`, or a recorded transfer | add (one transfer) · don't add | [`SURE`](../server/crates/bank-import/src/params.rs), less [`TRANSFER_DAY`](../server/crates/bank-import/src/params.rs) a day apart |
-| `possible_duplicate`: the same amount days apart | don't add | the descriptions' likeness, less [`NEAR_DAY`](../server/crates/bank-import/src/params.rs) a day apart, at most [`NEAR_MOST`](../server/crates/bank-import/src/params.rs) |
+| `duplicate`: the bank row, unchanged | omit | [`SURE`](../server/crates/bank-import/src/params.rs) |
+| `possible_duplicate`: the bank row, changed since | omit | [`CHANGED`](../server/crates/bank-import/src/params.rs) |
+| `transfer_pair`, or a recorded transfer | add (one transfer) · omit | [`SURE`](../server/crates/bank-import/src/params.rs), less [`TRANSFER_DAY`](../server/crates/bank-import/src/params.rs) a day apart |
+| `possible_duplicate`: the same amount days apart | omit | the descriptions' likeness, less [`NEAR_DAY`](../server/crates/bank-import/src/params.rs) a day apart, at most [`NEAR_MOST`](../server/crates/bank-import/src/params.rs) |
 | `transfer_pair` your choices disagree with | add separately | [`DISAGREES`](../server/crates/bank-import/src/params.rs) |
 
 - Matching's suggestions name it as their suggester, like any level's.
@@ -119,7 +119,7 @@ Job: you see which values are suggestions, and change only what you disagree wit
 - A suggestion is the value shown, never an extra option to pick.
 - A confident statement account counts as the account: the rows are matched against it. An
   unsure one is shown, but the rows wait until an account is picked or the suggestion is
-  ticked reviewed.
+  confirmed.
 - Picking or confirming a statement's account remembers the file's account number for it.
 - Setting a label makes it yours; reverting it hands it back to its suggestion. Saving a
   row's form makes every label it shows yours.

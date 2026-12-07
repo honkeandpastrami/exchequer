@@ -129,7 +129,7 @@ async fn a_suggested_account_counts_only_when_confident(pool: PgPool) {
             &s["suggested_account"]["account_id"],
             &s["suggested_account"]["confident"],
             &s["suggested_account"]["suggester"]["kind"],
-            &s["rows"]["needs_you"]
+            &s["rows"]["incomplete"]
         ),
         (
             &json!(h.alex_checking),
@@ -153,36 +153,36 @@ async fn a_suggested_account_counts_only_when_confident(pool: PgPool) {
     let s = &r.body["statements"][0];
     assert_eq!(
         (&s["account_id"], &s["account_suggested"], &s["state"]),
-        (&json!(h.alex_checking), &json!(true), &json!("to_review"))
+        (&json!(h.alex_checking), &json!(true), &json!("unconfirmed"))
     );
-    assert_eq!(r.body["readiness"]["accounts_to_review"], json!(1));
+    assert_eq!(r.body["readiness"]["accounts_unconfirmed"], json!(1));
     // At 100% it's as sure as your own choice.
     suggest(1000).await;
     let r = read(&pool, &h, &id).await;
-    assert_eq!(r.body["readiness"]["accounts_to_review"], json!(0));
+    assert_eq!(r.body["readiness"]["accounts_unconfirmed"], json!(0));
     suggest(950).await;
-    // Ticking it as reviewed makes it the statement's own; unticking, a
+    // Confirming it makes it the statement's own; unticking, a
     // suggestion again.
     let statement = |r: &Response| {
         let s = &r.body["statements"][0];
         (
             s["account_suggested"].clone(),
-            s["reviewed"].clone(),
+            s["confirmed"].clone(),
             s["state"].clone(),
         )
     };
     let path = format!("/api/v1/imports/{id}/statements/0");
-    let r = patch(&pool, &h, path.clone(), json!({ "reviewed": true })).await;
+    let r = patch(&pool, &h, path.clone(), json!({ "confirmed": true })).await;
     assert_eq!(statement(&r), (json!(false), json!(true), json!("ready")));
-    let r = patch(&pool, &h, path.clone(), json!({ "reviewed": false })).await;
+    let r = patch(&pool, &h, path.clone(), json!({ "confirmed": false })).await;
     assert_eq!(
         statement(&r),
-        (json!(true), json!(false), json!("to_review"))
+        (json!(true), json!(false), json!("unconfirmed"))
     );
     let r = call(&pool, "PATCH", &path)
         .token(&h.t)
         .if_match(&read(&pool, &h, &id).await.etag())
-        .json(json!({ "account_id": h.alex_checking, "reviewed": true }))
+        .json(json!({ "account_id": h.alex_checking, "confirmed": true }))
         .send()
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
@@ -272,7 +272,7 @@ async fn suggested_labels_are_committed_unless_you_choose(pool: PgPool) {
             label(0, "category", Some(&dining), rule, 1000),
             label(0, "purpose", Some(&h.alex), rule, 1000),
             // The grocer: a confident counterparty, an unsure category
-            // (taken, to review), and a purpose of "none", which names no
+            // (taken, unconfirmed), and a purpose of "none", which names no
             // one: missing.
             label(1, "counterparty", Some(&h.store), remote, 930),
             label(1, "category", Some(&groceries), remote, 610),
@@ -326,7 +326,7 @@ async fn suggested_labels_are_committed_unless_you_choose(pool: PgPool) {
             &json!(h.store),
             &json!(groceries),
             &json!(["purpose"]),
-            &json!("needs_you")
+            &json!("incomplete")
         )
     );
     let r = commit(&pool, &h, &id).await;
@@ -339,17 +339,17 @@ async fn suggested_labels_are_committed_unless_you_choose(pool: PgPool) {
         "{}",
         r.body
     );
-    // A row not added needs nothing.
+    // An omitted row needs nothing.
     let r = patch(
         &pool,
         &h,
         format!("/api/v1/imports/{id}/rows/0/1"),
-        json!({ "decision": "dont_add" }),
+        json!({ "decision": "omit" }),
     )
     .await;
     assert_eq!(
         (&r.body["missing"], &r.body["state"]),
-        (&json!([]), &json!("not_added"))
+        (&json!([]), &json!("omitted"))
     );
     patch(
         &pool,
@@ -533,7 +533,7 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
             &json!(true),
             &json!(true),
             &json!("lexical-knn"),
-            &json!("to_review")
+            &json!("unconfirmed")
         ),
         "{s}"
     );
@@ -674,7 +674,7 @@ async fn a_backtest_measures_local_ai_on_past_months(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
-async fn ai_suggestions_short_of_certain_are_to_review(pool: PgPool) {
+async fn ai_suggestions_short_of_certain_are_unconfirmed(pool: PgPool) {
     let h = H::new(&pool).await;
     let r = call(
         &pool,
@@ -724,15 +724,15 @@ async fn ai_suggestions_short_of_certain_are_to_review(pool: PgPool) {
     set([rule, remote], 950).await;
     let ready = read(&pool, &h, &id).await.body["readiness"].clone();
     assert_eq!(
-        (&ready["state"], &ready["rows"]["to_review"]),
-        (&json!("to_review"), &json!(1))
+        (&ready["state"], &ready["rows"]["unconfirmed"]),
+        (&json!("unconfirmed"), &json!(1))
     );
-    assert_eq!(rows(&pool, &h, &id).await[1]["state"], json!("to_review"));
+    assert_eq!(rows(&pool, &h, &id).await[1]["state"], json!("unconfirmed"));
     // One at 100% is as sure as your own choice: ready.
     set([rule, remote], 1000).await;
     let ready = read(&pool, &h, &id).await.body["readiness"].clone();
     assert_eq!(
-        (&ready["state"], &ready["rows"]["to_review"]),
+        (&ready["state"], &ready["rows"]["unconfirmed"]),
         (&json!("ready"), &json!(0))
     );
     set([rule, remote], 950).await;
@@ -761,7 +761,7 @@ async fn ai_suggestions_short_of_certain_are_to_review(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
-async fn ticked_rows_make_an_import_ready_until_they_change(pool: PgPool) {
+async fn confirmed_rows_make_an_import_ready_until_they_change(pool: PgPool) {
     let h = H::new(&pool).await;
     let r = call(
         &pool,
@@ -799,9 +799,9 @@ async fn ticked_rows_make_an_import_ready_until_they_change(pool: PgPool) {
             .send()
             .await;
         let ready = &r.body["readiness"];
-        (ready["state"].clone(), ready["rows"]["to_review"].clone())
+        (ready["state"].clone(), ready["rows"]["unconfirmed"].clone())
     };
-    let review = |rows: Value, reviewed: bool| {
+    let review = |rows: Value, confirmed: bool| {
         let (pool, id, t) = (pool.clone(), id.clone(), h.t.clone());
         async move {
             let etag = call(&pool, "GET", format!("/api/v1/imports/{id}"))
@@ -809,28 +809,28 @@ async fn ticked_rows_make_an_import_ready_until_they_change(pool: PgPool) {
                 .send()
                 .await
                 .etag();
-            call(&pool, "POST", format!("/api/v1/imports/{id}/review"))
+            call(&pool, "POST", format!("/api/v1/imports/{id}/confirm"))
                 .token(&t)
                 .if_match(&etag)
-                .json(json!({ "rows": rows, "reviewed": reviewed }))
+                .json(json!({ "rows": rows, "confirmed": confirmed }))
                 .send()
                 .await
         }
     };
     let state = || readiness(pool.clone(), id.clone(), h.t.clone());
     set([&h.alex, &h.alex]).await;
-    assert_eq!(state().await, (json!("to_review"), json!(2)));
+    assert_eq!(state().await, (json!("unconfirmed"), json!(2)));
 
     // You read one row's suggestions and agree: it counts as yours.
     let r = patch(
         &pool,
         &h,
         format!("/api/v1/imports/{id}/rows/0/0"),
-        json!({ "reviewed": true }),
+        json!({ "confirmed": true }),
     )
     .await;
-    assert_eq!(r.body["reviewed"], json!(true));
-    assert_eq!(state().await, (json!("to_review"), json!(1)));
+    assert_eq!(r.body["confirmed"], json!(true));
+    assert_eq!(state().await, (json!("unconfirmed"), json!(1)));
     // Both, at once: ready.
     let both = json!([{ "statement": 0, "position": 0 }, { "statement": 0, "position": 1 }]);
     let r = review(both.clone(), true).await;
@@ -839,16 +839,16 @@ async fn ticked_rows_make_an_import_ready_until_they_change(pool: PgPool) {
 
     // A suggestion that changes under a tick undoes it.
     set([&h.alex, &h.household]).await;
-    assert_eq!(state().await, (json!("to_review"), json!(1)));
+    assert_eq!(state().await, (json!("unconfirmed"), json!(1)));
     let all = rows(&pool, &h, &id).await;
     assert_eq!(
-        (&all[0]["reviewed"], &all[1]["reviewed"]),
+        (&all[0]["confirmed"], &all[1]["confirmed"]),
         (&json!(true), &json!(false))
     );
     // A tick can be taken back.
     let r = review(both.clone(), false).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert_eq!(state().await, (json!("to_review"), json!(2)));
+    assert_eq!(state().await, (json!("unconfirmed"), json!(2)));
 
     // A row that needs a label can't be ticked: nothing to agree with.
     {
@@ -861,15 +861,15 @@ async fn ticked_rows_make_an_import_ready_until_they_change(pool: PgPool) {
     let r = call(&pool, "PATCH", format!("/api/v1/imports/{id}/rows/0/0"))
         .token(&h.t)
         .if_match(&etag)
-        .json(json!({ "reviewed": true }))
+        .json(json!({ "confirmed": true }))
         .send()
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     // Ticking many leaves such rows as they are.
     let r = review(both, true).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert_eq!(r.body["readiness"]["state"], json!("needs_you"));
-    assert_eq!(rows(&pool, &h, &id).await[0]["reviewed"], json!(false));
+    assert_eq!(r.body["readiness"]["state"], json!("incomplete"));
+    assert_eq!(rows(&pool, &h, &id).await[0]["confirmed"], json!(false));
     // Rows not in the import are refused.
     let r = review(json!([{ "statement": 0, "position": 9 }]), true).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);

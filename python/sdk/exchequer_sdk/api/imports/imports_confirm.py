@@ -7,16 +7,16 @@ import httpx
 
 from ... import errors
 from ...client import AuthenticatedClient, Client
+from ...models.confirm import Confirm
 from ...models.import_ import Import
 from ...models.problem import Problem
-from ...models.review import Review
 from ...types import Response
 
 
 def _get_kwargs(
     id: UUID,
     *,
-    body: Review,
+    body: Confirm,
     if_match: str,
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
@@ -24,7 +24,7 @@ def _get_kwargs(
 
     _kwargs: dict[str, Any] = {
         "method": "post",
-        "url": "/api/v1/imports/{id}/review".format(
+        "url": "/api/v1/imports/{id}/confirm".format(
             id=quote(str(id), safe=""),
         ),
     }
@@ -77,18 +77,18 @@ def sync_detailed(
     id: UUID,
     *,
     client: AuthenticatedClient,
-    body: Review,
+    body: Confirm,
     if_match: str,
 ) -> Response[Import | Problem]:
-    """Tick rows as reviewed, or untick them (design §6.7): what a ticked row
+    """Confirm rows, or untick them (design §6.7): what a ticked row
     takes counts as yours, so an import whose rows you ticked is ready to
-    commit. A row that needs you, or isn't added, isn't ticked. Each tick
+    commit. A row that's incomplete or omitted isn't ticked. Each tick
     goes by itself when its row changes under it.
 
     Args:
         id (UUID):
         if_match (str):
-        body (Review): Rows to tick as reviewed, or untick.
+        body (Confirm): Rows to confirm, or untick.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -115,18 +115,18 @@ def sync(
     id: UUID,
     *,
     client: AuthenticatedClient,
-    body: Review,
+    body: Confirm,
     if_match: str,
 ) -> Import | Problem | None:
-    """Tick rows as reviewed, or untick them (design §6.7): what a ticked row
+    """Confirm rows, or untick them (design §6.7): what a ticked row
     takes counts as yours, so an import whose rows you ticked is ready to
-    commit. A row that needs you, or isn't added, isn't ticked. Each tick
+    commit. A row that's incomplete or omitted isn't ticked. Each tick
     goes by itself when its row changes under it.
 
     Args:
         id (UUID):
         if_match (str):
-        body (Review): Rows to tick as reviewed, or untick.
+        body (Confirm): Rows to confirm, or untick.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -148,18 +148,18 @@ async def asyncio_detailed(
     id: UUID,
     *,
     client: AuthenticatedClient,
-    body: Review,
+    body: Confirm,
     if_match: str,
 ) -> Response[Import | Problem]:
-    """Tick rows as reviewed, or untick them (design §6.7): what a ticked row
+    """Confirm rows, or untick them (design §6.7): what a ticked row
     takes counts as yours, so an import whose rows you ticked is ready to
-    commit. A row that needs you, or isn't added, isn't ticked. Each tick
+    commit. A row that's incomplete or omitted isn't ticked. Each tick
     goes by itself when its row changes under it.
 
     Args:
         id (UUID):
         if_match (str):
-        body (Review): Rows to tick as reviewed, or untick.
+        body (Confirm): Rows to confirm, or untick.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -184,18 +184,18 @@ async def asyncio(
     id: UUID,
     *,
     client: AuthenticatedClient,
-    body: Review,
+    body: Confirm,
     if_match: str,
 ) -> Import | Problem | None:
-    """Tick rows as reviewed, or untick them (design §6.7): what a ticked row
+    """Confirm rows, or untick them (design §6.7): what a ticked row
     takes counts as yours, so an import whose rows you ticked is ready to
-    commit. A row that needs you, or isn't added, isn't ticked. Each tick
+    commit. A row that's incomplete or omitted isn't ticked. Each tick
     goes by itself when its row changes under it.
 
     Args:
         id (UUID):
         if_match (str):
-        body (Review): Rows to tick as reviewed, or untick.
+        body (Confirm): Rows to confirm, or untick.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.

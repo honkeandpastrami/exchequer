@@ -134,8 +134,8 @@ async fn an_unknown_number_waits_for_its_account(pool: PgPool) {
         json!({ "amount": "-50.00", "date": "2026-03-31" })
     );
     assert_eq!(
-        (&s["state"], &s["rows"]["needs_you"]),
-        (&json!("needs_you"), &json!(2))
+        (&s["state"], &s["rows"]["incomplete"]),
+        (&json!("incomplete"), &json!(2))
     );
     let id = r.id();
     let all = rows(&pool, &h, &id, "").await;
@@ -223,14 +223,14 @@ async fn a_csv_without_an_account_waits_for_one(pool: PgPool) {
         (&s["account_id"], s.get("number_last4")),
         (&Value::Null, None)
     );
-    assert_eq!(s["rows"]["needs_you"], json!(3));
+    assert_eq!(s["rows"]["incomplete"], json!(3));
     let id = r.id();
     let path = format!("/api/v1/imports/{id}/statements/0");
     // No suggested account to tick.
     let bad = call(&pool, "PATCH", &path)
         .token(&h.t)
         .if_match(&r.etag())
-        .json(json!({ "reviewed": true }))
+        .json(json!({ "confirmed": true }))
         .send()
         .await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -291,10 +291,10 @@ async fn rows_already_imported_are_duplicates(pool: PgPool) {
         .unwrap();
 
     // Nothing to compare it with: the bank's ID alone makes it a
-    // duplicate, not added.
+    // duplicate, omitted.
     let r = upload(&pool, &h, &format!("?account_id={}", h.alex_checking), CSV).await;
     let id = r.id();
-    assert_eq!(r.body["statements"][0]["rows"]["not_added"], json!(1));
+    assert_eq!(r.body["statements"][0]["rows"]["omitted"], json!(1));
     let all = rows(&pool, &h, &id, "").await;
     assert_eq!(statuses(&all), ["new", "duplicate", "new"]);
     assert_eq!(
@@ -308,9 +308,9 @@ async fn rows_already_imported_are_duplicates(pool: PgPool) {
         (
             &json!(t),
             &json!("bank_id"),
-            &json!("dont_add"),
-            &json!("not_added"),
-            &json!(["add", "dont_add"])
+            &json!("omit"),
+            &json!("omitted"),
+            &json!(["add", "omit"])
         )
     );
     // The same rows in another account aren't duplicates.
@@ -355,7 +355,7 @@ async fn rows_already_imported_are_duplicates(pool: PgPool) {
     assert_eq!(
         (&s["decision"], &s["confidence"], &s["reason"]),
         (
-            &json!("dont_add"),
+            &json!("omit"),
             &json!(890),
             &json!("the same bank ID, changed since it was imported")
         )
@@ -457,20 +457,20 @@ async fn rows_like_recorded_transactions_are_possible_duplicates(pool: PgPool) {
             &s["reason"]
         ),
         (
-            &json!("dont_add"),
+            &json!("omit"),
             &json!(890),
             &json!(false),
             &json!("the same amount, the same day, descriptions 100% alike")
         )
     );
-    // Not added by default, so nothing to review; the new row takes
+    // Omitted by default, so nothing to confirm; the new row takes
     // suggestions short of certain.
     let ready = &r.body["readiness"];
     assert_eq!(
         (&ready["state"], &ready["rows"], &ready["adds"]),
         (
-            &json!("to_review"),
-            &json!({ "needs_you": 0, "to_review": 1, "ready": 0, "not_added": 2 }),
+            &json!("unconfirmed"),
+            &json!({ "incomplete": 0, "unconfirmed": 1, "ready": 0, "omitted": 2 }),
             &json!(1)
         )
     );
@@ -537,7 +537,7 @@ async fn rows_whose_transfer_is_already_recorded(pool: PgPool) {
     assert_eq!(all[2]["match_transaction_id"], json!(made[0]));
     assert_eq!(
         (&all[0]["match_kind"], &all[0]["decision"]),
-        (&json!("transfer"), &json!("dont_add"))
+        (&json!("transfer"), &json!("omit"))
     );
     assert_eq!(
         all[2]["suggested_decision"]["reason"],

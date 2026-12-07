@@ -9,24 +9,24 @@ if TYPE_CHECKING:
     from ..models.row_ref import RowRef
 
 
-T = TypeVar("T", bound="Review")
+T = TypeVar("T", bound="Confirm")
 
 
 @_attrs_define
-class Review:
-    """Rows to tick as reviewed, or untick.
+class Confirm:
+    """Rows to confirm, or untick.
 
     Attributes:
-        reviewed (bool): `true` ticks the rows that can be (not those that need you or
-            aren't added; they stay as they are); `false` unticks them all.
+        confirmed (bool): `true` ticks the rows that can be (not those incomplete or
+            omitted; they stay as they are); `false` unticks them all.
         rows (list[RowRef]): The rows, as you saw them; at most 500.
     """
 
-    reviewed: bool
+    confirmed: bool
     rows: list[RowRef]
 
     def to_dict(self) -> dict[str, Any]:
-        reviewed = self.reviewed
+        confirmed = self.confirmed
 
         rows = []
         for rows_item_data in self.rows:
@@ -37,7 +37,7 @@ class Review:
 
         field_dict.update(
             {
-                "reviewed": reviewed,
+                "confirmed": confirmed,
                 "rows": rows,
             }
         )
@@ -49,7 +49,7 @@ class Review:
         from ..models.row_ref import RowRef  # noqa: PLC0415
 
         d = dict(src_dict)
-        reviewed = d.pop("reviewed")
+        confirmed = d.pop("confirmed")
 
         rows = []
         _rows = d.pop("rows")
@@ -58,9 +58,9 @@ class Review:
 
             rows.append(rows_item)
 
-        review = cls(
-            reviewed=reviewed,
+        confirm = cls(
+            confirmed=confirmed,
             rows=rows,
         )
 
-        return review
+        return confirm

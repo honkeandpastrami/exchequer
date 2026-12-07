@@ -24,7 +24,7 @@ class Committed:
         added (int): New transactions.
         balance_checks (list[BalanceCheck]): One per statement with a ledger balance: the bank's balance against
             the ledger's.
-        not_added (int): Rows not added: duplicates recorded as what they matched, and rows
+        omitted (int): Rows omitted: duplicates recorded as what they matched, and rows
             left out.
         transfers (int): Of them, transfers made of a transfer pair: two rows, one
             transaction.
@@ -33,7 +33,7 @@ class Committed:
 
     added: int
     balance_checks: list[BalanceCheck]
-    not_added: int
+    omitted: int
     transfers: int
     import_batch_id: None | Unset | UUID = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -46,7 +46,7 @@ class Committed:
             balance_checks_item = balance_checks_item_data.to_dict()
             balance_checks.append(balance_checks_item)
 
-        not_added = self.not_added
+        omitted = self.omitted
 
         transfers = self.transfers
 
@@ -64,7 +64,7 @@ class Committed:
             {
                 "added": added,
                 "balance_checks": balance_checks,
-                "not_added": not_added,
+                "omitted": omitted,
                 "transfers": transfers,
             }
         )
@@ -87,7 +87,7 @@ class Committed:
 
             balance_checks.append(balance_checks_item)
 
-        not_added = d.pop("not_added")
+        omitted = d.pop("omitted")
 
         transfers = d.pop("transfers")
 
@@ -111,7 +111,7 @@ class Committed:
         committed = cls(
             added=added,
             balance_checks=balance_checks,
-            not_added=not_added,
+            omitted=omitted,
             transfers=transfers,
             import_batch_id=import_batch_id,
         )

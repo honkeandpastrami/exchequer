@@ -346,8 +346,8 @@ Three rules decide everything:
 1. **Every choice has a default,** with a confidence.
 2. **Your choices win:** when what's found disagrees with something you chose, your choice
    stays the default, short of certain.
-3. **A row's colour is one function** of its state: not added, needs you, to review, or
-   ready. Every client and page shows the same.
+3. **A row's colour is one function** of its state: incomplete, unconfirmed, ready or
+   omitted. Every client and page shows the same.
 
 Labels, choices, defaults, states and readiness:
 [`import.md` §6.6](import.md#66-review).
@@ -355,7 +355,7 @@ Labels, choices, defaults, states and readiness:
 ### 6.7 Commit
 
 All or nothing: added rows become transactions in one import batch, a transfer pair becomes
-one transfer, and a duplicate that isn't added records the row with the transaction it
+one transfer, and a duplicate that's omitted records the row with the transaction it
 matched. Undoing a batch is one call. Rules: [`import.md` §6.7](import.md#67-commit).
 
 ### 6.8 Balance check
@@ -409,7 +409,7 @@ sure of. How it operates is in [`ai.md`](ai.md).
 - **Every suggestion names the exact system that made it,** with a confidence and a reason,
   and is recorded with what was committed, to measure each suggester and compare models.
 - **Review and commit:** a suggestion is the value shown, never an extra option; commit
-  takes what's on screen and is refused while something needs you (§6.6).
+  takes what's on screen and is refused while something is incomplete (§6.6).
 
 The levels, each behind one interface (`suggest::Suggester`) so any can be replaced:
 

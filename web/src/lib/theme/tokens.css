@@ -58,7 +58,7 @@
 	--color-warning: #9a6700;
 	--color-warning-bg: #fff4d6;
 	--color-error-bg: #fde8e6;
-	/* Not added: out of the way, but there (docs/ux.md §5). */
+	/* Omitted: out of the way, but there (docs/ux.md §5). */
 	--color-smoke: #b9b3a6;
 	--color-focus: #2f81f7;
 	--shadow-1: 0 1px 2px rgb(0 0 0 / 0.06);
