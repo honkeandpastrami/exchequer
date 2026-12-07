@@ -33,7 +33,7 @@
 		tone?: Tone;
 		/** Just brought into view: a highlight that fades. */
 		flash?: boolean;
-		/** Out of the way (not added): its text muted, its actions not. */
+		/** Out of the way (omitted): its text muted, its actions not. */
 		muted?: boolean;
 		description: Snippet;
 		amount: Snippet;

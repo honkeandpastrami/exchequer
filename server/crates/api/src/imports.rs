@@ -46,8 +46,8 @@ use crate::transactions::{Leg, MAX_SPLITS, NewSplit, NewTransaction, create_in};
 const MAX_FILE: usize = 10 * 1024 * 1024;
 /// Longest bank ID a row may have (the fingerprint column's limit).
 const MAX_ID: usize = 200;
-/// Rows one review request may tick.
-const MAX_REVIEW: usize = 500;
+/// Rows one confirm request may tick.
+const MAX_CONFIRM: usize = 500;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -56,7 +56,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(rows))
         .routes(routes!(set_statement))
         .routes(routes!(set_row))
-        .routes(routes!(review))
+        .routes(routes!(confirm))
         .routes(routes!(commit))
         .routes(routes!(commit_ready))
         .routes(routes!(refresh))
@@ -153,33 +153,33 @@ impl MatchKind {
 pub enum ReviewState {
     /// Red: a value is missing (a label, a statement's account). Commit
     /// refuses.
-    NeedsYou,
+    Incomplete,
     /// Yellow: complete, but something shown is a suggestion or a default
-    /// short of certain, not ticked as reviewed. Commit goes ahead.
-    ToReview,
+    /// short of certain, not confirmed. Commit goes ahead.
+    Unconfirmed,
     /// Green: it commits exactly as shown.
     Ready,
-    /// Grey: a row set to don't add, by you or by default. Nothing to
-    /// commit, nothing to review.
-    NotAdded,
+    /// Grey: a row set to omit, by you or by default. Nothing to commit,
+    /// nothing to confirm.
+    Omitted,
 }
 
 /// How many rows are in each state.
 #[derive(Debug, Clone, Copy, Default, Serialize, ToSchema)]
 pub struct StateCounts {
-    needs_you: u32,
-    to_review: u32,
+    incomplete: u32,
+    unconfirmed: u32,
     ready: u32,
-    not_added: u32,
+    omitted: u32,
 }
 
 impl StateCounts {
     fn add(&mut self, state: ReviewState) {
         let slot = match state {
-            ReviewState::NeedsYou => &mut self.needs_you,
-            ReviewState::ToReview => &mut self.to_review,
+            ReviewState::Incomplete => &mut self.incomplete,
+            ReviewState::Unconfirmed => &mut self.unconfirmed,
             ReviewState::Ready => &mut self.ready,
-            ReviewState::NotAdded => &mut self.not_added,
+            ReviewState::Omitted => &mut self.omitted,
         };
         *slot += 1;
     }
@@ -229,10 +229,10 @@ pub struct StagedStatement {
     account_id: Option<Uuid>,
     /// Whether `account_id` is the suggestion's, not yet the statement's own.
     account_suggested: bool,
-    /// Whether you ticked the suggested account as reviewed, making it the
+    /// Whether you confirmed the suggested account, making it the
     /// statement's own.
-    reviewed: bool,
-    /// Needs you without an account; to review while the account is a
+    confirmed: bool,
+    /// Incomplete without an account; unconfirmed while the account is a
     /// suggestion short of certain; else ready.
     state: ReviewState,
     /// A suggested account, confident or not; it stays after you pick one,
@@ -392,8 +392,8 @@ pub struct Import {
 /// How close an import is to committing (design §6.7).
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Readiness {
-    /// Needs you if a statement or a row does; else to review if one is;
-    /// else ready. Never not added.
+    /// Incomplete if a statement or a row is; else unconfirmed if one is;
+    /// else ready. Never omitted.
     state: ReviewState,
     /// Its rows by state; a statement without an account counts its rows
     /// as needing you.
@@ -401,8 +401,8 @@ pub struct Readiness {
     /// Statements with no account.
     no_account: u32,
     /// Statements whose account is a suggestion short of certain, not
-    /// ticked as reviewed.
-    accounts_to_review: u32,
+    /// confirmed.
+    accounts_unconfirmed: u32,
     /// Transactions a commit would add now: a transfer pair added as one
     /// transfer is one.
     adds: u32,
@@ -432,9 +432,9 @@ pub struct StagedRow {
     /// side.
     #[serde(skip_serializing_if = "Option::is_none")]
     transfer_pair: Option<TransferPair>,
-    /// The choices the row has, in the order shown: `add` and `dont_add`,
+    /// The choices the row has, in the order shown: `add` and `omit`,
     /// and for a transfer pair `add` (one transfer), `add_separately` and
-    /// `dont_add`. None while the statement has no account.
+    /// `omit`. None while the statement has no account.
     options: Vec<Decision>,
     /// What committing does with the row: your choice, else the label's
     /// default. Absent while the statement has no account.
@@ -442,9 +442,9 @@ pub struct StagedRow {
     decision: Option<Decision>,
     /// Whether `decision` is your choice rather than the default.
     decided: bool,
-    /// Whether you ticked the row as reviewed, and it still shows what you
+    /// Whether you confirmed the row, and it still shows what you
     /// saw then: what it takes counts as yours.
-    reviewed: bool,
+    confirmed: bool,
     /// Its colour: what it needs.
     state: ReviewState,
     /// What a tick would record now.
@@ -496,18 +496,18 @@ pub struct StagedRow {
 
 impl StagedRow {
     /// What a tick on the row records, if it may be ticked: not while it
-    /// needs you, nor when it's not added.
+    /// is incomplete, nor when it's omitted.
     fn tick(&self) -> Result<serde_json::Value, Problem> {
         match self.state {
-            ReviewState::NeedsYou => Err(Problem::invalid(format!(
+            ReviewState::Incomplete => Err(Problem::invalid(format!(
                 "statement {} row {} needs a value first",
                 self.statement, self.position
             ))),
-            ReviewState::NotAdded => Err(Problem::invalid(format!(
-                "statement {} row {} isn't added: there's nothing to review",
+            ReviewState::Omitted => Err(Problem::invalid(format!(
+                "statement {} row {} is omitted: there's nothing to confirm",
                 self.statement, self.position
             ))),
-            ReviewState::ToReview | ReviewState::Ready => {
+            ReviewState::Unconfirmed | ReviewState::Ready => {
                 serde_json::to_value(&self.seen).map_err(|_| Problem::internal())
             }
         }
@@ -581,10 +581,10 @@ pub enum Decision {
     /// default for a transfer pair where your choice of a row's other side
     /// disagrees.
     AddSeparately,
-    /// Don't add it. A duplicate or possible duplicate is recorded as the
+    /// Omit it. A duplicate or possible duplicate is recorded as the
     /// transaction it matched, so it doesn't come up again; that's its
     /// default. A transfer pair's two rows are both left out.
-    DontAdd,
+    Omit,
 }
 
 impl Decision {
@@ -592,7 +592,7 @@ impl Decision {
         match self {
             Self::Add => "add",
             Self::AddSeparately => "add_separately",
-            Self::DontAdd => "dont_add",
+            Self::Omit => "omit",
         }
     }
 
@@ -600,7 +600,7 @@ impl Decision {
         match s {
             "add" => Ok(Self::Add),
             "add_separately" => Ok(Self::AddSeparately),
-            "dont_add" => Ok(Self::DontAdd),
+            "omit" => Ok(Self::Omit),
             _ => Err(Problem::internal()),
         }
     }
@@ -609,9 +609,9 @@ impl Decision {
     const fn options(status: RowStatus) -> &'static [Self] {
         match status {
             RowStatus::New | RowStatus::Duplicate | RowStatus::PossibleDuplicate => {
-                &[Self::Add, Self::DontAdd]
+                &[Self::Add, Self::Omit]
             }
-            RowStatus::TransferPair => &[Self::Add, Self::AddSeparately, Self::DontAdd],
+            RowStatus::TransferPair => &[Self::Add, Self::AddSeparately, Self::Omit],
             RowStatus::NoAccount => &[],
         }
     }
@@ -668,23 +668,23 @@ pub struct RowUpdate {
     #[serde(default, deserialize_with = "nullable")]
     #[schema(value_type = Option<Vec<RowSplit>>)]
     splits: Option<Option<Vec<RowSplit>>>,
-    /// `true` ticks the row as reviewed, as it is after this change: you
+    /// `true` confirms the row as it is after this change: you
     /// agree with what it shows, so what it takes counts as yours. Not for
-    /// a row that needs you or isn't added. `false` unticks it. The tick
+    /// a row that's incomplete or omitted. `false` unticks it. The tick
     /// goes by itself when the row changes under it: a new suggestion, a
     /// new label, a transfer pair made or undone.
-    reviewed: Option<bool>,
+    confirmed: Option<bool>,
 }
 
-/// Rows to tick as reviewed, or untick.
+/// Rows to confirm, or untick.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Review {
+pub struct Confirm {
     /// The rows, as you saw them; at most 500.
     rows: Vec<RowRef>,
-    /// `true` ticks the rows that can be (not those that need you or
-    /// aren't added; they stay as they are); `false` unticks them all.
-    reviewed: bool,
+    /// `true` ticks the rows that can be (not those incomplete or
+    /// omitted; they stay as they are); `false` unticks them all.
+    confirmed: bool,
 }
 
 /// A staged row of the import.
@@ -706,9 +706,9 @@ pub struct Committed {
     /// Of them, transfers made of a transfer pair: two rows, one
     /// transaction.
     transfers: u64,
-    /// Rows not added: duplicates recorded as what they matched, and rows
+    /// Rows omitted: duplicates recorded as what they matched, and rows
     /// left out.
-    not_added: u64,
+    omitted: u64,
     /// One per statement with a ledger balance: the bank's balance against
     /// the ledger's.
     balance_checks: Vec<crate::balance_checks::BalanceCheck>,
@@ -782,9 +782,9 @@ pub struct StatementUpdate {
     #[serde(default, deserialize_with = "nullable")]
     #[schema(value_type = Option<Uuid>)]
     account_id: Option<Option<Uuid>>,
-    /// `true` ticks the suggested account as reviewed: it becomes the
+    /// `true` confirms the suggested account: it becomes the
     /// statement's own. `false` unticks it: back to the suggestion.
-    reviewed: Option<bool>,
+    confirmed: Option<bool>,
 }
 
 // ------------------------------------------------------------- Helpers ----
@@ -855,7 +855,7 @@ async fn output(db: &mut PgConnection, imports: Vec<ImportRow>) -> Result<Vec<Im
                     number_last4: s.account_number.as_ref().map(|n| n.last4().to_owned()),
                     account_id: s.effective_account(),
                     account_suggested: s.account_id.is_none() && s.effective_account().is_some(),
-                    reviewed: s.reviewed,
+                    confirmed: s.confirmed,
                     state: statement_state(s),
                     suggested_account: s
                         .suggestion
@@ -1263,7 +1263,7 @@ impl Took {
     }
 }
 
-/// What a row showed when you ticked it as reviewed (design §6.7): its
+/// What a row showed when you confirmed it (design §6.7): its
 /// label, its transfer pair (and whether it conflicts with your choice),
 /// and the AI suggestions short of certain it took. The tick holds while
 /// the label and pair are the same and it takes no AI suggestion it didn't
@@ -1311,8 +1311,8 @@ fn unsure(t: &Took, by: &HashMap<Uuid, Suggester>) -> bool {
 }
 
 /// Whether the row's tick holds for what it shows now.
-fn reviewed(r: &RowRow, now: &Seen) -> bool {
-    r.reviewed
+fn confirmed(r: &RowRow, now: &Seen) -> bool {
+    r.confirmed
         .clone()
         .and_then(|v| serde_json::from_value::<Seen>(v).ok())
         .is_some_and(|seen| seen.holds(now))
@@ -1479,25 +1479,25 @@ fn guess(r: &RowRow, pair_date: Option<Date>) -> Result<Option<Guess>, Problem> 
             ),
         ),
         (RowStatus::Duplicate, Some(MatchKind::BankId)) => (
-            Decision::DontAdd,
+            Decision::Omit,
             (SURE, "this bank row was imported before".to_owned()),
         ),
         (_, Some(MatchKind::BankId)) => (
-            Decision::DontAdd,
+            Decision::Omit,
             (
                 CHANGED,
                 "the same bank ID, changed since it was imported".to_owned(),
             ),
         ),
         (_, Some(MatchKind::Transfer)) => (
-            Decision::DontAdd,
+            Decision::Omit,
             transfer(
                 r.match_days.map(i32::from),
                 "the transfer is already recorded",
             ),
         ),
         (_, Some(MatchKind::Amount)) => (
-            Decision::DontAdd,
+            Decision::Omit,
             match (r.match_days, r.match_similarity) {
                 (Some(d), Some(sim)) => {
                     let (d, sim) = (i32::from(d), i32::from(sim));
@@ -1537,13 +1537,13 @@ fn certain(confidence: i16) -> bool {
     i32::from(confidence) >= i32::from(suggest::CERTAIN)
 }
 
-/// A statement's colour: no account needs you; a suggested account short of
-/// certain is to review; else it's ready.
+/// A statement's colour: incomplete without an account; unconfirmed with a
+/// suggested account short of certain; else ready.
 fn statement_state(s: &StatementRow) -> ReviewState {
     match (s.account_id, s.effective_account()) {
-        (_, None) => ReviewState::NeedsYou,
+        (_, None) => ReviewState::Incomplete,
         (None, Some(_)) if !s.suggestion.as_ref().is_some_and(|a| certain(a.confidence)) => {
-            ReviewState::ToReview
+            ReviewState::Unconfirmed
         }
         _ => ReviewState::Ready,
     }
@@ -1559,13 +1559,13 @@ fn readiness(import_id: Uuid, statements: &[StagedStatement], rows: &[StagedRow]
         no_account: count(
             statements
                 .iter()
-                .filter(|s| s.state == ReviewState::NeedsYou)
+                .filter(|s| s.state == ReviewState::Incomplete)
                 .count(),
         ),
-        accounts_to_review: count(
+        accounts_unconfirmed: count(
             statements
                 .iter()
-                .filter(|s| s.state == ReviewState::ToReview)
+                .filter(|s| s.state == ReviewState::Unconfirmed)
                 .count(),
         ),
         adds: 0,
@@ -1585,10 +1585,10 @@ fn readiness(import_id: Uuid, statements: &[StagedStatement], rows: &[StagedRow]
             out.adds += 1;
         }
     }
-    out.state = if out.no_account + out.rows.needs_you > 0 {
-        ReviewState::NeedsYou
-    } else if out.accounts_to_review + out.rows.to_review > 0 {
-        ReviewState::ToReview
+    out.state = if out.no_account + out.rows.incomplete > 0 {
+        ReviewState::Incomplete
+    } else if out.accounts_unconfirmed + out.rows.unconfirmed > 0 {
+        ReviewState::Unconfirmed
     } else {
         ReviewState::Ready
     };
@@ -1721,7 +1721,7 @@ fn staged_row(
     };
     let l = labels(&r, suggestions, &cx);
     let seen = Seen::now(&r, &l, by);
-    let reviewed = reviewed(&r, &seen);
+    let confirmed = confirmed(&r, &seen);
     let missing = if decision.is_some_and(Decision::adds) {
         l.missing
     } else {
@@ -1732,10 +1732,10 @@ fn staged_row(
     let unsure = (decision.is_some_and(Decision::adds) && !seen.suggestions.is_empty())
         || (chosen.is_none() && g.as_ref().is_some_and(|g| !certain(g.confidence)));
     let state = match decision {
-        None => ReviewState::NeedsYou,
-        Some(Decision::DontAdd) => ReviewState::NotAdded,
-        Some(_) if !missing.is_empty() => ReviewState::NeedsYou,
-        Some(_) if unsure && !reviewed => ReviewState::ToReview,
+        None => ReviewState::Incomplete,
+        Some(Decision::Omit) => ReviewState::Omitted,
+        Some(_) if !missing.is_empty() => ReviewState::Incomplete,
+        Some(_) if unsure && !confirmed => ReviewState::Unconfirmed,
         Some(_) => ReviewState::Ready,
     };
     let suggestions = suggestions
@@ -1766,7 +1766,7 @@ fn staged_row(
         options: Decision::options(status).to_vec(),
         decision,
         decided: chosen.is_some(),
-        reviewed,
+        confirmed,
         state,
         seen,
         suggested_decision: g.map(|g| DecisionSuggestion {
@@ -1986,7 +1986,7 @@ async fn upload(
                 conflict_import_id: None,
                 conflict_statement: None,
                 conflict_position: None,
-                reviewed: None,
+                confirmed: None,
                 match_days: None,
                 match_similarity: None,
                 tags: Vec::new(),
@@ -2006,7 +2006,7 @@ async fn upload(
             ledger_date: s.ledger.as_ref().map(|l| l.date),
             skipped: serde_json::to_value(&skipped).map_err(|_| Problem::internal())?,
             suggestion: None,
-            reviewed: false,
+            confirmed: false,
         };
         store::imports::insert_statement(&mut *tx, id, &statement).await?;
         if !rows.is_empty() {
@@ -2084,9 +2084,9 @@ async fn rows(
     })))
 }
 
-/// Set the account a statement is for, or tick its suggested account as
-/// reviewed; either remembers the file's account number for the account.
-/// Its rows' labels are worked out again, and their suggestions made again
+/// Set the account a statement is for, or confirm its suggested
+/// account; either remembers the file's account number for the account. Its
+/// rows' labels are worked out again, and their suggestions made again
 /// (yours stay).
 #[utoipa::path(patch, path = "/imports/{id}/statements/{position}", tag = "imports", security(("bearer" = [])),
     params(("id" = Uuid, Path), ("position" = i16, Path),
@@ -2116,29 +2116,29 @@ async fn set_statement(
         .into_iter()
         .find(|(_, s)| s.position == position)
         .ok_or_else(Problem::not_found)?;
-    let (account, reviewed) = match (req.account_id, req.reviewed) {
+    let (account, confirmed) = match (req.account_id, req.confirmed) {
         (Some(_), Some(_)) => {
             return Err(Problem::invalid(
-                "account_id and reviewed: one or the other",
+                "account_id and confirmed: one or the other",
             ));
         }
         (Some(a), None) => (a, false),
         (None, Some(true)) => {
             let Some(a) = statement.suggestion.as_ref().map(|a| a.account_id) else {
                 return Err(Problem::invalid(
-                    "reviewed: the statement has no suggested account",
+                    "confirmed: the statement has no suggested account",
                 ));
             };
             if statement.account_id.is_some_and(|own| own != a) {
                 return Err(Problem::invalid(
-                    "reviewed: the statement's account isn't the suggested one",
+                    "confirmed: the statement's account isn't the suggested one",
                 ));
             }
             (Some(a), true)
         }
-        (None, Some(false)) if statement.reviewed => (None, false),
+        (None, Some(false)) if statement.confirmed => (None, false),
         (None, Some(false)) => (statement.account_id, false),
-        (None, None) => return Err(Problem::invalid("account_id or reviewed: one of them")),
+        (None, None) => return Err(Problem::invalid("account_id or confirmed: one of them")),
     };
     if let Some(a) = account {
         store::accounts::get(&mut *tx, a, true)
@@ -2157,7 +2157,7 @@ async fn set_statement(
             None => remember(&mut tx, a, number).await?,
         }
     }
-    store::imports::set_account(&mut *tx, id, position, account, reviewed).await?;
+    store::imports::set_account(&mut *tx, id, position, account, confirmed).await?;
     restatus(&mut tx, id, position).await?;
     // The account is context for the rows' labels.
     let levels = state.suggestions.levels(&mut tx).await?;
@@ -2172,7 +2172,7 @@ async fn set_statement(
         "staged_import",
         id,
         None,
-        Some(&json!({ "statement": position, "account_id": account, "reviewed": reviewed })),
+        Some(&json!({ "statement": position, "account_id": account, "confirmed": confirmed })),
     )
     .await?;
     tx.commit().await?;
@@ -2509,9 +2509,9 @@ async fn set_row(
         .await?
         .pop()
         .ok_or_else(Problem::internal)?;
-    if let Some(tick) = req.reviewed {
+    if let Some(tick) = req.confirmed {
         let seen = if tick { Some(row.tick()?) } else { None };
-        store::imports::set_reviewed(&mut *tx, id, &[((statement, position), seen)]).await?;
+        store::imports::set_confirmed(&mut *tx, id, &[((statement, position), seen)]).await?;
         // Its colour follows the tick.
         let ticked = store::imports::rows(
             &mut *tx,
@@ -2531,26 +2531,26 @@ async fn set_row(
     Ok((StatusCode::OK, etag(version), axum::Json(row)).into_response())
 }
 
-/// Tick rows as reviewed, or untick them (design §6.7): what a ticked row
+/// Confirm rows, or untick them (design §6.7): what a ticked row
 /// takes counts as yours, so an import whose rows you ticked is ready to
-/// commit. A row that needs you, or isn't added, isn't ticked. Each tick
+/// commit. A row that's incomplete or omitted isn't ticked. Each tick
 /// goes by itself when its row changes under it.
-#[utoipa::path(post, path = "/imports/{id}/review", tag = "imports", security(("bearer" = [])),
+#[utoipa::path(post, path = "/imports/{id}/confirm", tag = "imports", security(("bearer" = [])),
     params(("id" = Uuid, Path),
            ("If-Match" = String, Header, description = "ETag from your last read")),
-    request_body = Review,
+    request_body = Confirm,
     responses((status = OK, body = Import, headers(("ETag" = String))),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json"),
               (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
-async fn review(
+async fn confirm(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     IfMatch(version): IfMatch,
-    Json(req): Json<Review>,
+    Json(req): Json<Confirm>,
 ) -> Result<Response, Problem> {
-    if req.rows.len() > MAX_REVIEW {
-        return Err(Problem::invalid(format!("rows: at most {MAX_REVIEW}")));
+    if req.rows.len() > MAX_CONFIRM {
+        return Err(Problem::invalid(format!("rows: at most {MAX_CONFIRM}")));
     }
     let mut tx = state.pool.begin().await?;
     let current = store::imports::lock(&mut *tx, id)
@@ -2570,14 +2570,14 @@ async fn review(
     }
     let mut ticks = Vec::new();
     for r in shown(&mut tx, id, rows).await? {
-        let seen = match (req.reviewed, r.state) {
+        let seen = match (req.confirmed, r.state) {
             (false, _) => None,
-            (true, ReviewState::NeedsYou | ReviewState::NotAdded) => continue,
-            (true, ReviewState::ToReview | ReviewState::Ready) => Some(r.tick()?),
+            (true, ReviewState::Incomplete | ReviewState::Omitted) => continue,
+            (true, ReviewState::Unconfirmed | ReviewState::Ready) => Some(r.tick()?),
         };
         ticks.push(((r.statement, r.position), seen));
     }
-    store::imports::set_reviewed(&mut *tx, id, &ticks).await?;
+    store::imports::set_confirmed(&mut *tx, id, &ticks).await?;
     store::imports::touch(&mut *tx, id).await?;
     let after = one(&mut tx, id).await?;
     tx.commit().await?;
@@ -2702,14 +2702,14 @@ async fn split_parts(
 
 /// Commit the import: all or nothing. Every row's label is worked out again
 /// first; if any changed (the ledger moved on since), nothing is committed
-/// and the import comes back with a 409 to review again. Then each row's
+/// and the import comes back with a 409 to check again. Then each row's
 /// choice is carried out: new transactions go into one `file` import
 /// batch, a transfer pair added as one becomes one transfer, and every row
 /// that's now in the ledger is recorded as imported, so the same row is a
 /// duplicate next time, and what this file says about it is kept with its
 /// transaction (once per file, whatever its name). Each statement's ledger
-/// balance becomes a balance check. The staged import is then gone. Rows to
-/// review don't stop it; rows that need you do.
+/// balance becomes a balance check. The staged import is then gone. Unconfirmed
+/// rows don't stop it; incomplete ones do.
 #[utoipa::path(post, path = "/imports/{id}/commit", tag = "imports", security(("bearer" = [])),
     params(("id" = Uuid, Path), ("If-Match" = String, Header, description = "ETag from your last read")),
     responses((status = OK, body = Committed),
@@ -2780,11 +2780,11 @@ async fn carry_out(
     }
 
     // Every row that's added needs each label from you or a suggestion
-    // (design §8): exactly the rows that need you.
+    // (design §8): exactly the incomplete rows.
     let shown = shown(tx, id, rows.clone()).await?;
     let lacking: Vec<String> = shown
         .iter()
-        .filter(|r| r.state == ReviewState::NeedsYou)
+        .filter(|r| r.state == ReviewState::Incomplete)
         .map(|r| {
             let names: Vec<&str> = r.missing.iter().map(|l| l.as_str()).collect();
             format!(
@@ -2860,7 +2860,7 @@ async fn carry_out(
         import_batch_id: None,
         added: 0,
         transfers: 0,
-        not_added: 0,
+        omitted: 0,
         balance_checks: Vec::new(),
     };
     let mut imported = Vec::new();
@@ -2914,12 +2914,12 @@ async fn carry_out(
             r.fingerprint.clone()
         };
         let became = match (decision, status) {
-            (Decision::DontAdd, s) if s.matched() => {
-                out.not_added += 1;
+            (Decision::Omit, s) if s.matched() => {
+                out.omitted += 1;
                 r.match_transaction_id.ok_or_else(Problem::internal)?
             }
-            (Decision::DontAdd, _) => {
-                out.not_added += 1;
+            (Decision::Omit, _) => {
+                out.omitted += 1;
                 continue;
             }
             (Decision::Add, RowStatus::TransferPair) => {
@@ -3118,7 +3118,7 @@ async fn carry_out(
         Some(&json!({ "file_name": import.file_name, "committed": true })),
         Some(
             &json!({ "import_batch_id": out.import_batch_id, "added": out.added,
-                      "transfers": out.transfers, "not_added": out.not_added }),
+                      "transfers": out.transfers, "omitted": out.omitted }),
         ),
     )
     .await?;

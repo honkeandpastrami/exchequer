@@ -259,7 +259,7 @@ pub(crate) async fn candidates(
         .filter(|r| {
             r.commodity_id == commodity
                 && matches!(r.status.as_str(), "new" | "transfer_pair")
-                && r.decision.as_deref() != Some("dont_add")
+                && r.decision.as_deref() != Some("omit")
         })
         .filter_map(|r| Some((r.account_id?, r.date, r.amount)))
         .collect();

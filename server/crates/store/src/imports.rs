@@ -32,8 +32,8 @@ pub struct StatementRow {
     pub ledger_date: Option<Date>,
     pub skipped: Value,
     pub suggestion: Option<AccountSuggestion>,
-    /// Whether `account_id` came from ticking the suggestion as reviewed.
-    pub reviewed: bool,
+    /// Whether `account_id` came from confirming the suggestion.
+    pub confirmed: bool,
 }
 
 impl StatementRow {
@@ -82,7 +82,7 @@ pub struct RowRow {
     pub match_transaction_id: Option<Uuid>,
     /// How a duplicate's match was found: `bank_id`, `transfer` or `amount`.
     pub match_kind: Option<String>,
-    /// `add`, `add_separately`, `dont_add`, or `None` for the label's
+    /// `add`, `add_separately`, `omit`, or `None` for the label's
     /// default.
     pub decision: Option<String>,
     pub set_description: Option<String>,
@@ -105,9 +105,8 @@ pub struct RowRow {
     pub conflict_import_id: Option<Uuid>,
     pub conflict_statement: Option<i16>,
     pub conflict_position: Option<i32>,
-    /// What the row showed when you ticked it as reviewed; `None`: not
-    /// ticked.
-    pub reviewed: Option<Value>,
+    /// What the row showed when you confirmed it; `None`: not confirmed.
+    pub confirmed: Option<Value>,
     /// What matching found: days between the row and its match, and how
     /// alike their descriptions are (thousandths).
     pub match_days: Option<i16>,
@@ -264,7 +263,7 @@ pub async fn statements(
     let rows = sqlx::query!(
         "SELECT import_id, position, account_number, account_id, kind, commodity_id,
                 ledger_amount, ledger_date, skipped, suggested_account_id,
-                account_suggester_id, account_confidence, account_reason, reviewed
+                account_suggester_id, account_confidence, account_reason, confirmed
          FROM staged_statement WHERE import_id = ANY($1) ORDER BY import_id, position",
         imports
     )
@@ -300,28 +299,28 @@ pub async fn statements(
                         }
                         _ => None,
                     },
-                    reviewed: r.reviewed,
+                    confirmed: r.confirmed,
                 },
             )
         })
         .collect())
 }
 
-/// Sets a statement's own account; `reviewed`: from ticking its suggestion.
+/// Sets a statement's own account; `confirmed`: from ticking its suggestion.
 pub async fn set_account(
     db: impl PgExecutor<'_>,
     import_id: Uuid,
     statement: i16,
     account_id: Option<Uuid>,
-    reviewed: bool,
+    confirmed: bool,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "UPDATE staged_statement SET account_id = $3, reviewed = $4
+        "UPDATE staged_statement SET account_id = $3, confirmed = $4
          WHERE import_id = $1 AND position = $2",
         import_id,
         statement,
         account_id,
-        reviewed
+        confirmed
     )
     .execute(db)
     .await?;
@@ -344,7 +343,7 @@ pub async fn rows(
                 status, match_transaction_id, match_kind, decision, set_description,
                 counterparty_id, transfer_account_id, category_id, purpose_id, chosen,
                 pair_import_id, pair_statement, pair_position, conflict_import_id,
-                conflict_statement, conflict_position, reviewed, match_days,
+                conflict_statement, conflict_position, confirmed, match_days,
                 match_similarity, tags
          FROM staged_row
          WHERE import_id = $1
@@ -738,7 +737,7 @@ pub async fn set_pairs(db: impl PgExecutor<'_>, rows: &[PairUpdate]) -> Result<(
 }
 
 /// The other row of a transfer pair takes the same choice: the pair is one
-/// transfer, two transactions, or not added.
+/// transfer, two transactions, or omitted.
 pub async fn set_pair_decision(
     db: impl PgExecutor<'_>,
     key: RowKey,
@@ -880,9 +879,9 @@ pub async fn choose_transfer(
     Ok(())
 }
 
-/// Ticks rows as reviewed, each with what it showed, or unticks them
+/// Confirms rows, each with what it showed, or unticks them
 /// (`None`).
-pub async fn set_reviewed(
+pub async fn set_confirmed(
     db: impl PgExecutor<'_>,
     import_id: Uuid,
     rows: &[((i16, i32), Option<Value>)],
@@ -891,7 +890,7 @@ pub async fn set_reviewed(
     let positions: Vec<i32> = rows.iter().map(|r| r.0.1).collect();
     let seen: Vec<Option<Value>> = rows.iter().map(|r| r.1.clone()).collect();
     sqlx::query!(
-        "UPDATE staged_row r SET reviewed = u.seen
+        "UPDATE staged_row r SET confirmed = u.seen
          FROM unnest($2::int2[], $3::int4[], $4::jsonb[]) AS u(s, p, seen)
          WHERE r.import_id = $1 AND r.statement = u.s AND r.position = u.p",
         import_id,

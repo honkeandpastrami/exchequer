@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT import_id, position, account_number, account_id, kind, commodity_id,\n                ledger_amount, ledger_date, skipped, suggested_account_id,\n                account_suggester_id, account_confidence, account_reason, reviewed\n         FROM staged_statement WHERE import_id = ANY($1) ORDER BY import_id, position",
+  "query": "SELECT import_id, position, account_number, account_id, kind, commodity_id,\n                ledger_amount, ledger_date, skipped, suggested_account_id,\n                account_suggester_id, account_confidence, account_reason, confirmed\n         FROM staged_statement WHERE import_id = ANY($1) ORDER BY import_id, position",
   "describe": {
     "columns": [
       {
@@ -148,12 +148,12 @@
       },
       {
         "ordinal": 13,
-        "name": "reviewed",
+        "name": "confirmed",
         "type_info": "Bool",
         "origin": {
           "Table": {
             "table": "staged_statement",
-            "name": "reviewed"
+            "name": "confirmed"
           }
         }
       }
@@ -180,5 +180,5 @@
       false
     ]
   },
-  "hash": "0683f1e404a8420862bebed39c28d3719a9cf61be946090d197b12c7a6a07a41"
+  "hash": "f5c696ac1850992f753e48647f6073852eb2af808667422544290894bee98d41"
 }

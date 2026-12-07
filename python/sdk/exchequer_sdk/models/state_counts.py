@@ -14,35 +14,35 @@ class StateCounts:
     """How many rows are in each state.
 
     Attributes:
-        needs_you (int):
-        not_added (int):
+        incomplete (int):
+        omitted (int):
         ready (int):
-        to_review (int):
+        unconfirmed (int):
     """
 
-    needs_you: int
-    not_added: int
+    incomplete: int
+    omitted: int
     ready: int
-    to_review: int
+    unconfirmed: int
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        needs_you = self.needs_you
+        incomplete = self.incomplete
 
-        not_added = self.not_added
+        omitted = self.omitted
 
         ready = self.ready
 
-        to_review = self.to_review
+        unconfirmed = self.unconfirmed
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
-                "needs_you": needs_you,
-                "not_added": not_added,
+                "incomplete": incomplete,
+                "omitted": omitted,
                 "ready": ready,
-                "to_review": to_review,
+                "unconfirmed": unconfirmed,
             }
         )
 
@@ -51,19 +51,19 @@ class StateCounts:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        needs_you = d.pop("needs_you")
+        incomplete = d.pop("incomplete")
 
-        not_added = d.pop("not_added")
+        omitted = d.pop("omitted")
 
         ready = d.pop("ready")
 
-        to_review = d.pop("to_review")
+        unconfirmed = d.pop("unconfirmed")
 
         state_counts = cls(
-            needs_you=needs_you,
-            not_added=not_added,
+            incomplete=incomplete,
+            omitted=omitted,
             ready=ready,
-            to_review=to_review,
+            unconfirmed=unconfirmed,
         )
 
         state_counts.additional_properties = d

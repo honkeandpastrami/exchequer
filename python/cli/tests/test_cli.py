@@ -10,10 +10,11 @@ from typer.testing import CliRunner
 
 from exchequer_cli import config
 from exchequer_cli.cli import app
-from exchequer_cli.imports import Names, choice, row_line, statement_line
+from exchequer_cli.imports import Names, choice, row_line, statement_line, unconfirmed_question
 from exchequer_sdk.models import (
     Decision,
     LedgerBalance,
+    Readiness,
     ReviewState,
     RowSplit,
     RowStatus,
@@ -53,9 +54,9 @@ def test_a_statement_shows_its_account_counts_and_balance():
     names = Names(accounts={CARD: "Alex · Card"})
     s = StagedStatement(
         commodity_id=UUID(int=9),
-        rows=StateCounts(needs_you=0, to_review=2, ready=3, not_added=1),
+        rows=StateCounts(incomplete=0, unconfirmed=2, ready=3, omitted=1),
         state=ReviewState.READY,
-        reviewed=False,
+        confirmed=False,
         position=0,
         skipped=[SkippedLine(line=4, reason="unreadable date")],
         account_id=CARD,
@@ -64,14 +65,15 @@ def test_a_statement_shows_its_account_counts_and_balance():
         ledger=LedgerBalance(amount="-50.00", date=datetime.date(2026, 3, 31)),
     )
     assert statement_line(s, names) == (
-        "  …2222 → Alex · Card: 2 to review, 3 ready, 1 not added; bank balance -50.00 on "
-        "2026-03-31; 1 unreadable lines"
+        "  …2222 → ✓ Alex · Card: ✗ incomplete 0 · ⚠ unconfirmed 2 · ✓ ready 3 · ⊘ omitted 1"
+        " · all 6; bank balance -50.00 on 2026-03-31; 1 unreadable lines"
     )
-    s.state = ReviewState.TO_REVIEW
-    assert statement_line(s, names).startswith("  …2222 → Alex · Card, to review: ")
+    s.state = ReviewState.UNCONFIRMED
+    assert statement_line(s, names).startswith("  …2222 → ⚠ Alex · Card: ")
     s.account_id = None
     s.number_last4 = None
-    assert statement_line(s, names).startswith("  no number → NO ACCOUNT YET")
+    s.state = ReviewState.INCOMPLETE
+    assert statement_line(s, names).startswith("  no number → ✗ no account: ")
 
 
 def test_a_row_and_what_it_can_become():
@@ -79,14 +81,14 @@ def test_a_row_and_what_it_can_become():
         amount="-80.00",
         date=datetime.date(2026, 3, 2),
         decided=False,
-        reviewed=False,
+        confirmed=False,
         description="GROCER",
         position=0,
         raw=StagedRowRaw(),
         statement=0,
         status=RowStatus.POSSIBLE_DUPLICATE,
-        options=[Decision.ADD, Decision.DONT_ADD],
-        state=ReviewState.NOT_ADDED,
+        options=[Decision.ADD, Decision.OMIT],
+        state=ReviewState.OMITTED,
         tags=[],
         chosen=[],
         suggestions=[],
@@ -97,7 +99,7 @@ def test_a_row_and_what_it_can_become():
     assert row_line(r, "2026-03-01 'Groceries'") == (
         "2026-03-02        -80.00  GROCER"
         + " " * 34
-        + "  possible duplicate of 2026-03-01 'Groceries'"
+        + "  ⊘ possible duplicate of 2026-03-01 'Groceries'"
     )
     # A transfer pair names its other side.
     r.status = RowStatus.TRANSFER_PAIR
@@ -121,7 +123,24 @@ def test_a_row_and_what_it_can_become():
     assert choice(RowStatus.NEW, Decision.ADD) == "add"
     assert choice(RowStatus.TRANSFER_PAIR, Decision.ADD) == "add as one transfer"
     assert choice(RowStatus.TRANSFER_PAIR, Decision.ADD_SEPARATELY) == "add separately"
-    assert choice(RowStatus.DUPLICATE, Decision.DONT_ADD) == "don't add"
+    assert choice(RowStatus.DUPLICATE, Decision.OMIT) == "omit"
+
+
+def test_committing_unconfirmed_asks_first():
+    def readiness(rows: int, accounts: int) -> Readiness:
+        return Readiness(
+            state=ReviewState.UNCONFIRMED,
+            rows=StateCounts(incomplete=0, unconfirmed=rows, ready=0, omitted=0),
+            no_account=0,
+            accounts_unconfirmed=accounts,
+            adds=0,
+        )
+
+    assert unconfirmed_question(readiness(0, 0)) == ""
+    assert unconfirmed_question(readiness(1, 0)) == "⚠ 1 row is unconfirmed; commit as shown?"
+    assert unconfirmed_question(readiness(4, 1)) == (
+        "⚠ 4 rows and 1 statement are unconfirmed; commit as shown?"
+    )
 
 
 def test_accounts_are_found_by_full_or_short_name():

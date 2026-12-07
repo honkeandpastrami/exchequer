@@ -20,7 +20,7 @@
 		white-space: nowrap;
 		vertical-align: baseline;
 	}
-	/* Dark grey: the row's colour says whether it needs you. */
+	/* Dark grey: the row's colour says whether it's incomplete. */
 	.unknown {
 		border-color: var(--color-text-muted);
 		background: var(--color-surface-alt);

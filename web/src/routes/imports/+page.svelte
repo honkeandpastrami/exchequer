@@ -6,10 +6,12 @@
 	import Failure from '#lib/components/Failure.svelte';
 	import Mark from '#lib/components/Mark.svelte';
 	import NoValue from '#lib/components/NoValue.svelte';
+	import Section from '#lib/components/Section.svelte';
+	import StateCounts from '#lib/components/StateCounts.svelte';
 	import { stampName } from '#lib/dates.ts';
 	import { accountLabel } from '#lib/names.ts';
 	import { reference, type Reference } from '#lib/reference.ts';
-	import { counted, states, unreviewedQuestion } from '#lib/views/imports.ts';
+	import { states, unconfirmedQuestion } from '#lib/views/imports.ts';
 
 	let ref: Reference | null = $state(null);
 	let staged: Schemas['Import'][] | null = $state(null);
@@ -20,7 +22,7 @@
 	/** What the last commit did, per file. */
 	let outcomes: { name: string; committed?: Schemas['Committed']; skipped?: string }[] = $state([]);
 	let committing = $state(false);
-	/** The import whose Commit asks about its rows to review. */
+	/** The import whose Commit asks about what's unconfirmed. */
 	let asking: string | null = $state(null);
 
 	const ready = $derived.by(() => staged?.filter((i) => i.readiness.state === 'ready') ?? []);
@@ -70,7 +72,7 @@
 		await load();
 	}
 
-	/** One import, as it is now; the server refuses it if it needs you since. */
+	/** One import, as it is now; the server refuses it if it's incomplete since. */
 	async function commitOne(imp: Schemas['Import']) {
 		committing = true;
 		asking = null;
@@ -97,9 +99,9 @@
 		await load();
 	}
 
-	/** Commit; with rows to review left, ask once first. */
+	/** Commit; with anything unconfirmed left, ask once first. */
 	function tryCommit(imp: Schemas['Import']) {
-		if (unreviewedQuestion(imp.readiness)) asking = imp.id;
+		if (unconfirmedQuestion(imp.readiness)) asking = imp.id;
 		else commitOne(imp);
 	}
 
@@ -166,60 +168,62 @@
 
 {#if ref && staged}
 	{@const r = ref}
-	<div class="list">
-		{#each staged as imp (imp.id)}
-			{@const st = imp.readiness.state}
-			<section class="block {st}">
-				<div class="head">
-					<span class="title">
-						<Mark tone={states[st].tone} label={states[st].label} quiet />
-						{name(imp)}
-					</span>
-					<a class="go" href={resolve('/imports/[id]', { id: imp.id })}>Review ▸</a>
-				</div>
-				<dl class="facts">
-					<dt>Uploaded</dt>
-					<dd>{stampName(imp.created_at)}</dd>
-					<dd class="aside">
-						{#if st !== 'needs_you'}
-							<button disabled={committing || busy} onclick={() => tryCommit(imp)}>Commit</button>
-						{/if}
-					</dd>
-					<dt>Statements</dt>
-					<dd>
-						{#each imp.statements as s (s.position)}
-							{@const a = s.account_id ? r.accounts.get(s.account_id) : undefined}
-							<div class="statement">
-								{#if s.number_last4}<span class="number">…{s.number_last4}</span>{/if}
-								{#if a}{accountLabel(a, r)}{:else}<NoValue kind="unknown" />{/if}
-							</div>
-						{:else}
-							<NoValue kind="none" />
-						{/each}
-					</dd>
-					<dd class="aside"></dd>
-					<dt>Rows</dt>
-					<dd>
-						{#each counted(imp.readiness.rows) as c (c.state)}<div>{c.text}</div>{:else}<NoValue
-								kind="none"
-							/>{/each}
-					</dd>
-					<dd class="aside"></dd>
-				</dl>
-				{#if asking === imp.id}
-					<div class="ask" role="alertdialog" aria-label="Commit with rows to review">
-						<p>{unreviewedQuestion(imp.readiness)}</p>
-						<div class="buttons">
-							<button disabled={committing} onclick={() => commitOne(imp)}>Commit anyway</button>
-							<button class="quiet" onclick={() => (asking = null)}>Cancel</button>
-						</div>
+	<Section label="Staged imports">
+		{#snippet children(look)}
+			{#each staged as imp (imp.id)}
+				{@const st = imp.readiness.state}
+				<section class="block {states[st].tone}">
+					<div class="head">
+						<span class="title">
+							<Mark tone={states[st].tone} label={states[st].label} quiet />
+							{name(imp)}
+						</span>
+						<a class="go" href={resolve('/imports/[id]', { id: imp.id })}>Review ▸</a>
 					</div>
-				{/if}
-			</section>
-		{:else}
-			<p class="muted">Nothing staged.</p>
-		{/each}
-	</div>
+					<dl class="facts" class:narrow={look === 'narrow'}>
+						<dt>Uploaded on</dt>
+						<dd>{stampName(imp.created_at)}</dd>
+						<dd class="aside">
+							{#if st !== 'incomplete'}
+								<button disabled={committing || busy} onclick={() => tryCommit(imp)}>Commit</button>
+							{/if}
+						</dd>
+						<dt>Account</dt>
+						<dd>
+							{#each imp.statements as s (s.position)}
+								{@const a = s.account_id ? r.accounts.get(s.account_id) : undefined}
+								<div class="statement">
+									<Mark tone={states[s.state].tone} label={states[s.state].label} quiet />
+									{#if s.number_last4}<span class="number">…{s.number_last4}</span>{/if}
+									{#if a}{accountLabel(a, r)}{:else}<NoValue kind="unknown" />{/if}
+								</div>
+							{:else}
+								<NoValue kind="none" />
+							{/each}
+						</dd>
+						<dd class="aside"></dd>
+						<dt>Rows</dt>
+						<dd><StateCounts rows={imp.readiness.rows} /></dd>
+						<dd class="aside"></dd>
+					</dl>
+					{#if asking === imp.id}
+						<div class="ask" role="alertdialog" aria-label="Commit with unconfirmed rows">
+							<p>
+								<Mark tone="warning" label="Unconfirmed" quiet />
+								{unconfirmedQuestion(imp.readiness)}
+							</p>
+							<div class="buttons">
+								<button disabled={committing} onclick={() => commitOne(imp)}>Commit anyway</button>
+								<button class="quiet" onclick={() => (asking = null)}>Cancel</button>
+							</div>
+						</div>
+					{/if}
+				</section>
+			{:else}
+				<p class="muted">Nothing staged.</p>
+			{/each}
+		{/snippet}
+	</Section>
 {:else if !failure}
 	<p class="muted">Loading…</p>
 {/if}
@@ -276,10 +280,10 @@
 		border-radius: var(--radius-md);
 		box-shadow: var(--shadow-1);
 	}
-	.needs_you {
+	.block.error {
 		--strip: var(--color-negative);
 	}
-	.to_review {
+	.block.warning {
 		--strip: var(--color-warning);
 	}
 	.head {
@@ -339,13 +343,11 @@
 		flex-wrap: wrap;
 		gap: var(--space-3);
 	}
-	/* A phone: names above their values. */
-	@media (max-width: 40rem) {
-		.facts {
-			grid-template-columns: minmax(0, 1fr) max-content;
-		}
-		dt {
-			grid-column: 1 / -1;
-		}
+	/* Narrow: names above their values. */
+	.facts.narrow {
+		grid-template-columns: minmax(0, 1fr) max-content;
+	}
+	.facts.narrow dt {
+		grid-column: 1 / -1;
 	}
 </style>

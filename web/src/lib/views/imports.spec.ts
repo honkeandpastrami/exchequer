@@ -1,25 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '../api/client';
 import {
+	allRows,
 	choiceName,
 	commitLine,
-	counted,
 	labelState,
 	percent,
 	sideOf,
 	statementName,
 	statusWords,
-	unreviewedQuestion
+	unconfirmedQuestion
 } from './imports';
 
 const statement = (number_last4: string | null): Schemas['StagedStatement'] => ({
 	position: 0,
 	commodity_id: 'usd',
 	number_last4,
-	rows: { needs_you: 0, to_review: 0, ready: 0, not_added: 0 },
+	rows: { incomplete: 0, unconfirmed: 0, ready: 0, omitted: 0 },
 	skipped: [],
 	account_suggested: false,
-	reviewed: false,
+	confirmed: false,
 	state: 'ready'
 });
 
@@ -30,9 +30,9 @@ const row = (more: Partial<Schemas['StagedRow']> = {}): Schemas['StagedRow'] => 
 	amount: '-1.00',
 	description: 'x',
 	status: 'new',
-	options: ['add', 'dont_add'],
+	options: ['add', 'omit'],
 	decided: false,
-	reviewed: false,
+	confirmed: false,
 	state: 'ready',
 	decision: 'add',
 	tags: [],
@@ -56,9 +56,9 @@ const suggestion = (label: Schemas['Label'], confidence: number): Schemas['Label
 
 const readiness = (more: Partial<Schemas['Readiness']>): Schemas['Readiness'] => ({
 	state: 'ready',
-	rows: { needs_you: 0, to_review: 0, ready: 0, not_added: 0 },
+	rows: { incomplete: 0, unconfirmed: 0, ready: 0, omitted: 0 },
 	no_account: 0,
-	accounts_to_review: 0,
+	accounts_unconfirmed: 0,
 	adds: 0,
 	...more
 });
@@ -66,7 +66,7 @@ const readiness = (more: Partial<Schemas['Readiness']>): Schemas['Readiness'] =>
 describe('import review', () => {
 	it('says what each choice adds', () => {
 		expect(choiceName('new', 'add')).toBe('Add');
-		expect(choiceName('duplicate', 'dont_add')).toBe("Don't add");
+		expect(choiceName('duplicate', 'omit')).toBe('Omit');
 		expect(choiceName('transfer_pair', 'add')).toBe('Add as one transfer');
 		expect(choiceName('transfer_pair', 'add_separately')).toBe('Add separately');
 	});
@@ -76,43 +76,39 @@ describe('import review', () => {
 		expect(statementName(statement(null))).toBe('No account number');
 	});
 
-	it('counts rows by state, in order, leaving out empty ones and rows not added', () => {
-		const rows = { needs_you: 2, to_review: 1, ready: 0, not_added: 3 };
-		expect(counted(rows).map((c) => c.text)).toEqual(['2 need you', '1 to review']);
-		expect(counted(rows, true).map((c) => c.text)).toEqual([
-			'2 need you',
-			'1 to review',
-			'3 not added'
-		]);
-		expect(counted({ ...rows, needs_you: 1 })[0].text).toBe('1 needs you');
+	it('counts all rows, whatever their state', () => {
+		expect(allRows({ incomplete: 2, unconfirmed: 1, ready: 0, omitted: 3 })).toBe(6);
 	});
 
 	it('says what Commit does, or why it can’t', () => {
 		expect(commitLine(readiness({ no_account: 1 }))).toEqual({
 			blocked: true,
-			text: '1 statement needs its account'
+			text: '1 statement has no account'
 		});
 		expect(
-			commitLine(readiness({ rows: { needs_you: 2, to_review: 0, ready: 0, not_added: 0 } }))
-		).toEqual({ blocked: true, text: '2 rows need you first' });
+			commitLine(readiness({ rows: { incomplete: 2, unconfirmed: 0, ready: 0, omitted: 0 } }))
+		).toEqual({ blocked: true, text: '2 rows incomplete' });
 		expect(commitLine(readiness({ adds: 39 }))).toEqual({
 			blocked: false,
 			text: 'adds 39 transactions'
 		});
 	});
 
-	it('asks before committing what you haven’t reviewed', () => {
-		expect(unreviewedQuestion(readiness({}))).toBe('');
+	it('asks before committing what’s unconfirmed', () => {
+		expect(unconfirmedQuestion(readiness({}))).toBe('');
 		expect(
-			unreviewedQuestion(
+			unconfirmedQuestion(
 				readiness({
-					rows: { needs_you: 0, to_review: 4, ready: 0, not_added: 0 },
-					accounts_to_review: 1
+					rows: { incomplete: 0, unconfirmed: 4, ready: 0, omitted: 0 },
+					accounts_unconfirmed: 1
 				})
 			)
-		).toBe(
-			"4 rows and 1 statement take suggestions you haven't reviewed. They'll be committed as shown."
-		);
+		).toBe("4 rows and 1 statement are unconfirmed. They'll be committed as shown.");
+		expect(
+			unconfirmedQuestion(
+				readiness({ rows: { incomplete: 0, unconfirmed: 1, ready: 0, omitted: 0 } })
+			)
+		).toBe("1 row is unconfirmed. It'll be committed as shown.");
 	});
 
 	it('tells your labels from suggested and missing ones', () => {

@@ -19,12 +19,12 @@ class StatementUpdate:
 
         Attributes:
             account_id (None | Unset | UUID): The account the statement is for; `null` to unset it.
-            reviewed (bool | None | Unset): `true` ticks the suggested account as reviewed: it becomes the
+            confirmed (bool | None | Unset): `true` confirms the suggested account: it becomes the
                 statement's own. `false` unticks it: back to the suggestion.
     """
 
     account_id: None | Unset | UUID = UNSET
-    reviewed: bool | None | Unset = UNSET
+    confirmed: bool | None | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         account_id: None | str | Unset
@@ -35,19 +35,19 @@ class StatementUpdate:
         else:
             account_id = self.account_id
 
-        reviewed: bool | None | Unset
-        if isinstance(self.reviewed, Unset):
-            reviewed = UNSET
+        confirmed: bool | None | Unset
+        if isinstance(self.confirmed, Unset):
+            confirmed = UNSET
         else:
-            reviewed = self.reviewed
+            confirmed = self.confirmed
 
         field_dict: dict[str, Any] = {}
 
         field_dict.update({})
         if account_id is not UNSET:
             field_dict["account_id"] = account_id
-        if reviewed is not UNSET:
-            field_dict["reviewed"] = reviewed
+        if confirmed is not UNSET:
+            field_dict["confirmed"] = confirmed
 
         return field_dict
 
@@ -72,18 +72,18 @@ class StatementUpdate:
 
         account_id = _parse_account_id(d.pop("account_id", UNSET))
 
-        def _parse_reviewed(data: object) -> bool | None | Unset:
+        def _parse_confirmed(data: object) -> bool | None | Unset:
             if data is None:
                 return data
             if isinstance(data, Unset):
                 return data
             return cast(bool | None | Unset, data)
 
-        reviewed = _parse_reviewed(d.pop("reviewed", UNSET))
+        confirmed = _parse_confirmed(d.pop("confirmed", UNSET))
 
         statement_update = cls(
             account_id=account_id,
-            reviewed=reviewed,
+            confirmed=confirmed,
         )
 
         return statement_update

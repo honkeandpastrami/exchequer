@@ -28,6 +28,7 @@ from .commodity import Commodity
 from .commodity_amount import CommodityAmount
 from .commodity_kind import CommodityKind
 from .commodity_update import CommodityUpdate
+from .confirm import Confirm
 from .counterparty import Counterparty
 from .created_token import CreatedToken
 from .credit_limit import CreditLimit
@@ -131,7 +132,6 @@ from .ready_committed import ReadyCommitted
 from .ready_outcome import ReadyOutcome
 from .refresh_request import RefreshRequest
 from .refreshed import Refreshed
-from .review import Review
 from .review_state import ReviewState
 from .revoked_all import RevokedAll
 from .row import Row
@@ -206,6 +206,7 @@ __all__ = (
     "CommodityAmount",
     "CommodityKind",
     "CommodityUpdate",
+    "Confirm",
     "Counterparty",
     "CreatedToken",
     "CreditLimit",
@@ -309,7 +310,6 @@ __all__ = (
     "ReadyOutcome",
     "Refreshed",
     "RefreshRequest",
-    "Review",
     "ReviewState",
     "RevokedAll",
     "Row",

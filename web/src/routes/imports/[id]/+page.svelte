@@ -15,6 +15,7 @@
 	import RowStatus from '#lib/components/RowStatus.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import SplitLines, { type Field as SplitField } from '#lib/components/SplitLines.svelte';
+	import StateCounts from '#lib/components/StateCounts.svelte';
 	import SuggestionBadge from '#lib/components/SuggestionBadge.svelte';
 	import Tags from '#lib/components/Tags.svelte';
 	import TransactionRow from '#lib/components/TransactionRow.svelte';
@@ -37,15 +38,13 @@
 	import {
 		choiceName,
 		commitLine,
-		counted,
 		labelNames,
 		labelState,
 		rowKey,
 		sideOf,
-		stateOrder,
 		states,
 		statusWords,
-		unreviewedQuestion,
+		unconfirmedQuestion,
 		type Side
 	} from '#lib/views/imports.ts';
 	import { effectOn } from '#lib/views/transactions.ts';
@@ -82,7 +81,7 @@
 	let notice = $state('');
 	let failure: unknown = $state(null);
 	let busy = $state(false);
-	/** Commit asked about rows to review, and waits for an answer. */
+	/** Commit asked about unconfirmed rows, and waits for an answer. */
 	let asking = $state(false);
 
 	async function load() {
@@ -176,7 +175,7 @@
 		return next;
 	}
 
-	/** Picks a statement's account, or ticks its suggestion reviewed; the
+	/** Picks a statement's account, or confirms its suggestion; the
 	 * rows are worked out again. */
 	const setStatement = (s: Schemas['StagedStatement'], body: Schemas['StatementUpdate']) =>
 		serial(async () => {
@@ -195,15 +194,15 @@
 			await patch(row, body);
 		});
 
-	/** Ticks these rows reviewed, or clears them; the server leaves out those
-	 * that can't be. */
-	const markReviewed = (targets: Row[], reviewed: boolean) =>
+	/** Confirms these rows, or clears them; the server leaves out those that
+	 * can't be. */
+	const markConfirmed = (targets: Row[], confirmed: boolean) =>
 		serial(async () => {
 			const keys = targets.map(({ statement, position }) => ({ statement, position }));
 			for (let k = 0; k < keys.length; k += 500) {
-				const r = await api.POST('/api/v1/imports/{id}/review', {
+				const r = await api.POST('/api/v1/imports/{id}/confirm', {
 					params: { path: { id }, header: { 'If-Match': etag } },
-					body: { rows: keys.slice(k, k + 500), reviewed }
+					body: { rows: keys.slice(k, k + 500), confirmed }
 				});
 				imp = ok(r);
 				etag = r.response.headers.get('etag') ?? '';
@@ -252,8 +251,8 @@
 		} else openRow(row);
 	}
 
-	/** Saving makes everything the form shows yours; what's still to review
-	 * (a default short of certain) is ticked, so the row is ready. */
+	/** Saving makes everything the form shows yours; what's still unconfirmed
+	 * (a default short of certain) is confirmed, so the row is ready. */
 	async function save(row: Row) {
 		const f = form;
 		if (!f || !ref) return;
@@ -270,7 +269,7 @@
 				if (fresh.length || f.draft.tags.some((t) => !names.has(t))) forgetReference();
 				if (fresh.length) r = ref = await reference();
 				const saved = await patch(row, rowUpdate(row, $state.snapshot(f.draft), r));
-				if (saved.state === 'to_review') await patch(saved, { reviewed: true });
+				if (saved.state === 'unconfirmed') await patch(saved, { confirmed: true });
 				open = null;
 				form = null;
 			},
@@ -331,9 +330,9 @@
 		busy = false;
 	}
 
-	/** Commit; with rows to review left, ask once first. */
+	/** Commit; with anything unconfirmed left, ask once first. */
 	function tryCommit(i: Schemas['Import']) {
-		if (unreviewedQuestion(i.readiness)) asking = true;
+		if (unconfirmedQuestion(i.readiness)) asking = true;
 		else commit();
 	}
 
@@ -366,11 +365,11 @@
 	}
 
 	const visible = $derived(pinned ? rows.filter((r) => pinned?.has(rowKey(r))) : rows);
-	const toTick = $derived(visible.filter((r) => r.state === 'to_review'));
-	/** What the tick-all box covers: the rows shown to review, and those
-	 * ticked since. It's ticked once they all are. */
-	const covered = $derived(visible.filter((r) => r.state === 'to_review' || r.reviewed));
-	const allTicked = $derived(covered.length > 0 && covered.every((r) => r.reviewed));
+	const toTick = $derived(visible.filter((r) => r.state === 'unconfirmed'));
+	/** What the tick-all box covers: the unconfirmed rows shown, and those
+	 * confirmed since. It's ticked once they all are. */
+	const covered = $derived(visible.filter((r) => r.state === 'unconfirmed' || r.confirmed));
+	const allTicked = $derived(covered.length > 0 && covered.every((r) => r.confirmed));
 	/** The open form's splits, for its Add split. */
 	let lines: SplitLines | undefined = $state();
 	const several = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -423,30 +422,22 @@
 						<dd class="aside">
 							{#if sg && s.account_suggested}<SuggestionBadge suggestion={sg} compact />{/if}
 						</dd>
-						{#if sg && (s.account_suggested || s.reviewed)}
+						{#if sg && (s.account_suggested || s.confirmed)}
 							<dt></dt>
 							<dd>
 								<label class="choice">
 									<input
 										type="checkbox"
-										checked={s.reviewed}
-										onchange={(e) => setStatement(s, { reviewed: e.currentTarget.checked })}
+										checked={s.confirmed}
+										onchange={(e) => setStatement(s, { confirmed: e.currentTarget.checked })}
 									/>
-									Reviewed
+									Confirmed
 								</label>
 							</dd>
 							<dd class="aside"></dd>
 						{/if}
 						<dt>Rows</dt>
-						<dd>
-							{#if !s.account_id}
-								<div>{s.rows.needs_you} wait for the account</div>
-							{:else}
-								{#each counted(s.rows) as c (c.state)}<div>{c.text}</div>{:else}<div>
-										<NoValue kind="none" />
-									</div>{/each}
-							{/if}
-						</dd>
+						<dd><StateCounts rows={s.rows} /></dd>
 						<dd class="aside"></dd>
 						{#if s.ledger}
 							<dt>Balance</dt>
@@ -473,23 +464,7 @@
 				<p class="muted">The file has no statements.</p>
 			{/each}
 
-			<div class="filters" class:narrow={look === 'narrow'} role="group" aria-label="Rows to show">
-				{#each stateOrder as st (st)}
-					<button
-						class="filter"
-						aria-pressed={shown === st}
-						onclick={() => (shown === st ? show('') : show(st))}
-					>
-						<Mark tone={states[st].tone} label={states[st].label} quiet />
-						<span class="filter-name">{states[st].label}</span>
-						<span class="n">{i.readiness.rows[st]}</span>
-					</button>
-				{/each}
-				<button class="filter" aria-pressed={shown === ''} onclick={() => show('')}>
-					<span class="filter-name all">All</span>
-					<span class="n">{rows.length}</span>
-				</button>
-			</div>
+			<div class="filters"><StateCounts rows={i.readiness.rows} {shown} pick={show} /></div>
 
 			{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 			{#if failure}<Failure error={failure} />{/if}
@@ -499,7 +474,7 @@
 					<button disabled={busy || line.blocked} onclick={() => tryCommit(i)}>Commit import</button
 					>
 					<span class="commit-line">
-						{#if line.blocked}<Mark tone="error" label="Needs you" quiet />{/if}
+						{#if line.blocked}<Mark tone="error" label="Incomplete" quiet />{/if}
 						{line.text}
 					</span>
 				</div>
@@ -511,8 +486,11 @@
 				</div>
 			</div>
 			{#if asking}
-				<div class="ask" role="alertdialog" aria-label="Commit with rows to review">
-					<p>{unreviewedQuestion(i.readiness)}</p>
+				<div class="ask" role="alertdialog" aria-label="Commit with unconfirmed rows">
+					<p>
+						<Mark tone="warning" label="Unconfirmed" quiet />
+						{unconfirmedQuestion(i.readiness)}
+					</p>
 					<div class="buttons">
 						<button disabled={busy} onclick={commit}>Commit anyway</button>
 						<button class="quiet" onclick={() => (asking = false)}>Cancel</button>
@@ -526,15 +504,18 @@
 		{#snippet children(look)}
 			<div class="rows">
 				<div class="bar" class:narrow={look === 'narrow'}>
-					<span>{several(toTick.length, 'row to review', 'rows to review')}</span>
+					<span
+						><Mark tone="warning" label="Unconfirmed" quiet />
+						{several(toTick.length, 'unconfirmed row', 'unconfirmed rows')}</span
+					>
 					<label class="choice tick-all" class:off={!covered.length}>
 						<input
 							type="checkbox"
 							checked={allTicked}
 							disabled={!covered.length || busy}
-							onchange={() => markReviewed(allTicked ? covered : toTick, !allTicked)}
+							onchange={() => markConfirmed(allTicked ? covered : toTick, !allTicked)}
 						/>
-						Reviewed: all {covered.length}
+						Confirmed: all {covered.length}
 					</label>
 				</div>
 				{#each visible as row (rowKey(row))}
@@ -642,14 +623,14 @@
 							<p class="muted waits">Waits for the statement's account</p>
 						{/if}
 						<div class="tools">
-							{#if row.state === 'to_review' || row.reviewed}
+							{#if row.state === 'unconfirmed' || row.confirmed}
 								<label class="box">
 									<input
 										type="checkbox"
-										checked={row.reviewed}
-										onchange={(e) => setRow(row, { reviewed: e.currentTarget.checked })}
+										checked={row.confirmed}
+										onchange={(e) => setRow(row, { confirmed: e.currentTarget.checked })}
 									/>
-									Reviewed
+									Confirmed
 								</label>
 							{/if}
 							<button class="box" aria-expanded={open === key} onclick={() => toggle(row)}
@@ -743,7 +724,7 @@
 						date={row.date}
 						tone={states[row.state].tone}
 						flash={flashed.has(key)}
-						muted={row.state === 'not_added'}
+						muted={row.state === 'omitted'}
 						{description}
 						{amount}
 						{status}
@@ -830,49 +811,8 @@
 		margin: var(--space-1) 0 0;
 		padding-left: var(--space-4);
 	}
-	/* The filters: one row of equal buttons, or a list. */
 	.filters {
-		display: grid;
-		grid-auto-flow: column;
-		grid-auto-columns: minmax(max-content, 1fr);
-		gap: var(--space-2);
 		margin: var(--space-4) 0 var(--space-3);
-	}
-	.filters.narrow {
-		grid-auto-flow: row;
-		grid-auto-columns: auto;
-		gap: 0;
-	}
-	.filter {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-		white-space: nowrap;
-		border-color: var(--color-border);
-		background: transparent;
-		color: var(--color-text);
-		text-align: left;
-	}
-	.filters.narrow .filter {
-		border-color: transparent;
-	}
-	.filter:hover {
-		background: var(--color-surface-alt);
-	}
-	.filters .filter[aria-pressed='true'] {
-		border-color: var(--color-accent);
-		background: var(--color-surface);
-		font-weight: var(--weight-strong);
-	}
-	.filter-name {
-		flex: 1;
-	}
-	.filter-name.all {
-		padding-left: calc(1ch + var(--space-2));
-	}
-	.n {
-		text-align: right;
-		font-variant-numeric: var(--numeric);
 	}
 	/* The actions: Commit and its line on the left, the rest on the right; or
 	   all stacked. Commit never leaves its line. */
@@ -930,8 +870,8 @@
 		border-radius: var(--radius-md);
 		box-shadow: var(--shadow-1);
 	}
-	/* Over the rows: how many are to review, and the box that ticks them all,
-	   in the column of the rows' own Reviewed boxes. */
+	/* Over the rows: how many are unconfirmed, and the box that confirms them
+	   all, in the column of the rows' own Confirmed boxes. */
 	.bar {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) var(--row-actions);

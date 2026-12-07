@@ -20,8 +20,8 @@ class Readiness:
     """How close an import is to committing (design §6.7).
 
     Attributes:
-        accounts_to_review (int): Statements whose account is a suggestion short of certain, not
-            ticked as reviewed.
+        accounts_unconfirmed (int): Statements whose account is a suggestion short of certain, not
+            confirmed.
         adds (int): Transactions a commit would add now: a transfer pair added as one
             transfer is one.
         no_account (int): Statements with no account.
@@ -30,7 +30,7 @@ class Readiness:
             colour.
     """
 
-    accounts_to_review: int
+    accounts_unconfirmed: int
     adds: int
     no_account: int
     rows: StateCounts
@@ -38,7 +38,7 @@ class Readiness:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        accounts_to_review = self.accounts_to_review
+        accounts_unconfirmed = self.accounts_unconfirmed
 
         adds = self.adds
 
@@ -52,7 +52,7 @@ class Readiness:
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
-                "accounts_to_review": accounts_to_review,
+                "accounts_unconfirmed": accounts_unconfirmed,
                 "adds": adds,
                 "no_account": no_account,
                 "rows": rows,
@@ -67,7 +67,7 @@ class Readiness:
         from ..models.state_counts import StateCounts  # noqa: PLC0415
 
         d = dict(src_dict)
-        accounts_to_review = d.pop("accounts_to_review")
+        accounts_unconfirmed = d.pop("accounts_unconfirmed")
 
         adds = d.pop("adds")
 
@@ -78,7 +78,7 @@ class Readiness:
         state = ReviewState(d.pop("state"))
 
         readiness = cls(
-            accounts_to_review=accounts_to_review,
+            accounts_unconfirmed=accounts_unconfirmed,
             adds=adds,
             no_account=no_account,
             rows=rows,

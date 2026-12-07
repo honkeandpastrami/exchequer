@@ -32,6 +32,8 @@ class PageStagedRowItemsItem:
     Attributes:
         amount (str): Signed from the account's side: negative is money leaving it. Example: -80.00.
         chosen (list[Label]): The labels you set (a `null` one is an explicit none).
+        confirmed (bool): Whether you confirmed the row, and it still shows what you
+            saw then: what it takes counts as yours.
         date (datetime.date):
         decided (bool): Whether `decision` is your choice rather than the default.
         description (str):
@@ -39,13 +41,11 @@ class PageStagedRowItemsItem:
             nor a suggestion. Commit refuses while any row has some.
         not_applicable (list[Label]): Labels that don't apply: a transfer's category and purpose (design
             §3.2).
-        options (list[Decision]): The choices the row has, in the order shown: `add` and `dont_add`,
+        options (list[Decision]): The choices the row has, in the order shown: `add` and `omit`,
             and for a transfer pair `add` (one transfer), `add_separately` and
-            `dont_add`. None while the statement has no account.
+            `omit`. None while the statement has no account.
         position (int):
         raw (PageStagedRowItemsItemRaw): The row's fields as the file had them.
-        reviewed (bool): Whether you ticked the row as reviewed, and it still shows what you
-            saw then: what it takes counts as yours.
         splits (list[RowSplit]): The row split into parts, each a split of the new transaction; empty
             if it isn't split. A split row is added, and its labels are the
             parts': the row's own, and its suggestions, don't apply.
@@ -75,6 +75,7 @@ class PageStagedRowItemsItem:
 
     amount: str
     chosen: list[Label]
+    confirmed: bool
     date: datetime.date
     decided: bool
     description: str
@@ -83,7 +84,6 @@ class PageStagedRowItemsItem:
     options: list[Decision]
     position: int
     raw: PageStagedRowItemsItemRaw
-    reviewed: bool
     splits: list[RowSplit]
     state: ReviewState
     statement: int
@@ -114,6 +114,8 @@ class PageStagedRowItemsItem:
             chosen_item = chosen_item_data.value
             chosen.append(chosen_item)
 
+        confirmed = self.confirmed
+
         date = self.date.isoformat()
 
         decided = self.decided
@@ -138,8 +140,6 @@ class PageStagedRowItemsItem:
         position = self.position
 
         raw = self.raw.to_dict()
-
-        reviewed = self.reviewed
 
         splits = []
         for splits_item_data in self.splits:
@@ -249,6 +249,7 @@ class PageStagedRowItemsItem:
             {
                 "amount": amount,
                 "chosen": chosen,
+                "confirmed": confirmed,
                 "date": date,
                 "decided": decided,
                 "description": description,
@@ -257,7 +258,6 @@ class PageStagedRowItemsItem:
                 "options": options,
                 "position": position,
                 "raw": raw,
-                "reviewed": reviewed,
                 "splits": splits,
                 "state": state,
                 "statement": statement,
@@ -309,6 +309,8 @@ class PageStagedRowItemsItem:
 
             chosen.append(chosen_item)
 
+        confirmed = d.pop("confirmed")
+
         date = datetime.date.fromisoformat(d.pop("date"))
 
         decided = d.pop("decided")
@@ -339,8 +341,6 @@ class PageStagedRowItemsItem:
         position = d.pop("position")
 
         raw = PageStagedRowItemsItemRaw.from_dict(d.pop("raw"))
-
-        reviewed = d.pop("reviewed")
 
         splits = []
         _splits = d.pop("splits")
@@ -538,6 +538,7 @@ class PageStagedRowItemsItem:
         page_staged_row_items_item = cls(
             amount=amount,
             chosen=chosen,
+            confirmed=confirmed,
             date=date,
             decided=decided,
             description=description,
@@ -546,7 +547,6 @@ class PageStagedRowItemsItem:
             options=options,
             position=position,
             raw=raw,
-            reviewed=reviewed,
             splits=splits,
             state=state,
             statement=statement,

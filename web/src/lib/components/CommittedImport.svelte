@@ -26,8 +26,8 @@
 					href={resolve(transactionsPath({ import_batch_id: c.import_batch_id }))}>See them ▸</a
 				>{/if}
 		</dd>
-		<dt>Not added</dt>
-		<dd>{several(c.not_added, 'row', 'rows')}</dd>
+		<dt>Omitted</dt>
+		<dd>{several(c.omitted, 'row', 'rows')}</dd>
 		<dd class="aside"></dd>
 	</dl>
 </section>

@@ -30,6 +30,7 @@ from exchequer_sdk.models import (
     Decision,
     Import,
     Problem,
+    Readiness,
     ReviewState,
     RowStatus,
     RowUpdate,
@@ -47,22 +48,22 @@ STATUS = {
     RowStatus.TRANSFER_PAIR: "transfer pair",
     RowStatus.NO_ACCOUNT: "no account",
 }
-# Rows by state, in order, as "2 need you".
-STATES = [
-    ("needs_you", "need you"),
-    ("to_review", "to review"),
-    ("ready", "ready"),
-    ("not_added", "not added"),
-]
+# Each state's mark and word, in order: the web app's (docs/ux.md §5).
+STATES = {
+    ReviewState.INCOMPLETE: ("✗", "incomplete"),
+    ReviewState.UNCONFIRMED: ("⚠", "unconfirmed"),
+    ReviewState.READY: ("✓", "ready"),
+    ReviewState.OMITTED: ("⊘", "omitted"),
+}
 # The letter that picks each choice in a prompt.
-KEYS = {Decision.ADD: "a", Decision.ADD_SEPARATELY: "s", Decision.DONT_ADD: "d"}
+KEYS = {Decision.ADD: "a", Decision.ADD_SEPARATELY: "s", Decision.OMIT: "o"}
 
 
 def choice(status: RowStatus, d: Decision) -> str:
     """A choice in words: a transfer pair is added as one transfer."""
     if d == Decision.ADD:
         return "add as one transfer" if status == RowStatus.TRANSFER_PAIR else "add"
-    return "add separately" if d == Decision.ADD_SEPARATELY else "don't add"
+    return "add separately" if d == Decision.ADD_SEPARATELY else "omit"
 
 
 class ApiError(RuntimeError):
@@ -139,17 +140,37 @@ def _all(fetch: Callable[[str | Unset], Response[Any]]) -> Iterator[Any]:
 
 
 def counted(rows: StateCounts) -> str:
-    """Rows by state, those that aren't zero: "2 need you, 38 ready"."""
+    """Rows in each state, then all of them, zeros too:
+    "✗ incomplete 2 · ⚠ unconfirmed 0 · ✓ ready 38 · ⊘ omitted 1 · all 41"."""
     n = rows.to_dict()
-    return ", ".join(f"{n[k]} {words}" for k, words in STATES if n.get(k))
+    cells = [f"{mark} {word} {n[state.value]}" for state, (mark, word) in STATES.items()]
+    return " · ".join([*cells, f"all {sum(n.values())}"])
+
+
+def several(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def unconfirmed_question(r: Readiness) -> str:
+    """What committing with unconfirmed rows or statements asks first;
+    nothing if there are none."""
+    rows, accounts = r.rows.unconfirmed, r.accounts_unconfirmed
+    if not rows and not accounts:
+        return ""
+    parts = []
+    if rows:
+        parts.append(several(rows, "row", "rows"))
+    if accounts:
+        parts.append(several(accounts, "statement", "statements"))
+    what = " and ".join(parts)
+    verb = "is" if rows + accounts == 1 else "are"
+    return f"⚠ {what} {verb} unconfirmed; commit as shown?"
 
 
 def statement_line(s: StagedStatement, names: Names) -> str:
     number = f"…{s.number_last4}" if isinstance(s.number_last4, str) else "no number"
     account = names.accounts.get(s.account_id, "?") if isinstance(s.account_id, UUID) else None
-    if account and s.state == ReviewState.TO_REVIEW:
-        account += ", to review"
-    text = f"  {number} → {account or 'NO ACCOUNT YET'}: {counted(s.rows) or 'no rows'}"
+    text = f"  {number} → {STATES[s.state][0]} {account or 'no account'}: {counted(s.rows)}"
     if s.ledger and not isinstance(s.ledger, Unset):
         text += f"; bank balance {s.ledger.amount} on {s.ledger.date}"
     if s.skipped:
@@ -159,7 +180,9 @@ def statement_line(s: StagedStatement, names: Names) -> str:
 
 def row_line(r: StagedRow, matched: str | None = None, names: Names | None = None) -> str:
     description = r.set_description if isinstance(r.set_description, str) else r.description
-    text = f"{r.date}  {r.amount:>12}  {description[:40]:<40}  {STATUS[r.status]}"
+    text = (
+        f"{r.date}  {r.amount:>12}  {description[:40]:<40}  {STATES[r.state][0]} {STATUS[r.status]}"
+    )
     if matched:
         text += f" of {matched}"
     m = r.transfer_pair
@@ -172,7 +195,7 @@ def row_line(r: StagedRow, matched: str | None = None, names: Names | None = Non
 
 
 def committed_lines(c: Committed, names: Names) -> list[str]:
-    out = [f"  {c.added} added ({c.transfers} transfers of a pair), {c.not_added} not added"]
+    out = [f"  {c.added} added ({c.transfers} transfers of a pair), {c.omitted} omitted"]
     for b in c.balance_checks:
         account = names.accounts.get(b.account_id, "?")
         if b.matches:
@@ -226,7 +249,7 @@ class Importer:
             imp, tag = self.read(staged.id)
             for s in imp.statements:
                 self.ui.say(statement_line(s, self.names))
-            unreviewed = imp.readiness.rows.to_review + imp.readiness.accounts_to_review
+            question = unconfirmed_question(imp.readiness)
             if not self.yes:
                 action = self.ui.key(
                     "  [c]ommit, [r]eview rows, [l]eave staged, [d]iscard?", "crld", "c"
@@ -245,9 +268,7 @@ class Importer:
                 if action == "r":
                     self.review(imp.id)
                     continue
-                if unreviewed and not self.ui.confirm(
-                    f"  {unreviewed} take suggestions you haven't reviewed; commit as shown?", False
-                ):
+                if question and not self.ui.confirm(f"  {question}", False):
                     continue
             r = imports_commit.sync_detailed(
                 imp.id, client=self.client, if_match=self.read(imp.id)[1]
@@ -312,8 +333,8 @@ class Importer:
         return self._matched[id]
 
     def review(self, id: UUID) -> None:
-        """Asks about every row but duplicates; taking a row to review as it
-        is ticks it reviewed."""
+        """Asks about every row but duplicates; taking an unconfirmed row as
+        it is confirms it."""
         rows: list[StagedRow] = list(
             _all(lambda c: imports_rows.sync_detailed(id, client=self.client, limit=500, cursor=c))
         )
@@ -342,8 +363,8 @@ class Importer:
             decision = next(d for d in options if KEYS[d] == picked)
             if decision != current:
                 body = RowUpdate(decision=decision)
-            elif r.state == ReviewState.TO_REVIEW:
-                body = RowUpdate(reviewed=True)
+            elif r.state == ReviewState.UNCONFIRMED:
+                body = RowUpdate(confirmed=True)
             else:
                 continue
             try:
@@ -359,7 +380,7 @@ class Importer:
                     "set a row's choice",
                 )
             except ApiError as e:
-                # E.g. a row that needs a label before it can be ticked.
+                # E.g. a row that needs a label before it can be confirmed.
                 if e.status != 422:
                     raise
                 self.ui.say(f"    kept {choice(r.status, current)}: {e}")

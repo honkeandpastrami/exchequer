@@ -28,9 +28,9 @@ class StagedStatement:
     Attributes:
         account_suggested (bool): Whether `account_id` is the suggestion's, not yet the statement's own.
         commodity_id (UUID):
-        position (int):
-        reviewed (bool): Whether you ticked the suggested account as reviewed, making it the
+        confirmed (bool): Whether you confirmed the suggested account, making it the
             statement's own.
+        position (int):
         rows (StateCounts): How many rows are in each state.
         skipped (list[SkippedLine]):
         state (ReviewState): What a row, a statement or an import needs (design §6.7), shown as its
@@ -47,8 +47,8 @@ class StagedStatement:
 
     account_suggested: bool
     commodity_id: UUID
+    confirmed: bool
     position: int
-    reviewed: bool
     rows: StateCounts
     skipped: list[SkippedLine]
     state: ReviewState
@@ -67,9 +67,9 @@ class StagedStatement:
 
         commodity_id = str(self.commodity_id)
 
-        position = self.position
+        confirmed = self.confirmed
 
-        reviewed = self.reviewed
+        position = self.position
 
         rows = self.rows.to_dict()
 
@@ -124,8 +124,8 @@ class StagedStatement:
             {
                 "account_suggested": account_suggested,
                 "commodity_id": commodity_id,
+                "confirmed": confirmed,
                 "position": position,
-                "reviewed": reviewed,
                 "rows": rows,
                 "skipped": skipped,
                 "state": state,
@@ -156,9 +156,9 @@ class StagedStatement:
 
         commodity_id = UUID(d.pop("commodity_id"))
 
-        position = d.pop("position")
+        confirmed = d.pop("confirmed")
 
-        reviewed = d.pop("reviewed")
+        position = d.pop("position")
 
         rows = StateCounts.from_dict(d.pop("rows"))
 
@@ -251,8 +251,8 @@ class StagedStatement:
         staged_statement = cls(
             account_suggested=account_suggested,
             commodity_id=commodity_id,
+            confirmed=confirmed,
             position=position,
-            reviewed=reviewed,
             rows=rows,
             skipped=skipped,
             state=state,

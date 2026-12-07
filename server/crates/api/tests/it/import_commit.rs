@@ -147,7 +147,7 @@ async fn a_card_statement_becomes_transactions_and_a_balance_check(pool: PgPool)
     let r = commit(&pool, &h, &id, &read(&pool, &h, &id).await.etag()).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
-        (&r.body["added"], &r.body["transfers"], &r.body["not_added"]),
+        (&r.body["added"], &r.body["transfers"], &r.body["omitted"]),
         (&json!(2), &json!(0), &json!(0))
     );
     let check = &r.body["balance_checks"][0];
@@ -252,19 +252,19 @@ async fn a_card_statement_becomes_transactions_and_a_balance_check(pool: PgPool)
     // and nothing more to say about the rows.
     let r = upload(&pool, &h, "?file_name=copy.ofx", &ofx()).await;
     assert_eq!(r.body["file_sha256"], json!(sha));
-    assert_eq!(r.body["statements"][0]["rows"]["not_added"], json!(2));
+    assert_eq!(r.body["statements"][0]["rows"]["omitted"], json!(2));
     assert_eq!(r.body["readiness"]["state"], json!("ready"));
     let r = commit(&pool, &h, &r.id(), &r.etag()).await;
     assert_eq!(
         (
             &r.body["added"],
-            &r.body["not_added"],
+            &r.body["omitted"],
             r.body.get("import_batch_id")
         ),
         (&json!(0), &json!(2), None)
     );
     assert_eq!(count(&pool, "SELECT count(*) FROM imported_row").await, 2);
-    // Another file with the same rows, one of them changed: not added, it
+    // Another file with the same rows, one of them changed: omitted, it
     // adds what it says to the same transaction.
     let other = ofx().replace("<NAME>GROCER", "<NAME>GROCER<MEMO>store 12");
     let r = upload(&pool, &h, "", &other).await;
@@ -272,7 +272,7 @@ async fn a_card_statement_becomes_transactions_and_a_balance_check(pool: PgPool)
     let changed = rows(&pool, &h, &r.id()).await;
     assert_eq!(
         (&changed[0]["status"], &changed[0]["decision"]),
-        (&json!("possible_duplicate"), &json!("dont_add"))
+        (&json!("possible_duplicate"), &json!("omit"))
     );
     commit(&pool, &h, &r.id(), &r.etag()).await;
     let now = seen(pool.clone(), grocer.clone(), h.t.clone()).await;
@@ -341,7 +341,7 @@ async fn choices_labels_and_transfers(pool: PgPool) {
         [
             (json!("new"), json!("add")),
             (json!("new"), json!("add")),
-            (json!("possible_duplicate"), json!("dont_add")),
+            (json!("possible_duplicate"), json!("omit")),
         ]
     );
     assert_eq!(all[2]["match_transaction_id"], json!(pay));
@@ -370,26 +370,26 @@ async fn choices_labels_and_transfers(pool: PgPool) {
     assert_eq!(
         suggested(&all[2]),
         (
-            json!("dont_add"),
+            json!("omit"),
             json!(910),
             json!(true),
             json!("the transfer is already recorded, 3 days apart"),
             json!("match")
         )
     );
-    // Not added: grey, nothing to review.
-    assert_eq!(all[2]["state"], json!("not_added"));
-    let r = set_row(&pool, &h, &id, 2, json!({ "reviewed": true })).await;
+    // Omitted: grey, nothing to confirm.
+    assert_eq!(all[2]["state"], json!("omitted"));
+    let r = set_row(&pool, &h, &id, 2, json!({ "confirmed": true })).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
 
     // A new row isn't a transfer pair; leave one coffee out, label the
     // other.
     let r = set_row(&pool, &h, &id, 0, json!({ "decision": "add_separately" })).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let r = set_row(&pool, &h, &id, 0, json!({ "decision": "dont_add" })).await;
+    let r = set_row(&pool, &h, &id, 0, json!({ "decision": "omit" })).await;
     assert_eq!(
         (&r.body["decision"], &r.body["decided"], &r.body["state"]),
-        (&json!("dont_add"), &json!(true), &json!("not_added"))
+        (&json!("omit"), &json!(true), &json!("omitted"))
     );
     // Back to the default.
     let r = set_row(&pool, &h, &id, 0, json!({ "decision": null })).await;
@@ -397,7 +397,7 @@ async fn choices_labels_and_transfers(pool: PgPool) {
         (&r.body["decision"], &r.body["decided"]),
         (&json!("add"), &json!(false))
     );
-    set_row(&pool, &h, &id, 0, json!({ "decision": "dont_add" })).await;
+    set_row(&pool, &h, &id, 0, json!({ "decision": "omit" })).await;
     let r = set_row(
         &pool,
         &h,
@@ -445,7 +445,7 @@ async fn choices_labels_and_transfers(pool: PgPool) {
     let r = commit(&pool, &h, &id, &read(&pool, &h, &id).await.etag()).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
-        (&r.body["added"], &r.body["transfers"], &r.body["not_added"]),
+        (&r.body["added"], &r.body["transfers"], &r.body["omitted"]),
         (&json!(1), &json!(0), &json!(2))
     );
     // The transfer stays as it was, now holding checking's bank row too.
@@ -510,8 +510,8 @@ async fn commit_rechecks_and_is_all_or_nothing(pool: PgPool) {
     assert_eq!(count(&pool, "SELECT count(*) FROM transaction").await, 1);
     let now = read(&pool, &h, &id).await;
     assert_ne!(now.etag(), etag);
-    // A possible duplicate now: not added by default.
-    assert_eq!(now.body["statements"][0]["rows"]["not_added"], json!(1));
+    // A possible duplicate now: omitted by default.
+    assert_eq!(now.body["statements"][0]["rows"]["omitted"], json!(1));
     label_none(&pool, &h, &id).await;
 
     // A closed month refuses the whole commit.
@@ -544,7 +544,7 @@ async fn commit_rechecks_and_is_all_or_nothing(pool: PgPool) {
     let r = commit(&pool, &h, &id, &now.etag()).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
-        (&r.body["added"], &r.body["not_added"]),
+        (&r.body["added"], &r.body["omitted"]),
         (&json!(2), &json!(1))
     );
     // The bank's row is kept with the transaction entered by hand.
@@ -603,14 +603,14 @@ async fn a_duplicate_can_be_added_again_with_tags(pool: PgPool) {
     let row = &rows(&pool, &h, &id).await[0];
     assert_eq!(
         (&row["status"], &row["options"]),
-        (&json!("possible_duplicate"), &json!(["add", "dont_add"]))
+        (&json!("possible_duplicate"), &json!(["add", "omit"]))
     );
     let r = set_row(&pool, &h, &id, 0, json!({ "decision": "add" })).await;
-    assert_eq!(r.body["state"], json!("needs_you"), "{}", r.body);
+    assert_eq!(r.body["state"], json!("incomplete"), "{}", r.body);
     label_none(&pool, &h, &id).await;
     let r = commit(&pool, &h, &id, &read(&pool, &h, &id).await.etag()).await;
     assert_eq!(
-        (&r.body["added"], &r.body["not_added"]),
+        (&r.body["added"], &r.body["omitted"]),
         (&json!(1), &json!(1)),
         "{}",
         r.body
@@ -667,8 +667,8 @@ async fn ready_imports_are_committed_together(pool: PgPool) {
     let ready = |r: &Response| r.body["readiness"].clone();
     assert_eq!(
         ready(&card),
-        json!({ "state": "needs_you", "no_account": 1, "accounts_to_review": 0, "adds": 0,
-                "rows": { "needs_you": 2, "to_review": 0, "ready": 0, "not_added": 0 } })
+        json!({ "state": "incomplete", "no_account": 1, "accounts_unconfirmed": 0, "adds": 0,
+                "rows": { "incomplete": 2, "unconfirmed": 0, "ready": 0, "omitted": 0 } })
     );
     let r = call(
         &pool,
@@ -686,10 +686,10 @@ async fn ready_imports_are_committed_together(pool: PgPool) {
         (
             &ready(&r)["state"],
             &ready(&r)["no_account"],
-            &ready(&r)["rows"]["needs_you"],
+            &ready(&r)["rows"]["incomplete"],
             &ready(&r)["adds"]
         ),
-        (&json!("needs_you"), &json!(0), &json!(2), &json!(2))
+        (&json!("incomplete"), &json!(0), &json!(2), &json!(2))
     );
     label_none(&pool, &h, &card_id).await;
     assert_eq!(
@@ -789,7 +789,7 @@ async fn a_split_row_becomes_one_transaction_of_its_parts(pool: PgPool) {
         &h,
         &id,
         0,
-        json!({ "decision": "dont_add", "splits": two }),
+        json!({ "decision": "omit", "splits": two }),
     )
     .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
@@ -800,7 +800,7 @@ async fn a_split_row_becomes_one_transaction_of_its_parts(pool: PgPool) {
     assert_eq!(r.body["missing"], json!([]));
     assert_eq!(r.body["splits"].as_array().unwrap().len(), 2);
     assert_eq!(r.body["splits"][0]["description"], json!("food"));
-    let r = set_row(&pool, &h, &id, 0, json!({ "decision": "dont_add" })).await;
+    let r = set_row(&pool, &h, &id, 0, json!({ "decision": "omit" })).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     assert!(
         r.body["detail"]
