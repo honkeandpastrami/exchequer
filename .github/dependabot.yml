@@ -1,6 +1,10 @@
 # The workflows' actions are pinned to commit hashes, so nobody can swap the
 # code behind a tag; Dependabot proposes the new hashes. One pull request a
 # week, labelled `patch` so merging it is a patch release (docs/deployment.md).
+# Dependabot adds `major`, `minor` or `patch` to a pull request by itself when the
+# repository has all three labels, unless it has a `skip-release` label: this one
+# has, so only the labels below are set. The release
+# counts Dependabot's pull requests as a patch whatever their labels anyway.
 version: 2
 updates:
   - package-ecosystem: github-actions
