@@ -5,10 +5,10 @@
 #
 # HEAD already tagged vX.Y.Z (a release run again): X.Y.Z. Otherwise the last
 # release's version, bumped once by the largest bump among the pull requests
-# merged since: `major`, `patch` or, by default, minor, from each one's labels.
-# Dependabot's pull requests are always a patch, whatever their labels: Dependabot
-# adds `major` or `minor` itself to semver updates when the repository has those
-# labels, and a dependency bump isn't a feature or a breaking change of ours.
+# merged since, from each one's labels: `release:major`, `release:minor`,
+# `release:patch` or, with none of them, minor.
+# Dependabot's pull requests are always a patch, whatever their labels: a
+# dependency bump isn't a feature or a breaking change of ours.
 # Reads the labels with `gh`, so it needs GH_TOKEN and GITHUB_REPOSITORY.
 
 set -euo pipefail
@@ -32,9 +32,11 @@ for commit in $(git rev-list --first-parent "$last..HEAD"); do
     labels=$(tail -n +2 <<< "$pr")
     if [ "$author" = "dependabot[bot]" ]; then
         this=0
-    elif grep -qx major <<< "$labels"; then
+    elif grep -qx release:major <<< "$labels"; then
         this=2
-    elif grep -qx patch <<< "$labels"; then
+    elif grep -qx release:minor <<< "$labels"; then
+        this=1
+    elif grep -qx release:patch <<< "$labels"; then
         this=0
     else
         this=1
