@@ -56,13 +56,13 @@ check the repository rule requires, so a pull request merges only when all of th
 
   | Label | Bump | Example |
   |---|---|---|
-  | none | minor | 0.27.0 → 0.28.0 |
-  | `patch` | patch | 0.27.0 → 0.27.1 |
-  | `major` | major | 0.27.0 → 1.0.0 |
+  | `release:major` | major | 0.27.0 → 1.0.0 |
+  | `release:minor` or none | minor | 0.27.0 → 0.28.0 |
+  | `release:patch` | patch | 0.27.0 → 0.27.1 |
 
-  `major` wins over `patch` on one pull request. Dependabot's pull requests are always a
-  patch, whatever their labels (it adds `major` or `minor` itself to semver updates). Labels are read when the release runs,
-  so they can be changed up to the merge.
+  The largest bump wins on one pull request. Dependabot's pull requests are always a
+  patch, whatever their labels. Labels are read when the release runs, so they can be
+  changed up to the merge.
 
 ## Releases
 

@@ -1,13 +1,9 @@
 # The workflows' actions are pinned to commit hashes, so nobody can swap the
 # code behind a tag; Dependabot proposes the new hashes. Every pull request is
-# labelled `patch` so merging it is a patch release (docs/deployment.md).
-# Dependabot adds `major`, `minor` or `patch` to a pull request by itself when the
-# repository has all three labels, unless it has a `skip-release` label: this one
-# has, so only the labels below are set. The release counts Dependabot's pull
-# requests as a patch whatever their labels anyway.
-# Weekly on Fridays, one grouped pull request per ecosystem. Dependabot
-# security updates (repository settings) open theirs as soon as GitHub raises
-# an alert.
+# labelled `release:patch` so merging it is a patch release (docs/deployment.md).
+# Weekly on Fridays, per ecosystem: one grouped pull request for the minor and
+# patch updates, and one pull request per major update. Dependabot security
+# updates (repository settings) open theirs as soon as GitHub raises an alert.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -18,7 +14,8 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-    labels: [dependencies, patch, tools/deployment]
+        update-types: [minor, patch]
+    labels: [dependencies, "release:patch", tools/deployment]
   # The Containerfile's base images, pinned by digest so CI's layer cache holds.
   - package-ecosystem: docker
     directory: /
@@ -28,7 +25,8 @@ updates:
     groups:
       images:
         patterns: ["*"]
-    labels: [dependencies, patch, tools/deployment]
+        update-types: [minor, patch]
+    labels: [dependencies, "release:patch", tools/deployment]
   # The server's Rust dependencies, within the ranges server/Cargo.toml allows.
   - package-ecosystem: cargo
     directory: /server
@@ -38,7 +36,8 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
-    labels: [dependencies, patch]
+        update-types: [minor, patch]
+    labels: [dependencies, "release:patch"]
   # The web UI's npm dependencies.
   - package-ecosystem: npm
     directory: /web
@@ -48,7 +47,8 @@ updates:
     groups:
       npm:
         patterns: ["*"]
-    labels: [dependencies, patch]
+        update-types: [minor, patch]
+    labels: [dependencies, "release:patch"]
   # Only uv.lock: the floors in the packages' pyproject.toml files are what
   # the published SDK and CLI ask of their users.
   - package-ecosystem: uv
@@ -60,4 +60,5 @@ updates:
     groups:
       uv:
         patterns: ["*"]
-    labels: [dependencies, patch]
+        update-types: [minor, patch]
+    labels: [dependencies, "release:patch"]
