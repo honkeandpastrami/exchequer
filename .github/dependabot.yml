@@ -5,8 +5,9 @@
 # repository has all three labels, unless it has a `skip-release` label: this one
 # has, so only the labels below are set. The release counts Dependabot's pull
 # requests as a patch whatever their labels anyway.
-# Weekly on Fridays, one grouped pull request per ecosystem. Dependabot security updates
-# (repository settings) open theirs as soon as GitHub raises an alert.
+# Weekly on Fridays, one grouped pull request per ecosystem. Dependabot
+# security updates (repository settings) open theirs as soon as GitHub raises
+# an alert.
 version: 2
 updates:
   - package-ecosystem: github-actions
