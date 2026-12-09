@@ -55,7 +55,7 @@ check: sweep
     cd server && cargo fmt --check
     cd server && cargo sqlx prepare --workspace --check -- --all-targets
     cd server && cargo clippy --all-targets -- -D warnings
-    cd server && cargo deny check
+    cd server && cargo deny check licenses bans sources
     shellcheck deploy/exchequer-backup deploy/build-images deploy/restore deploy/tests/backup.sh deploy/tests/image-smoke.sh deploy/version deploy/release-version deploy/tests/release-version.sh
     cd server && cargo test
     just backup-test

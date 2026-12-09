@@ -1,12 +1,20 @@
 # The workflows' actions are pinned to commit hashes, so nobody can swap the
-# code behind a tag; Dependabot proposes the new hashes. One pull request a
-# week, labelled `patch` so merging it is a patch release (docs/deployment.md).
+# code behind a tag; Dependabot proposes the new hashes. Every pull request is
+# labelled `patch` so merging it is a patch release (docs/deployment.md).
+# Dependabot adds `major`, `minor` or `patch` to a pull request by itself when the
+# repository has all three labels, unless it has a `skip-release` label: this one
+# has, so only the labels below are set. The release counts Dependabot's pull
+# requests as a patch whatever their labels anyway.
+# Weekly on Fridays, one grouped pull request per ecosystem. Dependabot
+# security updates (repository settings) open theirs as soon as GitHub raises
+# an alert.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+      day: friday
     groups:
       actions:
         patterns: ["*"]
@@ -16,7 +24,40 @@ updates:
     directory: /
     schedule:
       interval: weekly
+      day: friday
     groups:
       images:
         patterns: ["*"]
     labels: [dependencies, patch, tools/deployment]
+  # The server's Rust dependencies, within the ranges server/Cargo.toml allows.
+  - package-ecosystem: cargo
+    directory: /server
+    schedule:
+      interval: weekly
+      day: friday
+    groups:
+      cargo:
+        patterns: ["*"]
+    labels: [dependencies, patch]
+  # The web UI's npm dependencies.
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+      day: friday
+    groups:
+      npm:
+        patterns: ["*"]
+    labels: [dependencies, patch]
+  # Only uv.lock: the floors in the packages' pyproject.toml files are what
+  # the published SDK and CLI ask of their users.
+  - package-ecosystem: uv
+    directory: /python
+    versioning-strategy: lockfile-only
+    schedule:
+      interval: weekly
+      day: friday
+    groups:
+      uv:
+        patterns: ["*"]
+    labels: [dependencies, patch]
