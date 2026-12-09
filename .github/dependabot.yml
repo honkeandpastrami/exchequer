@@ -24,3 +24,12 @@ updates:
       images:
         patterns: ["*"]
     labels: [dependencies, patch, tools/deployment]
+  # The server's Rust dependencies, within the ranges server/Cargo.toml allows.
+  - package-ecosystem: cargo
+    directory: /server
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        patterns: ["*"]
+    labels: [dependencies, patch]
