@@ -7,6 +7,7 @@
 	import type { Named } from '../api/resources';
 	import Failure from './Failure.svelte';
 	import RowForm from './RowForm.svelte';
+	import Tag from './Tag.svelte';
 
 	type Item = { id: string; name: string; system?: string | null };
 	type Form = { id: string | null; etag: string; name: string };
@@ -141,8 +142,8 @@
 		{#each matching.slice(0, SHOWN) as i (i.id)}
 			<tr>
 				<td>
-					{i.name}
-					{#if i.system}<span class="badge">built-in</span>{/if}
+					<!-- A built-in one as a tag, apart from one of yours with its name. -->
+					{#if i.system}<Tag text={i.name} />{:else}{i.name}{/if}
 				</td>
 				<td class="actions">
 					<a href={resolve(transactionsPath({ [filter]: [i.id] }))}>Transactions</a>

@@ -173,12 +173,11 @@ button.link.danger {
 	color: var(--color-negative);
 }
 
-/* A small label next to a name: "archived", "built-in". */
+/* A label next to a name: "archived". The size of the name. */
 .badge {
 	margin-left: var(--space-2);
 	padding: 0 var(--space-2);
 	border-radius: var(--radius-sm);
 	background: var(--color-surface-alt);
 	color: var(--color-text-muted);
-	font-size: var(--text-xs);
 }

@@ -151,6 +151,8 @@
 			<SidePicker
 				leg={l}
 				set={(v) => {
+					// The whole side: a built-in left over would outlive typing.
+					delete l.builtin;
 					Object.assign(l, v);
 					fillFromCash(s, i);
 				}}

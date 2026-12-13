@@ -9,6 +9,7 @@
 	import { api, ok, type Schemas } from '#lib/api/client.ts';
 	import Failure from '#lib/components/Failure.svelte';
 	import Section from '#lib/components/Section.svelte';
+	import Tag from '#lib/components/Tag.svelte';
 	import TransactionForm from '#lib/components/TransactionForm.svelte';
 	import TransactionTable from '#lib/components/TransactionTable.svelte';
 	import {
@@ -197,7 +198,8 @@
 									go(without(filters, c.key, c.value));
 								}}
 							>
-								{c.label} <span aria-hidden="true">×</span>
+								{#if c.tag}<Tag text={c.label} />{:else}{c.label}{/if}
+								<span aria-hidden="true">×</span>
 							</button>
 						</li>
 					{/each}
