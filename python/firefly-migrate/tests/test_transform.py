@@ -167,6 +167,13 @@ def test_dividends_from_the_cash_account_come_from_the_institution(m):
     assert split.purpose is None  # investment activity has none
 
 
+def test_cash_withdrawn_is_the_built_in_cash(m):
+    split = only(plan(m, group(10, "2026-03-01", journal(1, "Cash", "100")))).splits[0]
+    assert (split.to.system, split.to.counterparty) == (transform.CASH, None)
+    # An expense like any other: who it was for and what it was.
+    assert (split.purpose, split.category) == ("Household", "Groceries")
+
+
 def test_float_damage_is_rounded_and_reported(m):
     p = plan(m, group(10, "2026-03-01", journal(1, "Expense:X", "1234.5600000000001")))
     assert only(p).splits[0].from_.quantity == Decimal("1234.56")

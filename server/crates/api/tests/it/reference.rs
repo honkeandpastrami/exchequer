@@ -130,7 +130,7 @@ async fn accounts(pool: PgPool) {
     .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
 
-    let r = post(&pool, &t, "/api/v1/accounts", json!({ "name": "Ghost", "kind": "cash", "owner_id": "00000000-0000-0000-0000-000000000000" })).await;
+    let r = post(&pool, &t, "/api/v1/accounts", json!({ "name": "Ghost", "kind": "other", "owner_id": "00000000-0000-0000-0000-000000000000" })).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
 
     // The owner is set once: an update that tries to change it is refused.
@@ -255,8 +255,50 @@ async fn counterparties(pool: PgPool) {
         .send()
         .await;
     let items = r.body["items"].as_array().unwrap().clone();
-    let systems: Vec<&str> = items.iter().filter_map(|c| c["system"].as_str()).collect();
-    assert_eq!(systems.len(), 2, "{items:?}");
+    let mut systems: Vec<&str> = items.iter().filter_map(|c| c["system"].as_str()).collect();
+    systems.sort_unstable();
+    assert_eq!(systems, ["cash", "opening_balances", "reconciliation"]);
+
+    // Cash isn't an account.
+    let alex = post(
+        &pool,
+        &t,
+        "/api/v1/parties",
+        json!({ "name": "Alex", "kind": "person" }),
+    )
+    .await;
+    let r = post(
+        &pool,
+        &t,
+        "/api/v1/accounts",
+        json!({ "name": "Wallet", "kind": "cash", "owner_id": alex.id() }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    // A built-in's name is free for one of yours, and yours stay unique.
+    let cash = items.iter().find(|c| c["system"] == "cash").unwrap();
+    assert_eq!(cash["name"], "Cash");
+    let mine = post(
+        &pool,
+        &t,
+        "/api/v1/counterparties",
+        json!({ "name": "Cash" }),
+    )
+    .await;
+    assert_eq!(
+        (mine.status, &mine.body["system"]),
+        (StatusCode::CREATED, &Value::Null)
+    );
+    assert_ne!(mine.body["id"], cash["id"]);
+    let r = post(
+        &pool,
+        &t,
+        "/api/v1/counterparties",
+        json!({ "name": "Cash" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
 
     // Built-ins can be renamed but not deleted.
     let builtin = items

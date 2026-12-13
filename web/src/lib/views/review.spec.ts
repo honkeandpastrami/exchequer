@@ -20,7 +20,11 @@ const ref: Reference = {
 		['checking', acct('checking', 'home')],
 		['escrow', acct('escrow', 'home')]
 	]),
-	counterparties: new Map([['lender', { id: 'lender', name: 'Lender' }]]),
+	counterparties: new Map([
+		['lender', { id: 'lender', name: 'Lender' }],
+		['cash', { id: 'cash', name: 'Cash', system: 'cash' }],
+		['cash-shop', { id: 'cash-shop', name: 'Cash' }]
+	]),
 	categories: new Map([
 		['interest', { id: 'interest', name: 'Interest' }],
 		['principal', { id: 'principal', name: 'Principal' }]
@@ -78,6 +82,18 @@ describe('a bank row as a form', () => {
 		expect(s.from).toEqual({ account: 'checking', outside: '' });
 		expect(s.to).toEqual({ account: OUTSIDE, outside: 'Lender' });
 		expect([s.quantity, s.category, s.purpose]).toEqual(['1900.00', UNSET, 'home']);
+	});
+
+	it('keeps the built-in Cash apart from yours called Cash', () => {
+		for (const [id, to] of [
+			['cash', { account: OUTSIDE, outside: '', builtin: 'cash' }],
+			['cash-shop', { account: OUTSIDE, outside: 'Cash' }]
+		] as const) {
+			const r = row({ chosen: ['counterparty'], counterparty_id: id });
+			const d = rowDraft(r, bank, ref);
+			expect(d.splits[0].to).toEqual(to);
+			expect(rowUpdate(r, d, ref).counterparty_id).toBe(id);
+		}
 	});
 
 	it('sends everything it shows, so it is all yours', () => {

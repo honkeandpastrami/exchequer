@@ -41,8 +41,10 @@ pub struct PartyInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Catalog {
     pub accounts: Vec<AccountInfo>,
-    /// Ordinary counterparties (not system ones such as opening balances).
+    /// Ordinary counterparties (not built-in ones such as opening balances).
     pub counterparties: Vec<(Uuid, String)>,
+    /// The built-in Cash, named apart from any counterparty called "Cash".
+    pub cash: Option<Uuid>,
     pub categories: Vec<(Uuid, String)>,
     pub parties: Vec<PartyInfo>,
 }
@@ -163,7 +165,7 @@ pub struct Context {
     /// By counterparty, or transfer account.
     counterparties: HashMap<Value, Usage>,
     categories: HashMap<Uuid, Usage>,
-    /// By party; `None` is the account's owner.
+    /// By party; `None` is no purpose (a transfer's).
     purposes: HashMap<Value, Usage>,
     /// Each account's last six months.
     accounts: HashMap<Uuid, Usage>,
@@ -223,6 +225,7 @@ impl Context {
                 self.account(id)
                     .map_or_else(|| id.to_string(), |a| self.account_name(a))
             ),
+            Value::Id(id) if self.catalog.cash == Some(id) => LABELS.cash.clone(),
             v => self.name(
                 v,
                 &self.catalog.counterparties,
@@ -237,7 +240,7 @@ impl Context {
 
     fn party(&self, v: Value) -> String {
         match v {
-            Value::None => LABELS.owner.clone(),
+            Value::None => LABELS.no_purpose.clone(),
             Value::Id(id) | Value::Account(id) => self
                 .catalog
                 .parties

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.import_id, r.statement, r.position,\n                  coalesce(st.account_id,\n                           CASE WHEN st.account_confidence >= $1\n                                THEN st.suggested_account_id END) AS account_id,\n                  st.commodity_id, r.date, r.amount, r.status, r.match_transaction_id,\n                  r.decision,\n                  'counterparty' = ANY(r.chosen) AS \"chose_side!\",\n                  r.transfer_account_id,\n                  r.pair_import_id, r.pair_statement, r.pair_position,\n                  r.conflict_import_id, r.conflict_statement, r.conflict_position,\n                  EXISTS (SELECT 1 FROM staged_split sp\n                          WHERE sp.import_id = r.import_id AND sp.statement = r.statement\n                            AND sp.position = r.position) AS \"split!\"\n           FROM staged_row r\n           JOIN staged_statement st\n             ON st.import_id = r.import_id AND st.position = r.statement\n           ORDER BY r.import_id, r.statement, r.position",
+  "query": "SELECT r.import_id, r.statement, r.position,\n                  coalesce(st.account_id,\n                           CASE WHEN st.account_confidence >= $1\n                                THEN st.suggested_account_id END) AS account_id,\n                  st.commodity_id, r.date, r.amount, r.status, r.match_transaction_id,\n                  r.decision,\n                  'counterparty' = ANY(r.chosen) AS \"chose_side!\",\n                  r.transfer_account_id,\n                  r.pair_import_id, r.pair_statement, r.pair_position,\n                  r.conflict_import_id, r.conflict_statement, r.conflict_position,\n                  EXISTS (SELECT 1 FROM staged_split sp\n                          WHERE sp.import_id = r.import_id AND sp.statement = r.statement\n                            AND sp.position = r.position) AS \"split!\",\n                  EXISTS (SELECT 1 FROM counterparty c\n                          WHERE c.system = 'cash'\n                            AND c.id = CASE WHEN 'counterparty' = ANY(r.chosen)\n                                            THEN r.counterparty_id\n                                            ELSE (SELECT g.counterparty_id\n                                                  FROM staged_suggestion g\n                                                  WHERE g.import_id = r.import_id\n                                                    AND g.statement = r.statement\n                                                    AND g.position = r.position\n                                                    AND g.label = 'counterparty') END)\n                    AS \"cash!\"\n           FROM staged_row r\n           JOIN staged_statement st\n             ON st.import_id = r.import_id AND st.position = r.statement\n           ORDER BY r.import_id, r.statement, r.position",
   "describe": {
     "columns": [
       {
@@ -196,6 +196,12 @@
         "name": "split!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 19,
+        "name": "cash!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -222,8 +228,9 @@
       true,
       true,
       true,
+      null,
       null
     ]
   },
-  "hash": "3925c0afba6cd73d536df7eec537aec4660b65b2df04ff7ffce26dfaf6e1f237"
+  "hash": "954caf72a7f2c74f6732903e97f218f44723aeec69fdbf8f35b91514629de65c"
 }

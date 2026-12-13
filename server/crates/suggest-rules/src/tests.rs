@@ -8,6 +8,10 @@ const CARD: Uuid = Uuid::from_u128(2);
 const STUDIO_CHECKING: Uuid = Uuid::from_u128(3);
 const CAFE: Uuid = Uuid::from_u128(10);
 const ACME: Uuid = Uuid::from_u128(11);
+/// Your own counterparty called "Cash".
+const CASH_SHOP: Uuid = Uuid::from_u128(12);
+/// The built-in Cash.
+const CASH: Uuid = Uuid::from_u128(13);
 const DINING: Uuid = Uuid::from_u128(20);
 const SALARY: Uuid = Uuid::from_u128(21);
 const HOUSEHOLD: Uuid = Uuid::from_u128(30);
@@ -25,7 +29,12 @@ fn names() -> Names {
             account(CARD, "Credit", "Alex"),
             account(STUDIO_CHECKING, "Checking", "Studio"),
         ],
-        counterparties: vec![(CAFE, "Corner Cafe".into()), (ACME, "Acme".into())],
+        counterparties: vec![
+            (CAFE, "Corner Cafe".into()),
+            (ACME, "Acme".into()),
+            (CASH_SHOP, "Cash".into()),
+        ],
+        cash: Some(CASH),
         categories: vec![(DINING, "Dining".into()), (SALARY, "Salary".into())],
         parties: vec![
             (HOUSEHOLD, "Household".into()),
@@ -239,4 +248,26 @@ fn a_name_gone_since_is_an_error_when_run() {
     fewer.categories.clear();
     assert!(Script::compile(1, "fn classify(row, s) { s.category(\"Dining\"); }", &fewer).is_err());
     assert!(s.classify(&row(None, "1", "X")).is_ok());
+}
+
+/// A name is always your own counterparty, never the built-in Cash, even
+/// one called "Cash"; `s.cash()` is the built-in.
+#[test]
+fn cash_is_never_a_name() {
+    let script = r#"
+fn classify(row, s) {
+    if row.description == "ATM" { s.cash(); } else { s.counterparty("Cash"); }
+}
+"#;
+    let s = Script::compile(1, script, &names()).unwrap();
+    let atm = s.classify(&row(Some(CHECKING), "-100", "ATM")).unwrap();
+    assert_eq!(atm.counterparty, Some((Value::Id(CASH), 3)));
+    let shop = s.classify(&row(Some(CHECKING), "-5", "CASH SHOP")).unwrap();
+    assert_eq!(shop.counterparty, Some((Value::Id(CASH_SHOP), 3)));
+
+    // Without your own "Cash", the name means nothing.
+    let mut n = names();
+    n.counterparties.retain(|c| c.0 != CASH_SHOP);
+    let errors = Script::compile(1, script, &n).err().unwrap();
+    assert_eq!(errors[0].message, "no counterparty is named \"Cash\"");
 }

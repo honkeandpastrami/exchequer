@@ -5,17 +5,21 @@ import {
 	OUTSIDE,
 	blankDraft,
 	blankSplit,
+	cashLabels,
 	differsFrom,
 	fromTransaction,
 	legOf,
+	legTag,
 	legText,
 	newCounterparties,
 	preview,
 	problems,
+	redepositsCash,
 	sideChoices,
 	splitTotals,
 	toRequest,
 	UNKNOWN,
+	unknownLeg,
 	type Draft,
 	type SplitDraft
 } from './editor';
@@ -43,15 +47,23 @@ const ref: Reference = {
 	]),
 	counterparties: new Map([
 		['grocer', { id: 'grocer', name: 'Grocer' }],
-		['opening', { id: 'opening', name: 'Opening balances', system: 'opening_balances' }]
+		['opening', { id: 'opening', name: 'Opening balances', system: 'opening_balances' }],
+		['cash', { id: 'cash', name: 'Cash', system: 'cash' }],
+		// Yours, with the built-in's name.
+		['cash-shop', { id: 'cash-shop', name: 'Cash' }]
 	]),
 	categories: new Map(),
 	tags: new Map()
 };
 
 const split = (from: string, to: string, more: Partial<SplitDraft> = {}): SplitDraft => {
+	// An account's ID, a built-in counterparty's ID, else a name.
 	const leg = (x: string) =>
-		ref.accounts.has(x) ? { account: x, outside: '' } : { account: OUTSIDE, outside: x };
+		ref.accounts.has(x)
+			? { account: x, outside: '' }
+			: ref.counterparties.get(x)?.system
+				? { account: OUTSIDE, outside: '', builtin: x }
+				: { account: OUTSIDE, outside: x };
 	return { ...blankSplit('usd'), from: leg(from), to: leg(to), quantity: '12.50', ...more };
 };
 
@@ -88,11 +100,20 @@ describe('editor preview', () => {
 			'conversion'
 		);
 		// Opening balances are neither spending nor income.
-		expect(preview(split('alex', 'Opening balances'), ref)).toMatchObject({
+		expect(preview(split('alex', 'opening'), ref)).toMatchObject({
 			kind: 'adjustment',
 			category: false,
 			purpose: false
 		});
+		// Known by being built in, never by name: yours called that isn't it.
+		expect(preview(split('alex', 'Opening balances'), ref).kind).toBe('expense');
+		// Cash is spent and redeposited like any money: never an adjustment.
+		expect(preview(split('alex', 'cash'), ref)).toMatchObject({
+			kind: 'expense',
+			category: true,
+			purpose: true
+		});
+		expect(preview(split('cash', 'alex'), ref).kind).toBe('income');
 		expect(preview(split('alex', 'alex'), ref).kind).toBeNull();
 		expect(preview(split('Grocer', 'Someone'), ref).kind).toBeNull();
 	});
@@ -265,6 +286,61 @@ describe('editor request', () => {
 		const d = blankDraft('usd', '2026-03-01');
 		d.splits = [split('alex', 'grocer'), split('alex', 'New Shop'), split('new shop ', 'alex')];
 		expect(newCounterparties(d, ref)).toEqual(['New Shop']);
+		// A built-in's name is free for one of yours; the built-in is never created.
+		const home = {
+			...ref,
+			counterparties: new Map([...ref.counterparties].filter(([k]) => k !== 'cash-shop'))
+		};
+		d.splits = [split('alex', 'cash'), split('alex', 'Cash')];
+		expect(newCounterparties(d, home)).toEqual(['Cash']);
+	});
+
+	it('sends a built-in by ID, yours by name', () => {
+		const d = { ...blankDraft('usd', '2026-03-01'), description: 'ATM' };
+		d.splits = [
+			split('alex', 'cash', { category: 'c', purpose: 'p-home' }),
+			split('alex', 'Cash', { category: 'c', purpose: 'p-home' }),
+			split('alex', 'Nobody', { category: 'c', purpose: 'p-home' })
+		];
+		d.splits[2].to = unknownLeg();
+		const sent = toRequest(d, ref).splits.map((s) => s.to.counterparty_id);
+		expect(sent).toEqual(['cash', 'cash-shop', undefined]);
+		// And reads them back the same.
+		const tx = { id: 't', version: 1, external_refs: [], kind: [], ...toRequest(d, ref) };
+		expect(
+			fromTransaction(tx as unknown as Schemas['Transaction'], ref).splits.map((s) => s.to)
+		).toEqual([
+			{ account: OUTSIDE, outside: '', builtin: 'cash' },
+			{ account: OUTSIDE, outside: 'Cash' },
+			{ account: OUTSIDE, outside: '' }
+		]);
+		// Cash isn't yours called Cash.
+		const copy = { ...d, splits: [d.splits[1], d.splits[1], d.splits[2]] };
+		expect(differsFrom(copy, d)).toBe(true);
+	});
+
+	it('fills a cash redeposit from the last cash withdrawal', () => {
+		const redeposit = split('cash', 'alex');
+		expect(redepositsCash(redeposit, ref)).toBe(true);
+		expect(redepositsCash(split('Cash', 'alex'), ref)).toBe(false);
+		expect(redepositsCash(split('alex', 'cash'), ref)).toBe(false);
+		expect(redepositsCash(split('cash', 'alex', { category: 'c', purpose: 'p' }), ref)).toBe(false);
+		const tx = (to: string, category: string): Schemas['Transaction'] =>
+			({
+				splits: [
+					{
+						from: { account_id: 'alex', commodity_id: 'usd', quantity: '100' },
+						to: { counterparty_id: to, commodity_id: 'usd', quantity: '100' },
+						category_id: category,
+						purpose_id: 'p-home'
+					}
+				]
+			}) as unknown as Schemas['Transaction'];
+		expect(cashLabels([tx('cash-shop', 'shop'), tx('cash', 'travel')], ref)).toEqual({
+			category: 'travel',
+			purpose: 'p-home'
+		});
+		expect(cashLabels([tx('grocer', 'food')], ref)).toBeUndefined();
 	});
 });
 
@@ -281,13 +357,23 @@ describe('a side, typed', () => {
 		expect(legOf('alex · alex2', home)).toEqual({ account: 'alex2', outside: '' });
 		expect(legOf(' grocer ', home)).toEqual({ account: OUTSIDE, outside: 'grocer' });
 		expect(legOf('Corner shop', home)).toEqual({ account: OUTSIDE, outside: 'Corner shop' });
-		expect(legOf('unknown', home)).toEqual({ account: OUTSIDE, outside: '' });
+		// Text is always yours: never unknown, never a built-in.
+		expect(legOf('unknown', home)).toEqual({ account: OUTSIDE, outside: 'unknown' });
+		expect(legOf('cash', home)).toEqual({ account: OUTSIDE, outside: 'cash' });
 		expect(legOf('  ', home)).toEqual({ account: '', outside: '' });
 	});
 
 	it('shows as it would be typed', () => {
-		for (const t of ['Alex · alex2', 'Grocer', UNKNOWN, ''])
+		for (const t of ['Alex · alex2', 'Grocer', 'Cash', ''])
 			expect(legText(legOf(t, home), home)).toBe(t);
+	});
+
+	it("is a tag when it isn't a value", () => {
+		const cash = { account: OUTSIDE, outside: '', builtin: 'cash' };
+		expect([legTag(cash, home), legText(cash, home)]).toEqual(['Cash', '']);
+		expect([legTag(unknownLeg(), home), legText(unknownLeg(), home)]).toEqual([UNKNOWN, '']);
+		expect(legTag(legOf('Cash', home), home)).toBeUndefined();
+		expect(legTag(legOf('alex · alex2', home), home)).toBeUndefined();
 	});
 
 	it('offers accounts, then counterparties, matching anywhere', () => {
@@ -296,9 +382,8 @@ describe('a side, typed', () => {
 			'Alex · alex2',
 			'Alex · broker'
 		]);
-		expect(sideChoices('o', home, 'broker')).toEqual([
-			{ text: 'Grocer', kind: 'counterparty' },
-			{ text: 'Opening balances', kind: 'counterparty' }
-		]);
+		// Yours only: the built-ins are tags, offered apart.
+		expect(sideChoices('o', home, 'broker')).toEqual([{ text: 'Grocer', kind: 'counterparty' }]);
+		expect(sideChoices('cash', home)).toEqual([{ text: 'Cash', kind: 'counterparty' }]);
 	});
 });

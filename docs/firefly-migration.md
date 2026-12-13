@@ -22,7 +22,8 @@ A TOML file you keep privately, never in this repository; one per year migrated.
   Firefly recorded those as transfers, with no category.
 - `[purpose]`: which Firefly budgets and tags mean which party.
 - `[counterparties]`: `cash_account_by_destination`, the institution behind Firefly's cash
-  account on dividends; `rename`, Firefly names to counterparty names.
+  account on dividends (elsewhere it's the built-in Cash); `rename`, Firefly names to
+  counterparty names.
 - `[categories]`: `drop`, transfer-only categories; `rename`, Firefly names to category
   names.
 - `[tags]`: `retire`, tags that only encoded labels; `import_batch_prefix`, the prefix of

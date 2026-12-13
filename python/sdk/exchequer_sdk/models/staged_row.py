@@ -63,7 +63,7 @@ class StagedRow:
         match_kind (MatchKind | None | Unset):
         match_transaction_id (None | Unset | UUID): The existing transaction a duplicate or possible duplicate may be.
         native_id (None | str | Unset): The bank's own ID for the row, if it has one.
-        purpose_id (None | Unset | UUID): Who the money was for; absent, the account's owner.
+        purpose_id (None | Unset | UUID): Who the money was for.
         set_description (None | str | Unset): The new transaction's description, if not the bank's.
         suggested_decision (DecisionSuggestion | None | Unset):
         transfer_account_id (None | Unset | UUID): The other side when it's one of your accounts: the row is a transfer,

@@ -30,6 +30,7 @@ struct Household {
     employer: CounterpartyId,
     fund_manager: CounterpartyId,
     opening: CounterpartyId,
+    cash: CounterpartyId,
     // Categories
     groceries: CategoryId,
 }
@@ -105,6 +106,7 @@ impl Household {
                 "Opening balances",
                 Some(SystemCounterparty::OpeningBalances),
             ),
+            cash: counterparty("Cash", Some(SystemCounterparty::Cash)),
             book,
             household,
             alex,
@@ -204,6 +206,26 @@ fn examples_from_the_design() {
         ..split(unknown, acct(h.alex_checking), usd, "12")
     };
     assert_eq!(kind(h.classify(&received)), Kind::Income);
+
+    // Cash withdrawn, and the rest redeposited: an expense and income like
+    // any other, never an adjustment.
+    let withdrawn = Split {
+        purpose: Some(h.alex),
+        category: Some(h.groceries),
+        ..split(acct(h.alex_checking), cp(h.cash), usd, "100")
+    };
+    assert_eq!(kind(h.classify(&withdrawn)), Kind::Expense);
+    let redeposited = Split {
+        purpose: Some(h.alex),
+        category: Some(h.groceries),
+        ..split(cp(h.cash), acct(h.alex_checking), usd, "30")
+    };
+    assert_eq!(kind(h.classify(&redeposited)), Kind::Income);
+    let unlabeled = split(acct(h.alex_checking), cp(h.cash), usd, "100");
+    assert_eq!(
+        h.classify(&unlabeled),
+        Err(SplitError::PurposeRequired(Kind::Expense))
+    );
 
     // Card payment.
     let card = split(acct(h.alex_checking), acct(h.alex_credit), usd, "500");

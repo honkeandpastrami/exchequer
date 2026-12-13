@@ -80,7 +80,7 @@ pub enum Kind {
     Income,
     Transfer,
     Conversion,
-    /// With a system counterparty: an opening balance or a reconciliation.
+    /// With Opening balances or Reconciliation: a balance set or corrected.
     Adjustment,
 }
 

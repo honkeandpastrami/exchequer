@@ -19,7 +19,9 @@ from firefly_migrate.mapping import Account, Mapping, Override
 FIREFLY = "firefly"
 OPENING_BALANCES = "opening_balances"
 RECONCILIATION = "reconciliation"
-CASH = "Cash"
+CASH = "cash"
+# The built-in counterparties that set or correct a balance (design §3.2).
+ADJUSTMENTS = frozenset({OPENING_BALANCES, RECONCILIATION})
 # What Firefly calls an expense or revenue account it wasn't given a name for.
 FIREFLY_NO_NAME = "(no name)"
 
@@ -36,7 +38,7 @@ class Leg:
     quantity: Decimal
     account: str | None = None
     counterparty: str | None = None
-    system: str | None = None  # OPENING_BALANCES or RECONCILIATION
+    system: str | None = None  # OPENING_BALANCES, RECONCILIATION or CASH
 
 
 @dataclass(frozen=True)
@@ -281,7 +283,11 @@ class _Builder:
             case "Cash account":
                 other = self.m.by_firefly_id.get(other_fid)
                 institution = self.m.cash_account_by_destination.get(other.key) if other else None
-                return {"counterparty": self.counterparty(institution or CASH)}
+                return (
+                    {"counterparty": self.counterparty(institution)}
+                    if institution
+                    else {"system": CASH}
+                )
             case "Expense account" | "Revenue account" if fname.strip() == FIREFLY_NO_NAME:
                 if not self.quiet:
                     self.report.counts["legs with no counterparty (Firefly's (no name))"] += 1
@@ -401,9 +407,9 @@ class _Builder:
             owned = None
         else:
             crossing = transfer = False
-            # With a system counterparty it's an adjustment: no purpose or
-            # category (design §3.2).
-            income_or_expense = "system" not in src and "system" not in dst
+            # With Opening balances or Reconciliation it's an adjustment: no
+            # purpose or category (design §3.2).
+            income_or_expense = not {src.get("system"), dst.get("system")} & ADJUSTMENTS
             owned = a_from or a_to
 
         purpose = category = None

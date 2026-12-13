@@ -604,6 +604,8 @@ pub struct Matchable {
     pub conflict_position: Option<i32>,
     /// Split into parts before commit.
     pub split: bool,
+    /// Its other side shows the built-in Cash: yours, or a suggestion.
+    pub cash: bool,
 }
 
 /// Every staged row, in every staged import.
@@ -622,7 +624,18 @@ pub async fn matchable(db: impl PgExecutor<'_>) -> Result<Vec<Matchable>, sqlx::
                   r.conflict_import_id, r.conflict_statement, r.conflict_position,
                   EXISTS (SELECT 1 FROM staged_split sp
                           WHERE sp.import_id = r.import_id AND sp.statement = r.statement
-                            AND sp.position = r.position) AS "split!"
+                            AND sp.position = r.position) AS "split!",
+                  EXISTS (SELECT 1 FROM counterparty c
+                          WHERE c.system = 'cash'
+                            AND c.id = CASE WHEN 'counterparty' = ANY(r.chosen)
+                                            THEN r.counterparty_id
+                                            ELSE (SELECT g.counterparty_id
+                                                  FROM staged_suggestion g
+                                                  WHERE g.import_id = r.import_id
+                                                    AND g.statement = r.statement
+                                                    AND g.position = r.position
+                                                    AND g.label = 'counterparty') END)
+                    AS "cash!"
            FROM staged_row r
            JOIN staged_statement st
              ON st.import_id = r.import_id AND st.position = r.statement

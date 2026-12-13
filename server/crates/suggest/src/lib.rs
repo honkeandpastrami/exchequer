@@ -47,8 +47,7 @@ impl Label {
 /// A label's value.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Value {
-    /// "None": an unknown counterparty, no category, the account's owner as
-    /// the purpose.
+    /// "None": an unknown counterparty, or no category or purpose.
     #[default]
     None,
     /// A counterparty, category or party, by ID.

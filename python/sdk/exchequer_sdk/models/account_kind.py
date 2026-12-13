@@ -3,7 +3,6 @@ from enum import StrEnum
 
 class AccountKind(StrEnum):
     BROKERAGE = "brokerage"
-    CASH = "cash"
     CHECKING = "checking"
     CREDIT_CARD = "credit_card"
     MORTGAGE = "mortgage"

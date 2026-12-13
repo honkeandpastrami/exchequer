@@ -164,7 +164,8 @@ A `file` has `name` (or `()`), `kind` (`"bank"`, `"credit_card"` or `()`) and `r
 
 | `s` sets | |
 |---|---|
-| `s.counterparty("…")` | The counterparty by name, or `()` for none |
+| `s.counterparty("…")` | One of your counterparties by name, or `()` for none |
+| `s.cash()` | The built-in Cash, which no name means |
 | `s.category("…")`, `s.purpose("…")` | A category, a party, by name |
 | `s.transfer("Owner · Name")` | The other side as one of your accounts |
 | `s.account("Owner · Name")` | The statement's account; the name alone when no other account shares it |

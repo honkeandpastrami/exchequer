@@ -2,7 +2,7 @@
 
 use time::Date;
 
-use crate::account::{Account, Counterparty};
+use crate::account::{Account, Counterparty, SystemCounterparty};
 use crate::amount::{Amount, NumberError, Rate};
 use crate::commodity::{Commodity, CommodityError};
 use crate::ids::{
@@ -165,7 +165,7 @@ impl Split {
 
         let system = [&self.from.side, &self.to.side].into_iter().any(|s| {
             matches!(s, Side::Counterparty(Some(c))
-                if lookup.counterparty(*c).is_some_and(|c| c.system.is_some()))
+                if lookup.counterparty(*c).and_then(|c| c.system).is_some_and(SystemCounterparty::adjusts))
         });
         let kind = match (from, to) {
             (None, None) => return Err(SplitError::BothExternal),

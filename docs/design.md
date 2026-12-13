@@ -92,7 +92,7 @@ valuation needs one it lacks (§3.4); **bank files** the user downloads and a cl
 | **Commodity** | A unit amounts are counted in: a currency, a security, a fund, crypto; it sets the precision |
 | **Party** | Who money belongs to: the *Household*, a person or a business, arranged as the settlement tree (§4.1) |
 | **Account** | Something of **yours** that holds value. It has an **owner** (a party) and is **liquid** or not (§4.1); it holds any commodities, with no fixed currency. Its kind only changes how it's shown. Bank files name it by its account numbers |
-| **Counterparty** | Anyone **outside** you: merchants, employers, agencies. No direction (the same store sells and refunds), cheap to create, mergeable, with aliases. Two system counterparties take adjustments: *Opening balances* and *Reconciliation* |
+| **Counterparty** | Anyone **outside** you: merchants, employers, agencies. No direction (the same store sells and refunds), cheap to create, mergeable, with aliases. Three are built in, known as such and never by name: *Opening balances* and *Reconciliation* take adjustments; *Cash* is cash withdrawn or redeposited, an ordinary expense or income. Cash is never an account |
 | **Transaction** | One real-world event: a date, a description, its splits, and where it came from (its import batch and bank rows) |
 | **Split** | One movement inside a transaction, from one leg to another, each leg an account or a counterparty (or an unknown outside) with its commodity and quantity. An income or expense also names its **purpose** and **category** (§4.1); a settlement payment may name the month it settles (§4.3) |
 | **Category / Tag** | A category classifies an income or expense (*Groceries*, *Salary*), never where money went. Tags are free-form. There are no budgets: owner and purpose do their job |
@@ -117,7 +117,7 @@ side:
 | yours, not liquid | yours, liquid | income |
 | yours | yours, same commodity, both liquid or both not | transfer |
 | yours | yours, different commodity, both liquid or both not | conversion |
-| yours | a system counterparty, or the reverse | adjustment |
+| yours | *Opening balances* or *Reconciliation*, or the reverse | adjustment |
 | external | external | *rejected: doesn't involve you* |
 
 - Money into an investment or a loan is gone for a long time, so it's spent; money out of
@@ -204,7 +204,7 @@ settle up and close the month. This is the product; the rest supports it.
   ```
 - **Owner (per account, set once).** *Household* owns Joint Savings, Joint Brokerage and
   Mortgage; *Alex* owns Alex Checking and Alex Credit; *Studio* owns Studio Checking.
-- **Liquid vs. investment (per account).** Checking, savings, cards and cash are liquid;
+- **Liquid vs. investment (per account).** Checking, savings and cards are liquid;
   brokerages and mortgages aren't. Activity inside an investment (vests, dividends, buys,
   sells) has no purpose and doesn't enter the settlement; money into or out of one is an
   expense or income (§3.2).

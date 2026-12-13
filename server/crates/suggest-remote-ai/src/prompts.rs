@@ -56,9 +56,10 @@ pub fn render(name: &str, ctx: &Json) -> String {
 pub struct Labels {
     pub unknown_counterparty: String,
     pub unknown_counterparty_means: String,
+    pub cash: String,
     pub no_category: String,
     pub your_account: String,
-    pub owner: String,
+    pub no_purpose: String,
     pub none_of_these: String,
     pub no_counterparty_listed: String,
     pub no_account_listed: String,
@@ -80,9 +81,10 @@ pub static LABELS: LazyLock<Labels> = LazyLock::new(|| {
     Labels {
         unknown_counterparty: get("unknown_counterparty"),
         unknown_counterparty_means: get("unknown_counterparty_means"),
+        cash: get("cash"),
         no_category: get("no_category"),
         your_account: get("your_account"),
-        owner: get("owner"),
+        no_purpose: get("no_purpose"),
         none_of_these: get("none_of_these"),
         no_counterparty_listed: get("no_counterparty_listed"),
         no_account_listed: get("no_account_listed"),

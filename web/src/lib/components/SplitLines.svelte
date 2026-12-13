@@ -13,15 +13,19 @@
 	// and each field may have a badge and a line saying where its value came
 	// from.
 	import type { Snippet } from 'svelte';
+	import { api, ok } from '../api/client';
 	import { kinds, partyKinds, rank } from '../labels';
 	import { minus, sign } from '../money';
 	import { accountLabel } from '../names';
 	import { sorted, type Reference } from '../reference';
 	import {
 		blankSplit,
+		cashId,
+		cashLabels,
 		cleanQuantity,
 		OUTSIDE,
 		preview,
+		redepositsCash,
 		splitTotals,
 		UNSET,
 		type LegDraft,
@@ -60,6 +64,33 @@
 	} = $props();
 
 	let more: boolean[] = $state([]);
+	/** What the last cash withdrawal filled in, per split. */
+	let fromCash: ({ category: string; purpose: string } | undefined)[] = $state([]);
+
+	/** Cash redeposited goes back as the last cash withdrawal went out: its
+	 * category and who it was for fill in what's still to choose. */
+	async function fillFromCash(s: SplitDraft, i: number) {
+		const cash = cashId(ref);
+		if (!cash || !redepositsCash(s, ref)) return;
+		try {
+			const r = ok(
+				await api.GET('/api/v1/transactions', {
+					params: { query: { counterparty_id: [cash], kind: ['expense'], limit: 1 } }
+				})
+			);
+			const last = cashLabels(r.items, ref);
+			if (!last || !redepositsCash(s, ref)) return;
+			const unset = (v: string) => !v || v === UNSET;
+			if (unset(s.category)) s.category = last.category;
+			if (unset(s.purpose)) s.purpose = last.purpose;
+			fromCash[i] = last;
+		} catch {
+			// Nothing filled in: they're chosen by hand.
+		}
+	}
+	/** Whether split `i`'s `field` still shows what the last cash withdrawal had. */
+	const filled = (s: SplitDraft, i: number, field: 'category' | 'purpose') =>
+		!!fromCash[i] && fromCash[i][field] === s[field];
 	// Several forms may be open at once.
 	const uid = $props.id();
 
@@ -101,6 +132,7 @@
 	function remove(i: number) {
 		splits.splice(i, 1);
 		more.splice(i, 1);
+		fromCash.splice(i, 1);
 		// Unsplit, a bank row's one split is the whole of it.
 		if (expected !== undefined && splits.length === 1) splits[0].quantity = expected;
 	}
@@ -118,7 +150,10 @@
 		<FieldLine {label} {id} badge={sideBadge} status={status ? sideStatus : undefined}>
 			<SidePicker
 				leg={l}
-				set={(v) => Object.assign(l, v)}
+				set={(v) => {
+					Object.assign(l, v);
+					fillFromCash(s, i);
+				}}
 				{ref}
 				{id}
 				label="Split {n}: {label}"
@@ -138,9 +173,14 @@
 			: 'Choose both sides first'}
 		{@const whole = expected !== undefined && splits.length === 1}
 		{#snippet categoryBadge()}{#if p.category}{@render badge?.(i, 'category')}{/if}{/snippet}
-		{#snippet categoryStatus()}{@render status?.(i, 'category')}{/snippet}
+		{#snippet categoryStatus()}{@render status?.(
+				i,
+				'category'
+			)}{#if filled(split, i, 'category')}<span>From the last cash withdrawal</span>{/if}{/snippet}
 		{#snippet purposeBadge()}{#if p.purpose}{@render badge?.(i, 'purpose')}{/if}{/snippet}
-		{#snippet purposeStatus()}{@render status?.(i, 'purpose')}{/snippet}
+		{#snippet purposeStatus()}{@render status?.(i, 'purpose')}{#if filled(split, i, 'purpose')}<span
+					>From the last cash withdrawal</span
+				>{/if}{/snippet}
 		<section class="split" aria-label={splits.length > 1 ? `Split ${n}` : undefined}>
 			{#if splits.length > 1}<h4 class="head">Split {n}</h4>{/if}
 			{@render side('From', split, split.from, i)}
@@ -165,7 +205,7 @@
 				label="Category"
 				id="{uid}-{i}-category"
 				badge={categoryBadge}
-				status={p.category && status ? categoryStatus : undefined}
+				status={p.category && (status || filled(split, i, 'category')) ? categoryStatus : undefined}
 			>
 				{#if p.category}
 					<!-- Required where a purpose is (design §4.1). -->
@@ -190,7 +230,7 @@
 				label="For"
 				id="{uid}-{i}-purpose"
 				badge={purposeBadge}
-				status={p.purpose && status ? purposeStatus : undefined}
+				status={p.purpose && (status || filled(split, i, 'purpose')) ? purposeStatus : undefined}
 			>
 				{#if p.purpose}
 					{@const unset = !split.purpose || split.purpose === UNSET}

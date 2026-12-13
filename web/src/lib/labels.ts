@@ -5,7 +5,6 @@ import type { Schemas } from './api/client';
 export const accountKinds: Record<Schemas['AccountKind'], string> = {
 	checking: 'Checking',
 	savings: 'Savings',
-	cash: 'Cash',
 	credit_card: 'Credit card',
 	mortgage: 'Mortgage',
 	brokerage: 'Brokerage',

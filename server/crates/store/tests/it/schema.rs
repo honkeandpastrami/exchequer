@@ -32,11 +32,13 @@ async fn numeric_round_trips_exactly(pool: PgPool) {
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn system_counterparties_exist(pool: PgPool) {
-    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM counterparty WHERE system IS NOT NULL")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(n, 2);
+    let system: Vec<String> = sqlx::query_scalar(
+        "SELECT system FROM counterparty WHERE system IS NOT NULL ORDER BY system",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(system, ["cash", "opening_balances", "reconciliation"]);
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]

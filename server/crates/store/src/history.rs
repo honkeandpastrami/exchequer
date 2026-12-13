@@ -1,9 +1,8 @@
 //! The ledger's labeled history, as suggesters learn from it (design §8):
 //! every transaction with one split between one of your accounts and the
 //! outside, as an imported row becomes, and every one-split transfer between
-//! two of your accounts, once from each side. Adjustments (a system
-//! counterparty, such as opening balances) aren't bank rows and are left
-//! out.
+//! two of your accounts, once from each side. Adjustments (opening
+//! balances, reconciliations) aren't bank rows and are left out.
 
 use rust_decimal::Decimal;
 use sqlx::PgExecutor;
@@ -58,7 +57,7 @@ pub async fn examples(db: impl PgExecutor<'_>) -> Result<Vec<ExampleRow>, sqlx::
            LEFT JOIN counterparty c
                   ON c.id = coalesce(o.from_counterparty_id, o.to_counterparty_id)
            WHERE (o.from_account_id IS NULL) <> (o.to_account_id IS NULL)
-             AND c.system IS NULL
+             AND (c.system IS NULL OR c.system = 'cash')
            UNION ALL
            SELECT o.id, o.from_account_id, o.date, o.description, -o.from_quantity,
                   NULL, o.to_account_id, o.category_id, o.purpose_id
@@ -85,11 +84,14 @@ pub async fn accounts(db: impl PgExecutor<'_>) -> Result<Vec<AccountRow>, sqlx::
 }
 
 /// What remote AI may name and describe (design §8): accounts with their
-/// owners and numbers, ordinary counterparties, categories and parties.
+/// owners and numbers, ordinary counterparties, Cash, categories and
+/// parties.
 #[derive(Debug, Clone, Default)]
 pub struct Catalog {
     pub accounts: Vec<CatalogAccount>,
     pub counterparties: Vec<(Uuid, String)>,
+    /// The built-in Cash.
+    pub cash: Option<Uuid>,
     pub categories: Vec<(Uuid, String)>,
     /// `(id, name, kind)`.
     pub parties: Vec<(Uuid, String, String)>,
@@ -136,6 +138,7 @@ pub async fn catalog(db: &mut sqlx::PgConnection) -> Result<Catalog, sqlx::Error
             .into_iter()
             .map(|r| (r.id, r.name))
             .collect();
+    let cash = super::counterparties::cash(&mut *db).await?;
     let categories = sqlx::query!("SELECT id, name FROM category ORDER BY name")
         .fetch_all(&mut *db)
         .await?
@@ -151,6 +154,7 @@ pub async fn catalog(db: &mut sqlx::PgConnection) -> Result<Catalog, sqlx::Error
     Ok(Catalog {
         accounts,
         counterparties,
+        cash,
         categories,
         parties,
     })
