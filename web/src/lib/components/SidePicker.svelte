@@ -1,10 +1,23 @@
 <script lang="ts">
 	// One side of a split, typed: an account or someone outside the
 	// household, chosen alike from what matches as you type (docs/ux.md §7).
-	// Text that's no account is a counterparty's name, a new one if no one
-	// has it; "Unknown" is someone outside, unknown who.
+	// Text that's no account is one of your counterparties' names, a new one
+	// if none has it. The built-in counterparties (Cash…) and unknown are
+	// tags, offered first: picked, never typed, so one of yours with the
+	// same name stays yours.
 	import type { Reference } from '../reference';
-	import { legOf, legText, sideChoices, UNKNOWN, type LegDraft } from '../views/editor';
+	import {
+		builtins,
+		legOf,
+		legTag,
+		legText,
+		OUTSIDE,
+		sideChoices,
+		UNKNOWN,
+		unknownLeg,
+		type LegDraft
+	} from '../views/editor';
+	import Tag from './Tag.svelte';
 
 	let {
 		leg,
@@ -31,20 +44,39 @@
 	let active = $state(-1);
 
 	const shown = $derived(text ?? legText(leg, ref));
+	/** The side as a tag, while not editing. */
+	const tag = $derived(text === null ? legTag(leg, ref) : undefined);
 
-	type Choice = { text: string; note: string; pick: () => void };
+	type Choice = { text: string; note: string; tag?: boolean; pick: () => void };
 	const choices: Choice[] = $derived.by(() => {
 		const query = typed ? shown : '';
 		const to = (t: string) => () => set(legOf(t, ref));
 		const out: Choice[] = [];
 		const hit = (t: string) =>
 			!query.trim() || t.toLowerCase().includes(query.trim().toLowerCase());
-		for (const c of sideChoices(query, ref, skip))
-			out.push({ text: c.text, note: c.kind === 'account' ? 'account' : '', pick: to(c.text) });
-		const exact = out.some((c) => c.text.toLowerCase() === query.trim().toLowerCase());
+		for (const c of builtins(ref).filter((c) => hit(c.name)))
+			out.push({
+				text: c.name,
+				note: 'built-in',
+				tag: true,
+				pick: () => set({ account: OUTSIDE, outside: '', builtin: c.id })
+			});
+		if (hit(UNKNOWN))
+			out.push({
+				text: UNKNOWN,
+				note: 'outside the household',
+				tag: true,
+				pick: () => set(unknownLeg())
+			});
+		const values: Choice[] = sideChoices(query, ref, skip).map((c) => ({
+			text: c.text,
+			note: c.kind === 'account' ? 'account' : '',
+			pick: to(c.text)
+		}));
+		out.push(...values);
+		const exact = values.some((c) => c.text.toLowerCase() === query.trim().toLowerCase());
 		if (query.trim() && !exact)
 			out.push({ text: query.trim(), note: 'new counterparty', pick: to(query) });
-		if (hit(UNKNOWN)) out.push({ text: UNKNOWN, note: 'outside the household', pick: to(UNKNOWN) });
 		return out;
 	});
 
@@ -78,12 +110,12 @@
 		{id}
 		role="combobox"
 		autocomplete="off"
-		aria-label={label}
+		aria-label={tag ? `${label}: ${tag}` : label}
 		aria-expanded={open && choices.length > 0}
 		aria-controls="{id}-list"
 		aria-autocomplete="list"
 		aria-activedescendant={open && active >= 0 ? `${id}-${active}` : undefined}
-		placeholder="Account or counterparty"
+		placeholder={tag ? '' : 'Account or counterparty'}
 		value={shown}
 		onfocus={(e) => {
 			text = legText(leg, ref);
@@ -106,6 +138,9 @@
 		}}
 		onkeydown={keydown}
 	/>
+	{#if tag}<span class="shown" aria-hidden="true">
+			<Tag text={tag} strong={tag === UNKNOWN} />
+		</span>{/if}
 	{#if open && choices.length}
 		<ul class="list" id="{id}-list" role="listbox" aria-label={label}>
 			{#each choices as c, k (k)}
@@ -120,7 +155,9 @@
 						choose(c);
 					}}
 				>
-					<span class="text">{c.text}</span>
+					<span class="text">
+						{#if c.tag}<Tag text={c.text} />{:else}{c.text}{/if}
+					</span>
 					{#if c.note}<span class="note">{c.note}</span>{/if}
 				</li>
 			{/each}
@@ -134,6 +171,14 @@
 	}
 	input {
 		width: 100%;
+	}
+	/* The side's tag, over the empty box until it's edited. */
+	.shown {
+		position: absolute;
+		inset: 0 auto 0 var(--space-2);
+		display: flex;
+		align-items: center;
+		pointer-events: none;
 	}
 	.list {
 		position: absolute;

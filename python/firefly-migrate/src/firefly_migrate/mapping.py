@@ -15,9 +15,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-ACCOUNT_KINDS = frozenset(
-    {"checking", "savings", "credit_card", "brokerage", "mortgage", "cash", "other"}
-)
+ACCOUNT_KINDS = frozenset({"checking", "savings", "credit_card", "brokerage", "mortgage", "other"})
 COMMODITY_KINDS = frozenset({"fiat", "security", "fund", "crypto", "other"})
 
 

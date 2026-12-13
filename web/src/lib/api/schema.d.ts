@@ -1445,8 +1445,7 @@ export interface components {
 		 * @description Affects display only (sign convention, icon), never a split's kind.
 		 * @enum {string}
 		 */
-		AccountKind:
-			'checking' | 'savings' | 'credit_card' | 'brokerage' | 'mortgage' | 'cash' | 'other';
+		AccountKind: 'checking' | 'savings' | 'credit_card' | 'brokerage' | 'mortgage' | 'other';
 		/** @description A statement's suggested account. */
 		AccountSuggestion: {
 			/** Format: uuid */
@@ -1723,7 +1722,10 @@ export interface components {
 			/** Format: uuid */
 			id: string;
 			name: string;
-			/** @description `opening_balances` or `reconciliation` for the built-in ones. */
+			/**
+			 * @description `opening_balances`, `reconciliation` or `cash` for the built-in ones,
+			 *     known by this, never by name.
+			 */
 			system?: string | null;
 		};
 		CreatedToken: components['schemas']['Token'] & {
@@ -2452,7 +2454,10 @@ export interface components {
 				/** Format: uuid */
 				id: string;
 				name: string;
-				/** @description `opening_balances` or `reconciliation` for the built-in ones. */
+				/**
+				 * @description `opening_balances`, `reconciliation` or `cash` for the built-in ones,
+				 *     known by this, never by name.
+				 */
 				system?: string | null;
 			}[];
 			/** @description Pass as `cursor` to get the next page; absent on the last page. */
@@ -2609,7 +2614,7 @@ export interface components {
 				position: number;
 				/**
 				 * Format: uuid
-				 * @description Who the money was for; absent, the account's owner.
+				 * @description Who the money was for.
 				 */
 				purpose_id?: string | null;
 				/** @description The row's fields as the file had them. */
@@ -2927,7 +2932,7 @@ export interface components {
 			amount: string;
 			/**
 			 * Format: uuid
-			 * @description Absent: none. Not for a transfer (unless between a liquid and a
+			 * @description What it was. Not for a transfer (unless between a liquid and a
 			 *     non-liquid account).
 			 */
 			category_id?: string | null;
@@ -2941,8 +2946,8 @@ export interface components {
 			description?: string | null;
 			/**
 			 * Format: uuid
-			 * @description Absent: the account's owner (the household, between a liquid and a
-			 *     non-liquid account). Not for a transfer.
+			 * @description Who the money was for. Not for a transfer (unless between a liquid
+			 *     and a non-liquid account).
 			 */
 			purpose_id?: string | null;
 			/**
@@ -3226,7 +3231,7 @@ export interface components {
 			position: number;
 			/**
 			 * Format: uuid
-			 * @description Who the money was for; absent, the account's owner.
+			 * @description Who the money was for.
 			 */
 			purpose_id?: string | null;
 			/** @description The row's fields as the file had them. */

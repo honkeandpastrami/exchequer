@@ -98,7 +98,10 @@ pub async fn lock(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
 pub struct NameRows {
     /// (id, name, owner's name)
     pub accounts: Vec<(Uuid, String, String)>,
+    /// Your own counterparties: built-in ones aren't known by name.
     pub counterparties: Vec<(Uuid, String)>,
+    /// The built-in Cash.
+    pub cash: Option<Uuid>,
     pub categories: Vec<(Uuid, String)>,
     pub parties: Vec<(Uuid, String)>,
 }
@@ -112,12 +115,13 @@ pub async fn names(db: &mut sqlx::PgConnection) -> Result<NameRows, sqlx::Error>
     .into_iter()
     .map(|r| (r.id, r.name, r.owner))
     .collect();
-    let counterparties = sqlx::query!("SELECT id, name FROM counterparty")
+    let counterparties = sqlx::query!("SELECT id, name FROM counterparty WHERE system IS NULL")
         .fetch_all(&mut *db)
         .await?
         .into_iter()
         .map(|r| (r.id, r.name))
         .collect();
+    let cash = super::counterparties::cash(&mut *db).await?;
     let categories = sqlx::query!("SELECT id, name FROM category")
         .fetch_all(&mut *db)
         .await?
@@ -133,6 +137,7 @@ pub async fn names(db: &mut sqlx::PgConnection) -> Result<NameRows, sqlx::Error>
     Ok(NameRows {
         accounts,
         counterparties,
+        cash,
         categories,
         parties,
     })

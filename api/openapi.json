@@ -6995,7 +6995,6 @@
           "credit_card",
           "brokerage",
           "mortgage",
-          "cash",
           "other"
         ]
       },
@@ -7685,7 +7684,7 @@
               "string",
               "null"
             ],
-            "description": "`opening_balances` or `reconciliation` for the built-in ones."
+            "description": "`opening_balances`, `reconciliation` or `cash` for the built-in ones,\nknown by this, never by name."
           }
         }
       },
@@ -9463,7 +9462,7 @@
                     "string",
                     "null"
                   ],
-                  "description": "`opening_balances` or `reconciliation` for the built-in ones."
+                  "description": "`opening_balances`, `reconciliation` or `cash` for the built-in ones,\nknown by this, never by name."
                 }
               }
             }
@@ -9895,7 +9894,7 @@
                     "null"
                   ],
                   "format": "uuid",
-                  "description": "Who the money was for; absent, the account's owner."
+                  "description": "Who the money was for."
                 },
                 "raw": {
                   "type": "object",
@@ -10721,7 +10720,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Absent: none. Not for a transfer (unless between a liquid and a\nnon-liquid account)."
+            "description": "What it was. Not for a transfer (unless between a liquid and a\nnon-liquid account)."
           },
           "counterparty_id": {
             "type": [
@@ -10744,7 +10743,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Absent: the account's owner (the household, between a liquid and a\nnon-liquid account). Not for a transfer."
+            "description": "Who the money was for. Not for a transfer (unless between a liquid\nand a non-liquid account)."
           },
           "transfer_account_id": {
             "type": [
@@ -11395,7 +11394,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Who the money was for; absent, the account's owner."
+            "description": "Who the money was for."
           },
           "raw": {
             "type": "object",

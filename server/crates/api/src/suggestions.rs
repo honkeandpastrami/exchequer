@@ -175,6 +175,7 @@ pub(crate) async fn catalog(db: &mut PgConnection) -> Result<suggest_remote_ai::
             })
             .collect(),
         counterparties: c.counterparties,
+        cash: c.cash,
         categories: c.categories,
         parties: c
             .parties
@@ -194,6 +195,7 @@ pub(crate) async fn names(db: &mut PgConnection) -> Result<suggest_rules::Names,
             .map(|(id, name, owner)| suggest_rules::AccountName { id, name, owner })
             .collect(),
         counterparties: n.counterparties,
+        cash: n.cash,
         categories: n.categories,
         parties: n.parties,
     })

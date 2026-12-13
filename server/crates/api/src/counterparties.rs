@@ -1,6 +1,7 @@
-//! `/api/v1/counterparties` (design §3.1). Anyone outside the household. The two built-in
-//! counterparties (`opening_balances`, `reconciliation`) can be renamed but not
-//! deleted.
+//! `/api/v1/counterparties` (design §3.1). Anyone outside the household. The built-in
+//! counterparties (`opening_balances`, `reconciliation`, `cash`) are known by `system`, never
+//! by name: they can be renamed but not deleted, and one of yours may share a name with
+//! them.
 
 use axum::Extension;
 use axum::extract::State;
@@ -30,7 +31,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
 pub struct Counterparty {
     id: Uuid,
     name: String,
-    /// `opening_balances` or `reconciliation` for the built-in ones.
+    /// `opening_balances`, `reconciliation` or `cash` for the built-in ones,
+    /// known by this, never by name.
     system: Option<String>,
     #[serde(skip)]
     version: i64,

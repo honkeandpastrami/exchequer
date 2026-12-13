@@ -15,6 +15,10 @@ const CAFE: Uuid = Uuid::from_u128(20);
 const GROCER: Uuid = Uuid::from_u128(21);
 const DINING: Uuid = Uuid::from_u128(30);
 const GROCERIES: Uuid = Uuid::from_u128(31);
+/// The built-in Cash.
+const CASH: Uuid = Uuid::from_u128(22);
+/// Your own counterparty called "Cash".
+const CASH_SHOP: Uuid = Uuid::from_u128(23);
 
 /// Answers each question with the option `pick` names (by question and
 /// options), at 0.95, and keeps what it was asked.
@@ -95,7 +99,9 @@ fn catalog() -> Catalog {
         counterparties: vec![
             (CAFE, "Corner Cafe".into()),
             (GROCER, "Green Grocer".into()),
+            (CASH_SHOP, "Cash".into()),
         ],
+        cash: Some(CASH),
         categories: vec![(DINING, "Dining".into()), (GROCERIES, "Groceries".into())],
         parties: vec![
             PartyInfo {
@@ -223,7 +229,7 @@ fn open_labels_are_asked_and_answers_are_ledger_values() {
     let i = l.identity();
     assert_eq!(
         (i.kind, i.name.as_str(), i.version.as_str()),
-        (Kind::Remote, "decision-model", "q2")
+        (Kind::Remote, "decision-model", "q3")
     );
     assert_eq!(i.details["deployment"], "my-deployment");
 
@@ -303,6 +309,49 @@ fn a_potential_transfer_match_is_an_option() {
     assert_eq!(
         state["transaction"]["same_amount_the_other_way_in"][0]["account"],
         "Alex · Checking"
+    );
+}
+
+/// The built-in Cash is an option apart from a counterparty called "Cash".
+#[test]
+fn cash_is_named_apart() {
+    let fake = Arc::new(Fake::new(|q| {
+        (q.name == "counterparty").then(|| "(cash withdrawn or deposited)".to_owned())
+    }));
+    let example = |n: u128, counterparty| Example {
+        transaction: Uuid::from_u128(n),
+        account: CARD,
+        date: date!(2026 - 02 - 03),
+        amount: Decimal::new(-10_000, 2),
+        description: "ATM WITHDRAWAL".into(),
+        labels: Labels {
+            counterparty: Value::Id(counterparty),
+            category: Value::Id(DINING),
+            purpose: Value::Id(ALEX),
+        },
+    };
+    let history = History {
+        accounts: vec![],
+        examples: vec![example(200, CASH), example(201, CASH_SHOP)],
+    };
+    let evidence = Evidence(vec![Uuid::from_u128(200), Uuid::from_u128(201)]);
+    let l = Remote::new(fake.clone(), 2).level(&history, &catalog(), Some(Arc::new(evidence)));
+    let p = &l.labels(&[row("ATM WITHDRAWAL", Facts::default())])[0];
+    assert_eq!(
+        p.counterparty.as_ref().map(|g| g.value),
+        Some(Value::Id(CASH))
+    );
+    let asked = fake.asked.lock().unwrap();
+    let mut options: Vec<&str> = asked[0].1[0].options.iter().map(|o| o.0.as_str()).collect();
+    options.sort_unstable();
+    assert_eq!(
+        options,
+        [
+            "(cannot tell)",
+            "(cash withdrawn or deposited)",
+            "(none of these)",
+            "Cash"
+        ]
     );
 }
 

@@ -10,6 +10,8 @@ import {
 	blankSplit,
 	cleanQuantity,
 	OUTSIDE,
+	outsideId,
+	outsideLeg,
 	preview,
 	UNSET,
 	type LegDraft,
@@ -38,7 +40,7 @@ function otherLeg(
 	counterparty: string | null | undefined
 ): LegDraft {
 	if (account) return leg(account);
-	return leg(OUTSIDE, counterparty ? (ref.counterparties.get(counterparty)?.name ?? '') : '');
+	return outsideLeg(counterparty, ref);
 }
 
 function line(row: Row, bank: Bank, other: LegDraft, more: Partial<SplitDraft>): SplitDraft {
@@ -105,17 +107,15 @@ export function rowDraft(row: Row, bank: Bank, ref: Reference): RowDraft {
 	};
 }
 
-const key = (name: string) => name.trim().toLowerCase();
-
-/** The other side of a split: its account, or its counterparty by name. */
+/** The other side of a split: its account, or its counterparty. */
 const otherOf = (row: Row, s: SplitDraft) => (fixedSide(row) === 'from' ? s.to : s.from);
 
 function sideUpdate(
 	l: LegDraft,
-	ids: Map<string, string>
+	ref: Reference
 ): { transfer_account_id: string } | { counterparty_id: string | null } {
 	if (l.account !== OUTSIDE) return { transfer_account_id: l.account };
-	return { counterparty_id: l.outside.trim() ? (ids.get(key(l.outside)) ?? null) : null };
+	return { counterparty_id: outsideId(l, ref) };
 }
 
 /**
@@ -123,7 +123,6 @@ function sideUpdate(
  * Counterparty names must all exist in `ref` (create them first).
  */
 export function rowUpdate(row: Row, after: RowDraft, ref: Reference): Schemas['RowUpdate'] {
-	const ids = new Map([...ref.counterparties.values()].map((c) => [key(c.name), c.id]));
 	const out: Schemas['RowUpdate'] = {};
 	const description = after.description.trim();
 	if (description !== (row.set_description ?? '')) out.set_description = description || null;
@@ -131,7 +130,7 @@ export function rowUpdate(row: Row, after: RowDraft, ref: Reference): Schemas['R
 	const value = (v: string) => (v === UNSET ? undefined : v || null);
 	if (after.splits.length > 1) {
 		out.splits = after.splits.map((s) => {
-			const other = sideUpdate(otherOf(row, s), ids);
+			const other = sideUpdate(otherOf(row, s), ref);
 			// Fields the split can't have (a transfer's) aren't sent.
 			const p = preview(s, ref);
 			return {
@@ -155,7 +154,7 @@ export function rowUpdate(row: Row, after: RowDraft, ref: Reference): Schemas['R
 	const p = other.account ? preview(a, ref) : { category: true, purpose: true };
 	// A transfer pair added as one transfer: its other side is the pair's.
 	if (other.account && !(row.transfer_pair && row.decision === 'add'))
-		Object.assign(out, sideUpdate(other, ids));
+		Object.assign(out, sideUpdate(other, ref));
 	if (p.category && a.category && a.category !== UNSET) out.category_id = a.category;
 	if (p.purpose && a.purpose && a.purpose !== UNSET) out.purpose_id = a.purpose;
 	return out;

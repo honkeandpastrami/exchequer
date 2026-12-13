@@ -10,6 +10,7 @@
 	import Field from '#lib/components/Field.svelte';
 	import Mark from '#lib/components/Mark.svelte';
 	import NoValue from '#lib/components/NoValue.svelte';
+	import Tag from '#lib/components/Tag.svelte';
 	import Quantities from '#lib/components/Quantities.svelte';
 	import RowForm from '#lib/components/RowForm.svelte';
 	import RowStatus from '#lib/components/RowStatus.svelte';
@@ -298,6 +299,13 @@
 		return side.counterparty ? (r.counterparties.get(side.counterparty)?.name ?? '?') : null;
 	}
 
+	/** The other side's name when it's a built-in counterparty (Cash…): a tag. */
+	function sideTag(r: Reference, side: Side): string | undefined {
+		if (!side || 'account' in side || !side.counterparty) return undefined;
+		const c = r.counterparties.get(side.counterparty);
+		return c?.system ? c.name : undefined;
+	}
+
 	function nameOf(r: Reference, label: Label, value: string | null | undefined): string | null {
 		if (!value) return null;
 		const named = label === 'category' ? r.categories.get(value) : r.parties.get(value);
@@ -572,9 +580,13 @@
 									{@const side = p.transfer_account_id
 										? { account: p.transfer_account_id }
 										: { counterparty: p.counterparty_id ?? null }}
+									{@const t = sideTag(r, side)}
 									<dt>Split {k + 1}</dt>
 									<dd>
-										{#if sideName(r, side)}{sideName(r, side)}{:else}<NoValue kind="unknown" />{/if}
+										{#if t}<Tag text={t} />{:else if sideName(r, side)}{sideName(
+												r,
+												side
+											)}{:else}<NoValue kind="unknown" />{/if}
 										<Amount value={p.amount} {code} />
 									</dd>
 									<dd class="aside"></dd>
@@ -585,9 +597,13 @@
 									{#if !row.not_applicable.includes(label) && !(label === 'counterparty' && row.transfer_pair && row.decision === 'add')}
 										{@const st = labelState(row, label)}
 										{@const v = valueOf(r, row, label)}
+										{@const t =
+											label === 'counterparty' && !row.missing.includes(label)
+												? sideTag(r, sideOf(row))
+												: undefined}
 										<dt>{labelNames[label]}</dt>
 										<dd>
-											{#if v}{v}{:else}<NoValue kind="unknown" />{/if}
+											{#if t}<Tag text={t} />{:else if v}{v}{:else}<NoValue kind="unknown" />{/if}
 										</dd>
 										<dd class="aside">
 											{#if st.kind === 'suggested'}

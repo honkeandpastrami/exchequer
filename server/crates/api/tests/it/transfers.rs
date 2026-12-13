@@ -713,3 +713,70 @@ async fn a_new_label_starts_the_choice_over(pool: PgPool) {
         "{payment}"
     );
 }
+
+/// A row showing Cash, suggested or yours, is never paired on its own, even
+/// when another account's row fits it; choosing the other account pairs it.
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn cash_is_paired_only_by_you(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let etag = h.send(&pool, "GET", "/api/v1/rules", None).await.etag();
+    let script = r#"
+fn classify(row, s) {
+    if row.description.contains("ATM") { s.cash(); }
+}
+"#;
+    let r = call(&pool, "PUT", "/api/v1/rules")
+        .token(&h.t)
+        .if_match(&etag)
+        .json(json!({ "source": script }))
+        .send()
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let checking = upload(
+        &pool,
+        &h,
+        &h.alex_checking,
+        "Date,Description,Amount\n03/12/2026,ATM WITHDRAWAL,-100.00\n",
+    )
+    .await;
+    let savings = upload(
+        &pool,
+        &h,
+        &h.joint_savings,
+        "Date,Description,Amount\n03/13/2026,DEPOSIT,100.00\n",
+    )
+    .await;
+    let cash: String =
+        sqlx::query_scalar("SELECT id::text FROM counterparty WHERE system = 'cash'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let atm = &rows(&pool, &h, &checking).await[0];
+    assert_eq!(
+        (status(atm), &atm["suggestions"][0]["value"]),
+        ((&json!("new"), &json!("add")), &json!(cash)),
+        "{atm}"
+    );
+    assert_eq!(rows(&pool, &h, &savings).await[0]["status"], "new");
+
+    // Yours, too.
+    let r = set_row(&pool, &h, &checking, 0, json!({ "counterparty_id": cash })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(status(&r.body), (&json!("new"), &json!("add")));
+
+    // You pair it by choosing the other account.
+    let r = set_row(
+        &pool,
+        &h,
+        &checking,
+        0,
+        json!({ "transfer_account_id": h.joint_savings }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["status"], "transfer_pair", "{}", r.body);
+    assert_eq!(
+        rows(&pool, &h, &savings).await[0]["status"],
+        "transfer_pair"
+    );
+}

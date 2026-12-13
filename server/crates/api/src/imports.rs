@@ -472,7 +472,7 @@ pub struct StagedRow {
     transfer_account_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     category_id: Option<Uuid>,
-    /// Who the money was for; absent, the account's owner.
+    /// Who the money was for.
     #[serde(skip_serializing_if = "Option::is_none")]
     purpose_id: Option<Uuid>,
     /// The labels you set (a `null` one is an explicit none).
@@ -529,12 +529,12 @@ pub struct RowSplit {
     /// The other side when it's one of your accounts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     transfer_account_id: Option<Uuid>,
-    /// Absent: none. Not for a transfer (unless between a liquid and a
+    /// What it was. Not for a transfer (unless between a liquid and a
     /// non-liquid account).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     category_id: Option<Uuid>,
-    /// Absent: the account's owner (the household, between a liquid and a
-    /// non-liquid account). Not for a transfer.
+    /// Who the money was for. Not for a transfer (unless between a liquid
+    /// and a non-liquid account).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     purpose_id: Option<Uuid>,
     /// The split's own note, 1-500 characters.
@@ -1050,8 +1050,12 @@ async fn restatus(db: &mut PgConnection, import_id: Uuid, statement: i16) -> Res
 
 /// A staged row's other side, as transfer matching sees it: your choice
 /// only. A suggestion was made without seeing the other side; a pair
-/// settles it.
+/// settles it. Cash, yours or suggested, is never paired on its own: you
+/// pair it by choosing the other account.
 fn side(r: &Matchable) -> Side {
+    if r.cash {
+        return Side::Outside;
+    }
     if !r.chose_side {
         return Side::Open;
     }

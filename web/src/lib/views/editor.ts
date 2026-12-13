@@ -12,8 +12,12 @@ export const OUTSIDE = 'outside';
 /** A category or purpose not chosen yet (a bank row's, while no one has). */
 export const UNSET = '?';
 
-/** One side: an account ID, or `OUTSIDE` with a counterparty name. */
-export type LegDraft = { account: string; outside: string };
+/**
+ * One side: an account ID, or `OUTSIDE` with one of your counterparties by
+ * name, or a built-in one by ID (`builtin`), never by name; with neither,
+ * someone outside, unknown who.
+ */
+export type LegDraft = { account: string; outside: string; builtin?: string };
 
 export type SplitDraft = {
 	from: LegDraft;
@@ -56,6 +60,40 @@ const leg = (): LegDraft => ({ account: '', outside: '' });
 
 const key = (name: string) => name.trim().toLowerCase();
 
+/** Your own counterparties: the only ones known by name. */
+export const ordinary = (ref: Reference) =>
+	[...ref.counterparties.values()].filter((c) => !c.system);
+
+/** The built-in counterparties (Cash, Opening balances, Reconciliation), by name. */
+export const builtins = (ref: Reference) =>
+	[...ref.counterparties.values()]
+		.filter((c) => c.system)
+		.sort((a, b) => a.name.localeCompare(b.name));
+
+/** The built-in Cash's ID. */
+export const cashId = (ref: Reference) =>
+	[...ref.counterparties.values()].find((c) => c.system === 'cash')?.id;
+
+/** Your counterparties' IDs by name. */
+const ordinaryIds = (ref: Reference) => new Map(ordinary(ref).map((c) => [key(c.name), c.id]));
+
+/** The side's counterparty, if it's a built-in one. */
+const builtinOf = (l: LegDraft, ref: Reference) =>
+	l.account === OUTSIDE && l.builtin ? ref.counterparties.get(l.builtin) : undefined;
+
+/** A side for a counterparty by ID: a built-in one by ID, yours by name. */
+export function outsideLeg(id: string | null | undefined, ref: Reference): LegDraft {
+	const c = id ? ref.counterparties.get(id) : undefined;
+	if (c?.system) return { account: OUTSIDE, outside: '', builtin: c.id };
+	return { account: OUTSIDE, outside: c?.name ?? '' };
+}
+
+/** What to send for an outside side: a counterparty's ID, or none for unknown. */
+export function outsideId(l: LegDraft, ref: Reference): string | null {
+	if (l.builtin) return l.builtin;
+	return l.outside.trim() ? (ordinaryIds(ref).get(key(l.outside)) ?? null) : null;
+}
+
 export function blankSplit(commodity: string, like?: SplitDraft): SplitDraft {
 	return {
 		from: like ? { ...like.from } : leg(),
@@ -85,7 +123,7 @@ export function blankDraft(commodity: string, date: string): Draft {
 
 function legDraft(l: Schemas['Leg'], ref: Reference): LegDraft {
 	if (l.account_id) return { account: l.account_id, outside: '' };
-	return { account: OUTSIDE, outside: ref.counterparties.get(l.counterparty_id ?? '')?.name ?? '' };
+	return outsideLeg(l.counterparty_id, ref);
 }
 
 export function fromTransaction(tx: Schemas['Transaction'], ref: Reference): Draft {
@@ -134,13 +172,12 @@ export function preview(s: SplitDraft, ref: Reference): Preview {
 		if (a.liquid !== b.liquid) kind = a.liquid ? 'expense' : 'income';
 		else kind = same ? 'transfer' : 'conversion';
 	} else if (a || b) {
-		// With a system counterparty: an opening balance or a reconciliation.
-		const system = (l: LegDraft) =>
-			l.account === OUTSIDE &&
-			[...ref.counterparties.values()].some(
-				(c) => c.system && c.name.toLowerCase() === l.outside.trim().toLowerCase()
-			);
-		kind = system(s.from) || system(s.to) ? 'adjustment' : a ? 'expense' : 'income';
+		// With Opening balances or Reconciliation: a balance set or corrected.
+		const adjusts = (l: LegDraft) => {
+			const system = builtinOf(l, ref)?.system;
+			return system === 'opening_balances' || system === 'reconciliation';
+		};
+		kind = adjusts(s.from) || adjusts(s.to) ? 'adjustment' : a ? 'expense' : 'income';
 	} else return none;
 	const flow = kind === 'expense' || kind === 'income';
 	return {
@@ -193,7 +230,7 @@ export function differsFrom(copy: Draft, original: Draft): boolean {
 	if (copy.description.trim() !== original.description.trim()) return true;
 	if (copy.splits.length !== original.splits.length) return true;
 	const side = (l: LegDraft) =>
-		l.account === OUTSIDE ? `${OUTSIDE}:${key(l.outside)}` : l.account;
+		l.account === OUTSIDE ? `${OUTSIDE}:${l.builtin ?? ''}:${key(l.outside)}` : l.account;
 	return copy.splits.some((s, i) => {
 		const o = original.splits[i];
 		return (
@@ -241,28 +278,40 @@ export function problems(d: Draft, ref: Reference, original?: Draft): string[] {
 	return out;
 }
 
-/** What a side shows, typed: an account's label, a counterparty's name. */
-export const UNKNOWN = 'Unknown';
+/** What an unknown outside side is called, as a tag. */
+export const UNKNOWN = 'unknown';
 
-/** A side as text: an account's label, a name, `UNKNOWN`, or blank if unchosen. */
+/** Someone outside, unknown who. */
+export const unknownLeg = (): LegDraft => ({ account: OUTSIDE, outside: '' });
+
+/**
+ * What a side shows that isn't a value (docs/ux.md §5), as a tag: a
+ * built-in counterparty's name, or `UNKNOWN`; else nothing.
+ */
+export function legTag(l: LegDraft, ref: Reference): string | undefined {
+	if (l.account !== OUTSIDE) return undefined;
+	if (l.builtin) return ref.counterparties.get(l.builtin)?.name ?? UNKNOWN;
+	return l.outside.trim() ? undefined : UNKNOWN;
+}
+
+/** A side as text to edit: an account's label or your counterparty's name;
+ * blank if unchosen or a tag. */
 export function legText(l: LegDraft, ref: Reference): string {
-	if (l.account === OUTSIDE) return l.outside.trim() || UNKNOWN;
+	if (l.account === OUTSIDE) return l.builtin ? '' : l.outside.trim();
 	const a = ref.accounts.get(l.account);
 	return a ? accountLabel(a, ref) : '';
 }
 
 /**
- * The side `text` means: an account by its label, else someone outside by
- * name (a new counterparty if no one has it), `UNKNOWN` for unknown who,
- * blank for unchosen.
+ * The side typed `text` means: an account by its label, else one of your
+ * counterparties by name (a new one if none has it), blank for unchosen.
+ * Text never means a built-in counterparty or unknown: those are chosen.
  */
 export function legOf(text: string, ref: Reference): LegDraft {
 	const t = key(text);
 	if (!t) return { account: '', outside: '' };
 	const a = [...ref.accounts.values()].find((a) => key(accountLabel(a, ref)) === t);
 	if (a) return { account: a.id, outside: '' };
-	const named = [...ref.counterparties.values()].some((c) => key(c.name) === t);
-	if (t === key(UNKNOWN) && !named) return { account: OUTSIDE, outside: '' };
 	return { account: OUTSIDE, outside: text.trim() };
 }
 
@@ -280,7 +329,7 @@ export function sideChoices(query: string, ref: Reference, skip?: string): SideC
 		.filter((a) => !a.archived && a.id !== skip)
 		.map((a) => ({ text: accountLabel(a, ref), kind: 'account' as const }))
 		.filter((c) => hit(c.text));
-	const counterparties: SideChoice[] = [...ref.counterparties.values()]
+	const counterparties: SideChoice[] = ordinary(ref)
 		.sort((a, b) => a.name.localeCompare(b.name))
 		.map((c) => ({ text: c.name, kind: 'counterparty' as const }))
 		.filter((c) => hit(c.text));
@@ -289,11 +338,11 @@ export function sideChoices(query: string, ref: Reference, skip?: string): SideC
 
 /** Counterparty names in the draft that don't exist yet. */
 export function newCounterparties(d: Pick<Draft, 'splits'>, ref: Reference): string[] {
-	const known = new Set([...ref.counterparties.values()].map((c) => key(c.name)));
+	const known = new Set(ordinary(ref).map((c) => key(c.name)));
 	const names = new Map<string, string>();
 	for (const s of d.splits)
 		for (const l of [s.from, s.to])
-			if (l.account === OUTSIDE && l.outside.trim() && !known.has(key(l.outside)))
+			if (l.account === OUTSIDE && !l.builtin && l.outside.trim() && !known.has(key(l.outside)))
 				// The first spelling wins.
 				if (!names.has(key(l.outside))) names.set(key(l.outside), l.outside.trim());
 	return [...names.values()];
@@ -304,13 +353,11 @@ export function newCounterparties(d: Pick<Draft, 'splits'>, ref: Reference): str
  * names must all exist in `ref` (create them first).
  */
 export function toRequest(d: Draft, ref: Reference): Schemas['NewTransaction'] {
-	const ids = new Map([...ref.counterparties.values()].map((c) => [key(c.name), c.id]));
-	const side = (l: LegDraft) =>
-		l.account === OUTSIDE
-			? l.outside.trim()
-				? { counterparty_id: ids.get(key(l.outside)) }
-				: {}
-			: { account_id: l.account };
+	const side = (l: LegDraft) => {
+		if (l.account !== OUTSIDE) return { account_id: l.account };
+		const id = outsideId(l, ref);
+		return id ? { counterparty_id: id } : {};
+	};
 	return {
 		date: d.date,
 		description: d.description.trim(),
@@ -334,4 +381,33 @@ export function toRequest(d: Draft, ref: Reference): Schemas['NewTransaction'] {
 			};
 		})
 	};
+}
+
+/** Whether a split is cash redeposited into one of your accounts, with its
+ * category or who it's for still to choose: the last cash withdrawal's fill
+ * them in ([`cashLabels`]). */
+export function redepositsCash(s: SplitDraft, ref: Reference): boolean {
+	const cash = cashId(ref);
+	const unset = (v: string) => !v || v === UNSET;
+	return (
+		!!cash &&
+		s.from.account === OUTSIDE &&
+		s.from.builtin === cash &&
+		!!ref.accounts.get(s.to.account) &&
+		(unset(s.category) || unset(s.purpose))
+	);
+}
+
+/** Who and what the newest cash withdrawal among `txs` (newest first) was
+ * for, so a redeposit goes back the same way. */
+export function cashLabels(
+	txs: Schemas['Transaction'][],
+	ref: Reference
+): { category: string; purpose: string } | undefined {
+	const cash = cashId(ref);
+	for (const t of txs)
+		for (const s of t.splits)
+			if (cash && s.to.counterparty_id === cash && s.category_id && s.purpose_id)
+				return { category: s.category_id, purpose: s.purpose_id };
+	return undefined;
 }

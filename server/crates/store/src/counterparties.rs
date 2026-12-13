@@ -7,7 +7,8 @@ use uuid::Uuid;
 pub struct CounterpartyRow {
     pub id: Uuid,
     pub name: String,
-    /// `opening_balances` or `reconciliation` for the two built-in ones.
+    /// `opening_balances`, `reconciliation` or `cash` for the built-in ones,
+    /// known by this, never by name.
     pub system: Option<String>,
     pub version: i64,
 }
@@ -70,6 +71,13 @@ pub async fn upsert(
     )
     .fetch_one(db)
     .await
+}
+
+/// The built-in Cash.
+pub async fn cash(db: impl PgExecutor<'_>) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!("SELECT id FROM counterparty WHERE system = 'cash'")
+        .fetch_optional(db)
+        .await
 }
 
 pub async fn delete(db: impl PgExecutor<'_>, id: Uuid) -> Result<(), sqlx::Error> {

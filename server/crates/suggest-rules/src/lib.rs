@@ -3,8 +3,9 @@
 //!
 //! The script may define `fn classify(row, s)`, called for each bank row,
 //! and `fn account(file, s)`, called for each statement without an account.
-//! A row's other side may be one of your accounts (`s.transfer(…)`); its
-//! potential transfer matches are `row.transfer_candidates`.
+//! A row's other side may be one of your accounts (`s.transfer(…)`), or
+//! the built-in Cash (`s.cash()`), never named; its potential transfer
+//! matches are `row.transfer_candidates`.
 //! What it sets is a suggestion at full confidence, naming the script's
 //! version and the line that set it.
 //!
@@ -55,7 +56,10 @@ impl AccountName {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Names {
     pub accounts: Vec<AccountName>,
+    /// Your own counterparties: built-in ones aren't known by name.
     pub counterparties: Vec<(Uuid, String)>,
+    /// The built-in Cash, for `s.cash()`.
+    pub cash: Option<Uuid>,
     pub categories: Vec<(Uuid, String)>,
     /// Purposes: the parties.
     pub parties: Vec<(Uuid, String)>,
@@ -65,6 +69,7 @@ pub struct Names {
 #[derive(Debug, Default)]
 struct Lookup {
     counterparties: HashMap<String, Uuid>,
+    cash: Option<Uuid>,
     categories: HashMap<String, Uuid>,
     parties: HashMap<String, Uuid>,
     /// By `Owner · Name`, and by name alone when only one account has it
@@ -90,6 +95,7 @@ impl Lookup {
         let map = |v: &[(Uuid, String)]| v.iter().map(|(id, n)| (n.clone(), *id)).collect();
         Self {
             counterparties: map(&names.counterparties),
+            cash: names.cash,
             categories: map(&names.categories),
             parties: map(&names.parties),
             accounts,
@@ -108,6 +114,7 @@ impl Lookup {
             Setter::Label(Label::Counterparty) => (&self.counterparties, "counterparty"),
             Setter::Label(Label::Category) => (&self.categories, "category"),
             Setter::Label(Label::Purpose) => (&self.parties, "party"),
+            Setter::Cash => return Err("s.cash() takes no name".into()),
             Setter::Account | Setter::Transfer => {
                 return match self.accounts.get(name) {
                     Some(Some(id)) => Ok(*id),
@@ -132,6 +139,8 @@ enum Setter {
     Account,
     /// A row's other side as one of your accounts: a transfer.
     Transfer,
+    /// A row's other side as the built-in Cash.
+    Cash,
 }
 
 impl Setter {
@@ -140,7 +149,10 @@ impl Setter {
     const fn takes_none(self) -> bool {
         !matches!(
             self,
-            Self::Account | Self::Transfer | Self::Label(Label::Purpose | Label::Category)
+            Self::Account
+                | Self::Transfer
+                | Self::Cash
+                | Self::Label(Label::Purpose | Label::Category)
         )
     }
 }
@@ -248,6 +260,10 @@ impl Sink {
                 let id = value.ok_or("an account can't be none")?;
                 set.account = Some((id, line));
             }
+            Setter::Cash => {
+                let id = self.lookup.cash.ok_or("there's no Cash")?;
+                set.counterparty = Some((Value::Id(id), line));
+            }
         }
         Ok(())
     }
@@ -318,6 +334,9 @@ fn engine() -> Engine {
             s.set(&ctx, what, None)
         });
     }
+    e.register_fn("cash", |ctx: NativeCallContext, s: &mut Sink| {
+        s.set(&ctx, Setter::Cash, None)
+    });
     e
 }
 

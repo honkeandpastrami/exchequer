@@ -22,6 +22,7 @@
 	} from '#lib/filters.ts';
 	import { hashQuery } from '#lib/query.ts';
 	import { chips } from '#lib/views/chips.ts';
+	import { builtins } from '#lib/views/editor.ts';
 	import { accountLabel, accountsByOwner } from '#lib/names.ts';
 	import { reference, sorted } from '#lib/reference.ts';
 	import { batchName } from '#lib/views/batches.ts';
@@ -143,7 +144,16 @@
 					onchange={(e) => set('counterparty_id', e.currentTarget.value)}
 				>
 					<option value="">Any counterparty</option>
-					{#each sorted(r.counterparties) as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+					<optgroup label="Built-in">
+						{#each builtins(r) as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+					</optgroup>
+					<optgroup label="Yours">
+						{#each sorted(r.counterparties).filter((c) => !c.system) as c (c.id)}<option
+								value={c.id}
+							>
+								{c.name}
+							</option>{/each}
+					</optgroup>
 				</select>
 				<select
 					aria-label="Category"

@@ -66,7 +66,8 @@ income.
   them.
 - Two rows that are each other's potential transfer match are a `transfer_pair`, unless a
   counterparty (or none) you chose for either says otherwise. Suggestions don't prevent a
-  pair.
+  pair, except Cash: a row showing Cash, yours or suggested, pairs only when you choose the
+  other account.
 - Pairs are one-to-one: rows you chose on both sides first, then the closest dates.
 - When you chose a row as a transfer to an account, and an unpaired row there fits it, the
   two are a `transfer_pair` whose default keeps your choice (*add separately*), short of

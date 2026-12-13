@@ -10,7 +10,6 @@ pub enum AccountKind {
     CreditCard,
     Brokerage,
     Mortgage,
-    Cash,
     Other,
 }
 
@@ -22,16 +21,27 @@ pub struct Account {
     pub kind: AccountKind,
     /// Who the account belongs to (design §4.1).
     pub owner: PartyId,
-    /// Checking, savings, cards and cash are liquid; brokerages are not.
+    /// Checking, savings and cards are liquid; brokerages are not.
     /// Activity inside a non-liquid account is never shared (design §4.1).
     pub liquid: bool,
 }
 
-/// Counterparties the system creates itself.
+/// Counterparties the system creates itself, known by this, never by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemCounterparty {
     OpeningBalances,
     Reconciliation,
+    /// Cash withdrawn or deposited, no one named: an ordinary counterparty
+    /// to the ledger.
+    Cash,
+}
+
+impl SystemCounterparty {
+    /// Whether a split with it sets or corrects a balance (design §3.2).
+    #[must_use]
+    pub const fn adjusts(self) -> bool {
+        matches!(self, Self::OpeningBalances | Self::Reconciliation)
+    }
 }
 
 /// Anyone outside the household. Has no direction: the same store is where

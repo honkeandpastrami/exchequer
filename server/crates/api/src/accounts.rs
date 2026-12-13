@@ -39,7 +39,6 @@ pub enum AccountKind {
     CreditCard,
     Brokerage,
     Mortgage,
-    Cash,
     Other,
 }
 
@@ -51,7 +50,6 @@ impl AccountKind {
             Self::CreditCard => "credit_card",
             Self::Brokerage => "brokerage",
             Self::Mortgage => "mortgage",
-            Self::Cash => "cash",
             Self::Other => "other",
         }
     }
@@ -63,7 +61,6 @@ impl AccountKind {
             "credit_card" => Self::CreditCard,
             "brokerage" => Self::Brokerage,
             "mortgage" => Self::Mortgage,
-            "cash" => Self::Cash,
             "other" => Self::Other,
             _ => return Err(Problem::internal()),
         })

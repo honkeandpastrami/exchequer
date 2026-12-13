@@ -57,6 +57,7 @@ pub async fn book_for(db: &mut PgConnection, splits: &[Split]) -> Result<Book, P
                 None => None,
                 Some("opening_balances") => Some(SystemCounterparty::OpeningBalances),
                 Some("reconciliation") => Some(SystemCounterparty::Reconciliation),
+                Some("cash") => Some(SystemCounterparty::Cash),
                 Some(_) => return Err(Problem::internal()),
             },
         });
@@ -102,7 +103,6 @@ fn account_kind(s: &str) -> Result<AccountKind, Problem> {
         "credit_card" => AccountKind::CreditCard,
         "brokerage" => AccountKind::Brokerage,
         "mortgage" => AccountKind::Mortgage,
-        "cash" => AccountKind::Cash,
         "other" => AccountKind::Other,
         _ => return Err(Problem::internal()),
     })

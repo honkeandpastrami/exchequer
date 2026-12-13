@@ -37,9 +37,12 @@ export function chips(f: Filter, ref: Reference, currency = 'USD'): Chip[] {
 	list('category_id', (id) =>
 		id === NONE ? 'Uncategorized' : (ref.categories.get(id)?.name ?? UNKNOWN)
 	);
-	list('counterparty_id', (id) =>
-		id === NONE ? 'No counterparty' : (ref.counterparties.get(id)?.name ?? UNKNOWN)
-	);
+	list('counterparty_id', (id) => {
+		if (id === NONE) return 'No counterparty';
+		const c = ref.counterparties.get(id);
+		// Apart from one of yours with the same name.
+		return c ? (c.system ? `${c.name} (built-in)` : c.name) : UNKNOWN;
+	});
 	list('commodity_id', (id) => ref.commodities.get(id)?.code ?? UNKNOWN);
 	list('tag_id', (id) => ref.tags.get(id)?.name ?? UNKNOWN);
 	if (f.settles && f.party_id) {

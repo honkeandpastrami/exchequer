@@ -121,7 +121,7 @@ async fn numbers_go_with_their_account(pool: PgPool) {
             &pool,
             "POST",
             "/api/v1/accounts",
-            Some(json!({ "name": "Spare", "kind": "cash", "owner_id": h.alex })),
+            Some(json!({ "name": "Spare", "kind": "other", "owner_id": h.alex })),
         )
         .await;
     let id = r.id();
