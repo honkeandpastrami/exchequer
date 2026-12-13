@@ -532,7 +532,7 @@ spec.
 | `api` | HTTP handlers, auth, price fetching, the OpenAPI spec | all of the above |
 | `server` | The binary: configuration, wiring, startup migrations | `api` and the crates it configures |
 
-The CLI is Typer on an SDK generated from the spec, with amounts as `decimal.Decimal`. The
+The CLI is argparse on an SDK generated from the spec, with amounts as `decimal.Decimal`. The
 web app is SvelteKit with a client generated from the spec and exact decimal-string math in
 `src/lib/money.ts`. Dependencies are in each toolchain's manifest.
 

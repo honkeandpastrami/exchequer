@@ -6,10 +6,9 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from typer.testing import CliRunner
 
 from exchequer_cli import config
-from exchequer_cli.cli import app
+from exchequer_cli.cli import main
 from exchequer_cli.imports import Names, choice, row_line, statement_line, unconfirmed_question
 from exchequer_sdk.models import (
     Decision,
@@ -29,9 +28,22 @@ from exchequer_sdk.models import (
 CARD = UUID(int=1)
 
 
-def test_version():
-    result = CliRunner().invoke(app, ["--version"])
-    assert (result.exit_code, result.output) == (0, version("exchequer-cli") + "\n")
+def test_version(capsys: pytest.CaptureFixture[str]):
+    with pytest.raises(SystemExit) as exit:
+        main(["--version"])
+    assert (exit.value.code, capsys.readouterr().out) == (0, version("exchequer-cli") + "\n")
+
+
+def test_a_missing_file_is_a_usage_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    with pytest.raises(SystemExit) as exit:
+        main(["import", str(tmp_path / "missing.ofx")])
+    assert exit.value.code == 2
+    assert "is not a file" in capsys.readouterr().err
+
+
+def test_a_group_alone_prints_its_help(capsys: pytest.CaptureFixture[str]):
+    assert main(["rules"]) == 2
+    assert "dry-run" in capsys.readouterr().out
 
 
 def test_config_from_env_or_file(tmp_path: Path):
