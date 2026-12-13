@@ -70,7 +70,9 @@ impl AppState {
     /// Today's date in the server's time zone.
     #[must_use]
     pub fn today(&self) -> time::Date {
-        let d = jiff::Zoned::now().with_time_zone(self.zone.clone()).date();
+        let d = jiff::ZonedDateTime::now()
+            .with_time_zone(self.zone.clone())
+            .date();
         let month = u8::try_from(d.month())
             .ok()
             .and_then(|m| time::Month::try_from(m).ok())

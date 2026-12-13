@@ -19,8 +19,8 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 use webauthn_rs::prelude::{
-    DiscoverableAuthentication, DiscoverableKey, Passkey as Credential, PasskeyRegistration,
-    PublicKeyCredential, RegisterPublicKeyCredential, Url, Webauthn, WebauthnBuilder,
+    DiscoverableAuthentication, Passkey as Credential, PasskeyRegistration, PublicKeyCredential,
+    RegisterPublicKeyCredential, Url, Webauthn, WebauthnBuilder,
 };
 
 use crate::AppState;
@@ -269,12 +269,7 @@ async fn start_register(
         .ok_or_else(gone)?;
     let existing = store::users::credential_ids(&mut *tx, user.id).await?;
     let (options, registration) = webauthn
-        .start_passkey_registration(
-            *user.id.as_uuid(),
-            &user.name,
-            &user.name,
-            Some(existing.into_iter().map(Into::into).collect()),
-        )
+        .start_passkey_registration(*user.id.as_uuid(), &user.name, &user.name, Some(existing))
         .map_err(|_| Problem::internal())?;
     // A discoverable credential, so signing in needs no user name. Platform
     // passkeys are discoverable anyway; this asks security keys for it too.
@@ -472,11 +467,7 @@ async fn finish_sign_in(
     let mut credential: Credential =
         serde_json::from_value(row.credential).map_err(|_| Problem::internal())?;
     let result = webauthn
-        .finish_discoverable_authentication(
-            &response,
-            authentication,
-            &[DiscoverableKey::from(&credential)],
-        )
+        .finish_discoverable_authentication_v2(&response, authentication, &credential)
         .map_err(|_| rejected())?;
     credential.update_credential(&result);
     store::users::passkey_used(&mut *tx, row.id, &to_json(&credential)?).await?;

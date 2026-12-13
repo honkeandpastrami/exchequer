@@ -116,7 +116,7 @@ async fn invite(name: &str) -> Result<(), Box<dyn std::error::Error>> {
         println!("Added {}.", user.name);
     }
     let until = jiff::Timestamp::from_second(invited.invite.expires_at.unix_timestamp())?
-        .to_zoned(config.zone)
+        .to_zoned_datetime(config.zone)
         .strftime("%Y-%m-%d %H:%M %Z");
     println!(
         "Open this on {}'s device, before {until}, and create a passkey:",
