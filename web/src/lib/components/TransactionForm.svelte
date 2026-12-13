@@ -191,13 +191,13 @@
 		<SplitLines bind:this={lines} bind:splits={draft.splits} {ref} commodity={household(ref)} />
 
 		{#snippet actions()}
-			<button type="button" class="quiet" onclick={() => lines?.add()} disabled={busy}
-				>Add split</button
-			>
+			<button type="button" class="quiet" onclick={() => lines?.add()} disabled={busy}>
+				Add split
+			</button>
 			{#if id && oncopy}
-				<button type="button" class="quiet" onclick={() => id && oncopy(id)} disabled={busy}
-					>Copy as new</button
-				>
+				<button type="button" class="quiet" onclick={() => id && oncopy(id)} disabled={busy}>
+					Copy as new
+				</button>
 			{/if}
 			{#if id}
 				<button type="button" class="quiet danger" onclick={remove} disabled={busy}>Delete</button>
@@ -207,11 +207,11 @@
 			{#if tx}
 				{#each tx.external_refs as e (e.source)}<span>{e.source} {e.ref}</span>{/each}
 				<span>id {tx.id}</span>
-				<span
-					>import batch <a href={resolve(transactionsPath({ import_batch_id: tx.import_batch_id }))}
-						>{tx.import_batch_id}</a
-					></span
-				>
+				<span>
+					import batch <a href={resolve(transactionsPath({ import_batch_id: tx.import_batch_id }))}>
+						{tx.import_batch_id}
+					</a>
+				</span>
 			{/if}
 		{/snippet}
 	</RowForm>

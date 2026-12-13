@@ -43,16 +43,16 @@
 
 <div class="heading">
 	<h1>Accounts</h1>
-	<span class="at"
-		><span class="caption">Balances at the end of</span>
+	<span class="at">
+		<span class="caption">Balances at the end of</span>
 		<DateStepper
 			value={date}
 			granularity="day"
 			max={today()}
 			name="Balances at the end of"
 			onchange={(d) => (date = d)}
-		/></span
-	>
+		/>
+	</span>
 	<label class="check"><input type="checkbox" bind:checked={showArchived} /> Show archived</label>
 </div>
 
@@ -80,18 +80,18 @@
 							{#each sec.rows as r (r.account.id)}
 								<tr class:archived={r.account.archived}>
 									<td>
-										<a href={resolve(transactionsPath({ account_id: [r.account.id] }))}
-											>{r.account.name}</a
-										>
+										<a href={resolve(transactionsPath({ account_id: [r.account.id] }))}>
+											{r.account.name}
+										</a>
 										{#if r.account.archived}<span class="muted tag">archived</span>{/if}
 									</td>
 									<td class="muted kind-col">{accountKinds[r.account.kind]}</td>
 									<td class="num">
 										{#each r.lines as l (l.commodity.id)}
 											<div>
-												<a href={upTo([r.account.id], l.commodity.id)}
-													><Amount value={l.balance} code={l.commodity.code} /></a
-												>
+												<a href={upTo([r.account.id], l.commodity.id)}>
+													<Amount value={l.balance} code={l.commodity.code} />
+												</a>
 											</div>
 										{:else}
 											<span class="muted">—</span>
@@ -116,8 +116,10 @@
 												href={upTo(
 													sec.rows.map((x) => x.account.id),
 													l.commodity.id
-												)}><Amount value={l.balance} code={l.commodity.code} /></a
+												)}
 											>
+												<Amount value={l.balance} code={l.commodity.code} />
+											</a>
 										</div>
 									{/each}
 								</td>
@@ -139,8 +141,10 @@
 												href={upTo(
 													g.sections.flatMap((x) => x.rows.map((y) => y.account.id)),
 													l.commodity.id
-												)}><Amount value={l.balance} code={l.commodity.code} /></a
+												)}
 											>
+												<Amount value={l.balance} code={l.commodity.code} />
+											</a>
 										</div>
 									{/each}
 								</td>

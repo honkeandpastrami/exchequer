@@ -97,9 +97,9 @@
 								<dt>{label}</dt>
 								<dd>
 									{#if line}
-										<a href={resolve(transactionsPath({ ...lines(e), line }))}
-											><Amount value={e[key]} /></a
-										>
+										<a href={resolve(transactionsPath({ ...lines(e), line }))}>
+											<Amount value={e[key]} />
+										</a>
 									{:else}
 										<Amount value={e[key]} />
 									{/if}
@@ -134,9 +134,9 @@
 
 	{#if statement.unpriced.length}
 		<p>
-			<a href={resolve(transactionsPath({ unpriced: true, to: lastDay(month) }))}
-				>{statement.unpriced.length} splits have no price in {SETTLEMENT_CODE} and are left out</a
-			>
+			<a href={resolve(transactionsPath({ unpriced: true, to: lastDay(month) }))}>
+				{statement.unpriced.length} splits have no price in {SETTLEMENT_CODE} and are left out
+			</a>
 		</p>
 	{/if}
 {/if}

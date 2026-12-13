@@ -181,9 +181,9 @@
 						{#each sorted(ref.categories) as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
 					</select>
 				{:else}
-					<select id="{uid}-{i}-category" disabled title={notFor} aria-label="Split {n}: category"
-						><option>Doesn't apply</option></select
-					>
+					<select id="{uid}-{i}-category" disabled title={notFor} aria-label="Split {n}: category">
+						<option>Doesn't apply</option>
+					</select>
 				{/if}
 			</FieldLine>
 			<FieldLine
@@ -204,9 +204,9 @@
 						{#each owners as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
 					</select>
 				{:else}
-					<select id="{uid}-{i}-purpose" disabled title={notFor} aria-label="Split {n}: for"
-						><option>Doesn't apply</option></select
-					>
+					<select id="{uid}-{i}-purpose" disabled title={notFor} aria-label="Split {n}: for">
+						<option>Doesn't apply</option>
+					</select>
 				{/if}
 			</FieldLine>
 			<FieldLine label="Note" id="{uid}-{i}-note">
@@ -244,8 +244,9 @@
 						aria-label="Split {n}: settles month"
 					/>
 				</FieldLine>
-				{#if p.kind}<FieldLine label="Kind"><span class="fixed">{kinds[p.kind]}</span></FieldLine
-					>{/if}
+				{#if p.kind}<FieldLine label="Kind">
+						<span class="fixed">{kinds[p.kind]}</span>
+					</FieldLine>{/if}
 			{/if}
 			{#if (withMore && !split.converted && !split.settles) || splits.length > 1}
 				<div class="tools">
@@ -255,8 +256,9 @@
 							class="quiet"
 							aria-expanded={!!more[i]}
 							onclick={() => (more[i] = !more[i])}
-							>{more[i] ? 'Fewer fields' : 'More fields'}</button
 						>
+							{more[i] ? 'Fewer fields' : 'More fields'}
+						</button>
 					{/if}
 					{#if splits.length > 1}
 						<button type="button" class="quiet" onclick={() => remove(i)}>Remove split</button>
@@ -282,12 +284,12 @@
 				{/if}
 			</span>
 		{:else if splits.length > 1 && totals.length}
-			<span class="total"
-				>Total {#each totals as t, k (k)}{k ? ', ' : ''}<Amount
+			<span class="total">
+				Total {#each totals as t, k (k)}{k ? ', ' : ''}<Amount
 						value={t.value}
 						code={t.code}
-					/>{/each}</span
-			>
+					/>{/each}
+			</span>
 		{/if}
 	</div>{/if}
 

@@ -154,15 +154,19 @@
 			class="quiet title"
 			disabled={view.level === 'year'}
 			onclick={out}
-			aria-label="{title(view)}: zoom out">{title(view)}</button
+			aria-label="{title(view)}: zoom out"
 		>
+			{title(view)}
+		</button>
 		<button
 			type="button"
 			class="quiet"
 			aria-label="Later"
 			disabled={max !== undefined && beyond(page(view, 1).at, max)}
-			onclick={() => turn(1)}>›</button
+			onclick={() => turn(1)}
 		>
+			›
+		</button>
 	</div>
 	<div class="grid" style:--columns={columns}>
 		{#if view.level === 'day'}
@@ -177,8 +181,10 @@
 					data-value={c.value}
 					tabindex={c.value === focused ? 0 : -1}
 					disabled={beyond(c.value, max)}
-					onclick={() => choose(c.value)}>{c.label}</button
+					onclick={() => choose(c.value)}
 				>
+					{c.label}
+				</button>
 			{:else}
 				<span></span>
 			{/if}

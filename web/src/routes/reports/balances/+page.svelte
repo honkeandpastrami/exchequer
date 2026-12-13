@@ -147,8 +147,10 @@
 		<select value={account} onchange={(e) => set({ account: e.currentTarget.value })}>
 			<option value="">Every account</option>
 			{#each accountsByOwner(d.ref).filter((a) => inHolding(a, held)) as a (a.id)}<option
-					value={a.id}>{accountLabel(a, d.ref)}</option
-				>{/each}
+					value={a.id}
+				>
+					{accountLabel(a, d.ref)}
+				</option>{/each}
 		</select>
 		<select
 			value={bucket}
@@ -203,9 +205,9 @@
 									<tr>
 										<td>{label(b)}</td>
 										{#each v.series as s (s.name)}
-											<td class="num" class:total={isTotal(s)}
-												><a href={cellLink(s, i)}><Amount value={s.values[i]} /></a></td
-											>
+											<td class="num" class:total={isTotal(s)}>
+												<a href={cellLink(s, i)}><Amount value={s.values[i]} /></a>
+											</td>
 										{/each}
 									</tr>
 								{/each}

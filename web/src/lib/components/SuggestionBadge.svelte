@@ -79,11 +79,14 @@
 	aria-expanded={!!shown}
 	onpointerenter={(e) => e.pointerType !== 'touch' && !shown && show('hover')}
 	onpointerleave={() => shown === 'hover' && hide()}
-	onclick={() => (shown === 'tap' ? hide() : show('tap'))}>{text}</button
+	onclick={() => (shown === 'tap' ? hide() : show('tap'))}
 >
+	{text}
+</button>
 {#if shown}
-	<span bind:this={bubble} id="{uid}-why" class="bubble" role="tooltip" popover="manual">{why}</span
-	>
+	<span bind:this={bubble} id="{uid}-why" class="bubble" role="tooltip" popover="manual">
+		{why}
+	</span>
 {/if}
 
 <style>

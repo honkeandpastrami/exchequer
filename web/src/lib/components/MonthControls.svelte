@@ -151,15 +151,17 @@
 				{#if failure}
 					<Failure error={failure} />
 					{#if failure instanceof ApiError && failure.status === 412}
-						<button type="button" class="quiet" onclick={load}>Reload, discarding my changes</button
-						>
+						<button type="button" class="quiet" onclick={load}>
+							Reload, discarding my changes
+						</button>
 					{/if}
 				{/if}
 
 				<div class="actions" class:narrow>
 					{#if s.closed}
-						<button type="button" onclick={() => act(post('reopen'))} disabled={busy}>Reopen</button
-						>
+						<button type="button" onclick={() => act(post('reopen'))} disabled={busy}>
+							Reopen
+						</button>
 					{:else}
 						<button type="button" onclick={() => submit(true)} disabled={busy}>
 							{pending ? 'Save and close' : 'Close'}
@@ -167,9 +169,9 @@
 						</button>
 						<button type="submit" class="quiet" disabled={busy || !pending}>Save parameters</button>
 						{#if pending && s.params_from === month}
-							<button type="button" class="quiet" onclick={() => (draft = draftFrom(s, ref))}
-								>Undo changes</button
-							>
+							<button type="button" class="quiet" onclick={() => (draft = draftFrom(s, ref))}>
+								Undo changes
+							</button>
 						{/if}
 					{/if}
 				</div>

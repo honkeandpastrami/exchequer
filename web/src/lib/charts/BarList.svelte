@@ -16,8 +16,9 @@
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- callers pass resolved links -->
 				{#if b.href}<a href={b.href}>{b.label}</a>{:else}{b.label}{/if}
 			</span>
-			<span class="track"><span class="bar" style:width="{share(b.value, max) * 100}%"></span></span
-			>
+			<span class="track">
+				<span class="bar" style:width="{share(b.value, max) * 100}%"></span>
+			</span>
 			<span class="value"><Amount value={b.value} {code} /></span>
 		</li>
 	{/each}

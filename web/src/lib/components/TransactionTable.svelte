@@ -226,17 +226,19 @@
 		<button
 			class="box"
 			aria-expanded={!!editing[tx.id]}
-			onclick={() => (editing[tx.id] = !editing[tx.id])}>Edit</button
+			onclick={() => (editing[tx.id] = !editing[tx.id])}
 		>
+			Edit
+		</button>
 	{/snippet}
 	{#snippet status()}
 		{@const from = items.find((x) => x.id === added?.from)}
 		<RowStatus tone="ok" state="Added" words={from ? 'Added, copy of' : 'Added'}>
 			{#if from}
-				<a href={resolve('/transactions/[id]', { id: from.id })}
-					>{dayName(from.date)}
-					{from.description} ↗</a
-				>
+				<a href={resolve('/transactions/[id]', { id: from.id })}>
+					{dayName(from.date)}
+					{from.description} ↗
+				</a>
 			{/if}
 		</RowStatus>
 	{/snippet}

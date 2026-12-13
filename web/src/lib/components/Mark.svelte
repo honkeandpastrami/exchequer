@@ -18,10 +18,9 @@
 	};
 </script>
 
-<span class="mark {tone}" title={label}
-	><span aria-hidden="true">{symbols[tone]}</span><span class="label" class:quiet>{label}</span
-	></span
->
+<span class="mark {tone}" title={label}>
+	<span aria-hidden="true">{symbols[tone]}</span><span class="label" class:quiet>{label}</span>
+</span>
 
 <style>
 	.mark {

@@ -46,8 +46,10 @@
 				class="cell"
 				class:zero={!c.n}
 				aria-pressed={shown === c.key}
-				onclick={() => pick(shown === c.key ? '' : c.key)}>{@render inner()}</button
+				onclick={() => pick(shown === c.key ? '' : c.key)}
 			>
+				{@render inner()}
+			</button>
 		{:else}
 			<span class="cell" class:zero={!c.n}>{@render inner()}</span>
 		{/if}

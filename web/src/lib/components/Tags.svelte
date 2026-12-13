@@ -41,8 +41,10 @@
 				type="button"
 				class="remove"
 				aria-label="Remove tag {t}"
-				onclick={() => (tags = tags.filter((x) => x !== t))}>×</button
+				onclick={() => (tags = tags.filter((x) => x !== t))}
 			>
+				×
+			</button>
 		</span>
 	{/each}
 	<input
