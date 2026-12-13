@@ -60,6 +60,10 @@
 	--color-error-bg: #fde8e6;
 	/* Omitted: out of the way, but there (docs/ux.md §5). */
 	--color-smoke: #b9b3a6;
+	/* A tag: something that isn't a value (docs/ux.md §5). */
+	--color-tag: #1e4470;
+	--color-tag-bg: #e6eef8;
+	--color-tag-border: #b3c8e3;
 	--color-focus: #2f81f7;
 	--shadow-1: 0 1px 2px rgb(0 0 0 / 0.06);
 
@@ -103,6 +107,9 @@
 		--color-warning-bg: #3a2f12;
 		--color-error-bg: #3d1d1a;
 		--color-smoke: #4d555d;
+		--color-tag: #c9ddf5;
+		--color-tag-bg: #1d2a3a;
+		--color-tag-border: #36506f;
 		--color-focus: #58a6ff;
 		--shadow-1: none;
 		--color-suggest-rule: #a68ae8;
@@ -139,6 +146,9 @@
 	--color-warning-bg: #3a2f12;
 	--color-error-bg: #3d1d1a;
 	--color-smoke: #4d555d;
+	--color-tag: #c9ddf5;
+	--color-tag-bg: #1d2a3a;
+	--color-tag-border: #36506f;
 	--color-focus: #58a6ff;
 	--shadow-1: none;
 	--color-suggest-rule: #a68ae8;

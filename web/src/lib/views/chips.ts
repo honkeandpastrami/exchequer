@@ -14,6 +14,8 @@ export type Chip = {
 	/** The value of a list it removes. */
 	value?: string;
 	label: string;
+	/** The label is a built-in counterparty's name: shown as a tag. */
+	tag?: boolean;
 };
 
 const UNKNOWN = '?';
@@ -39,10 +41,12 @@ export function chips(f: Filter, ref: Reference, currency = 'USD'): Chip[] {
 	);
 	list('counterparty_id', (id) => {
 		if (id === NONE) return 'No counterparty';
-		const c = ref.counterparties.get(id);
-		// Apart from one of yours with the same name.
-		return c ? (c.system ? `${c.name} (built-in)` : c.name) : UNKNOWN;
+		return ref.counterparties.get(id)?.name ?? UNKNOWN;
 	});
+	// A built-in one as a tag, apart from one of yours with the same name.
+	for (const c of out)
+		if (c.key === 'counterparty_id' && c.value && ref.counterparties.get(c.value)?.system)
+			c.tag = true;
 	list('commodity_id', (id) => ref.commodities.get(id)?.code ?? UNKNOWN);
 	list('tag_id', (id) => ref.tags.get(id)?.name ?? UNKNOWN);
 	if (f.settles && f.party_id) {
