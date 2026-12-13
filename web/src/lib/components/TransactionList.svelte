@@ -149,8 +149,10 @@
 					</optgroup>
 					<optgroup label="Yours">
 						{#each sorted(r.counterparties).filter((c) => !c.system) as c (c.id)}<option
-								value={c.id}>{c.name}</option
-							>{/each}
+								value={c.id}
+							>
+								{c.name}
+							</option>{/each}
 					</optgroup>
 				</select>
 				<select

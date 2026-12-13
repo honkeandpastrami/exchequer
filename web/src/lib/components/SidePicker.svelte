@@ -138,8 +138,9 @@
 		}}
 		onkeydown={keydown}
 	/>
-	{#if tag}<span class="shown" aria-hidden="true"><Tag text={tag} strong={tag === UNKNOWN} /></span
-		>{/if}
+	{#if tag}<span class="shown" aria-hidden="true">
+			<Tag text={tag} strong={tag === UNKNOWN} />
+		</span>{/if}
 	{#if open && choices.length}
 		<ul class="list" id="{id}-list" role="listbox" aria-label={label}>
 			{#each choices as c, k (k)}
@@ -154,9 +155,9 @@
 						choose(c);
 					}}
 				>
-					<span class="text"
-						>{#if c.tag}<Tag text={c.text} />{:else}{c.text}{/if}</span
-					>
+					<span class="text">
+						{#if c.tag}<Tag text={c.text} />{:else}{c.text}{/if}
+					</span>
 					{#if c.note}<span class="note">{c.note}</span>{/if}
 				</li>
 			{/each}

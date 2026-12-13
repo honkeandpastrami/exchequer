@@ -178,9 +178,10 @@
 				'category'
 			)}{#if filled(split, i, 'category')}<span>From the last cash withdrawal</span>{/if}{/snippet}
 		{#snippet purposeBadge()}{#if p.purpose}{@render badge?.(i, 'purpose')}{/if}{/snippet}
-		{#snippet purposeStatus()}{@render status?.(i, 'purpose')}{#if filled(split, i, 'purpose')}<span
-					>From the last cash withdrawal</span
-				>{/if}{/snippet}
+		{#snippet purposeStatus()}{@render status?.(
+				i,
+				'purpose'
+			)}{#if filled(split, i, 'purpose')}<span>From the last cash withdrawal</span>{/if}{/snippet}
 		<section class="split" aria-label={splits.length > 1 ? `Split ${n}` : undefined}>
 			{#if splits.length > 1}<h4 class="head">Split {n}</h4>{/if}
 			{@render side('From', split, split.from, i)}
