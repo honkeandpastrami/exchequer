@@ -134,6 +134,19 @@ jobs:
         run: docker build -f deploy/backup.Containerfile -t exchequer-backup deploy
       - name: Smoke test
         run: deploy/tests/image-smoke.sh exchequer-server exchequer-backup
+      # In the merge queue, this commit is what main becomes: the release
+      # stamps this image with its version instead of building it again.
+      - name: Save the server image
+        if: github.event_name == 'merge_group'
+        run: docker save exchequer-server | gzip > "$RUNNER_TEMP/exchequer-server.tar.gz"
+      - name: Keep the server image for the release
+        if: github.event_name == 'merge_group'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exchequer-server
+          path: ${{ runner.temp }}/exchequer-server.tar.gz
+          compression-level: 0
+          retention-days: 7
 
   # The web app: lint, types, tests, licences, build, and the generated API
   # types matching api/openapi.json.

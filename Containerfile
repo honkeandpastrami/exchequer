@@ -4,6 +4,8 @@
 # Runs as an unprivileged user; configure it with the env vars in
 # deploy/examples/exchequer-server.container. The version comes from git tags:
 #   podman build --build-arg EXCHEQUER_VERSION="$(deploy/version)" -t exchequer-server .
+# It's only set in the last layer, read when the server runs: a release stamps
+# the image CI already built (deploy/version.Containerfile), nothing rebuilt.
 
 # Base images are pinned by digest, so CI's layer cache stays valid until
 # Dependabot proposes a new one.
@@ -12,7 +14,6 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund --loglevel=error
 COPY web/ ./
-ARG EXCHEQUER_VERSION=0.0.0-dev
 RUN npm run build
 
 # Rust, plus ring's C and assembly (TLS for remote AI, built with the gcc and
@@ -39,8 +40,6 @@ FROM chef AS build
 COPY --from=plan /src/server/recipe.json recipe.json
 RUN cargo chef cook --release --locked -p server --recipe-path recipe.json
 COPY server/ ./
-# After the dependencies: a new version mustn't rebuild them.
-ARG EXCHEQUER_VERSION=0.0.0-dev
 RUN cargo build --release --locked -p server \
     && cp target/release/exchequer-server /exchequer-server
 
@@ -49,6 +48,8 @@ COPY --from=build /exchequer-server /exchequer-server
 COPY --from=web /src/web/build /web
 USER 65532:65532
 ENV EXCHEQUER_BIND=0.0.0.0:7438 EXCHEQUER_WEB_DIR=/web
+ARG EXCHEQUER_VERSION=0.0.0-dev
+ENV EXCHEQUER_VERSION=${EXCHEQUER_VERSION}
 EXPOSE 7438
 # Up and reaching the database; the image has no shell, so the binary checks.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \

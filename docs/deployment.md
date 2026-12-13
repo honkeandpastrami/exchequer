@@ -73,8 +73,9 @@ check the repository rule requires, so a pull request merges only when all of th
    request; if several merged while a release was running, the next release covers them
    all.
 2. **Tag the merge commit** `vX.Y.Z`, locally.
-3. **Build** the server image (the web app's static build inside it) and the backup image,
-   and **smoke-test** both (`deploy/tests/image-smoke.sh`).
+3. **Stamp** the server image the merge queue built from the merge commit (the web app's
+   static build inside it) with the version, building it only if the queue has none; build
+   the backup image, and **smoke-test** both (`deploy/tests/image-smoke.sh`).
 4. **Build the Python packages** (SDK, CLI, migration tool) at that version, and the CLI's
    **Debian package** (`deploy/build-cli-deb`), installed on Debian 13 to check it runs
    (`deploy/tests/cli-deb-smoke.sh`), and the Python workspace's source tarball, which the

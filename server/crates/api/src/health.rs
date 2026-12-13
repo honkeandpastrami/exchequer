@@ -1,5 +1,7 @@
 //! Liveness and version endpoints (design §14). Neither reveals configuration.
 
+use std::sync::LazyLock;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -53,12 +55,19 @@ pub struct Version {
     schema: i64,
 }
 
-/// This build's version, from the repository's git tags (`deploy/version`),
-/// passed in by the image build; local builds without it say so.
-pub const VERSION: &str = match option_env!("EXCHEQUER_VERSION") {
-    Some(v) => v,
-    None => "0.0.0-dev",
-};
+/// This server's version, from the repository's git tags (`deploy/version`):
+/// the image's `EXCHEQUER_VERSION`, read when the server starts, so a release
+/// stamps an image already built instead of compiling it again. Elsewhere,
+/// `0.0.0-dev`.
+fn version_string() -> &'static str {
+    static VERSION: LazyLock<String> = LazyLock::new(|| {
+        std::env::var("EXCHEQUER_VERSION")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "0.0.0-dev".to_owned())
+    });
+    &VERSION
+}
 
 /// Server and schema versions.
 #[utoipa::path(
@@ -69,7 +78,7 @@ pub const VERSION: &str = match option_env!("EXCHEQUER_VERSION") {
 )]
 async fn version() -> Json<Version> {
     Json(Version {
-        version: VERSION,
+        version: version_string(),
         schema: store::schema_version(),
     })
 }
