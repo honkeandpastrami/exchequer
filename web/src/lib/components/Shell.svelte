@@ -29,7 +29,9 @@
 </script>
 
 <header class="bar">
-	<span class="brand"><Brand /> <span class="version">{version}</span></span>
+	<span class="brand">
+		<Brand /> <span class="version">{#await version() then v}{v}{/await}</span>
+	</span>
 	<nav>
 		{#each sections as s (s.route)}
 			<a href={s.href} aria-current={current(s.route) ? 'page' : undefined}>{s.label}</a>
@@ -57,6 +59,9 @@
 		font-weight: var(--weight-strong);
 	}
 	.version {
+		/* Room for X.Y.Z before it arrives: nothing moves (docs/ux.md §2). */
+		display: inline-block;
+		min-width: 6ch;
 		font-family: var(--font-ui);
 		font-size: var(--text-xs);
 		font-weight: var(--weight-normal);
