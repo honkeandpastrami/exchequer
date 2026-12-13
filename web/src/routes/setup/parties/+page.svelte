@@ -84,9 +84,9 @@
 		</div>
 		{#snippet actions()}
 			{#if p}
-				<button type="button" class="quiet danger" onclick={() => remove(p)} disabled={busy}
-					>Delete</button
-				>
+				<button type="button" class="quiet danger" onclick={() => remove(p)} disabled={busy}>
+					Delete
+				</button>
 			{/if}
 		{/snippet}
 	</RowForm>
@@ -100,8 +100,10 @@
 		onclick={() => {
 			failure = null;
 			form = { id: null, etag: '', name: '', kind: 'person' };
-		}}>Add party</button
+		}}
 	>
+		Add party
+	</button>
 </div>
 {#if s.ref}
 	{@const r = s.ref}
@@ -118,9 +120,9 @@
 					<td>{p.name}</td>
 					<td>{partyKinds[p.kind]}</td>
 					<td class="actions">
-						<button class="link" aria-expanded={form?.id === p.id} onclick={() => edit(p)}
-							>Edit</button
-						>
+						<button class="link" aria-expanded={form?.id === p.id} onclick={() => edit(p)}>
+							Edit
+						</button>
 					</td>
 				</tr>
 				{#if form && form.id === p.id}

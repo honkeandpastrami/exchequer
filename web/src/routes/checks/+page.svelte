@@ -137,9 +137,9 @@
 
 <div class="heading">
 	<h1>Balance checks</h1>
-	<button type="button" disabled={!ref || !!form} onclick={() => ref && adding(ref)}
-		>Add balance check</button
-	>
+	<button type="button" disabled={!ref || !!form} onclick={() => ref && adding(ref)}>
+		Add balance check
+	</button>
 </div>
 {#if ref}
 	{@const r = ref}
@@ -180,9 +180,9 @@
 							<input class="qty" inputmode="decimal" bind:value={f.amount} required />
 							{#if r.commodities.size > 1}
 								<select bind:value={f.commodity} aria-label="Commodity">
-									{#each [...r.commodities.values()] as c (c.id)}<option value={c.id}
-											>{c.code}</option
-										>{/each}
+									{#each [...r.commodities.values()] as c (c.id)}<option value={c.id}>
+											{c.code}
+										</option>{/each}
 								</select>
 							{/if}
 						</span>
@@ -222,8 +222,10 @@
 										commodity_id: [c.commodity_id],
 										to: c.date
 									})
-								)}><Amount value={c.ledger} /></a
+								)}
 							>
+								<Amount value={c.ledger} />
+							</a>
 						</td>
 						<td class="num">
 							{#if c.matches}<Mark tone="ok" label="Matches" />{:else}<Amount
@@ -234,8 +236,10 @@
 							<button
 								class="link"
 								aria-expanded={shown?.check.id === c.id}
-								onclick={() => show(c.id)}>Details</button
+								onclick={() => show(c.id)}
 							>
+								Details
+							</button>
 						</td>
 					</tr>
 					{#if shown && shown.check.id === c.id}
@@ -275,9 +279,9 @@
 										{/each}
 									{/if}
 									<p class="panel-actions">
-										<button type="button" class="quiet danger" onclick={() => remove(c)}
-											>Delete</button
-										>
+										<button type="button" class="quiet danger" onclick={() => remove(c)}>
+											Delete
+										</button>
 									</p>
 								</section>
 							</td>

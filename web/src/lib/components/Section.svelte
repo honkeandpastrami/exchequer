@@ -67,9 +67,9 @@
 	});
 </script>
 
-<svelte:element this={tag} bind:this={node} class="section" data-look={now.look} aria-label={label}
-	>{@render children(now.look)}</svelte:element
->
+<svelte:element this={tag} bind:this={node} class="section" data-look={now.look} aria-label={label}>
+	{@render children(now.look)}
+</svelte:element>
 
 <style>
 	/* What doesn't fit stays inside, so a section's overflow never decides

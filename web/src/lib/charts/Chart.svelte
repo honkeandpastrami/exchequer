@@ -73,9 +73,9 @@
 						y1={y(t)}
 						y2={y(t)}
 					/>
-					<text class="tick" x={M.left - 6} y={y(t)} text-anchor="end" dominant-baseline="middle"
-						>{formatAmount(t)}</text
-					>
+					<text class="tick" x={M.left - 6} y={y(t)} text-anchor="end" dominant-baseline="middle">
+						{formatAmount(t)}
+					</text>
 				{/each}
 				{#each labelIndexes(n, Math.max(2, Math.floor(plotW / 80))) as i (i)}
 					<text class="tick" x={x(i)} y={height - 8} text-anchor="middle">{labels[i]}</text>

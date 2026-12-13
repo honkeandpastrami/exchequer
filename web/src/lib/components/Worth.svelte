@@ -13,9 +13,9 @@
 {#if priced}<Amount value={worth.value} {code} />{:else if total}<span class="muted">—</span>{/if}
 {#if worth.stale}<span class="tag">stale price</span>{/if}
 {#if worth.unpriced.length}
-	{#if total}<span class="mark" aria-label="leaves out {worth.unpriced.join(', ')}: no price"
-			>*</span
-		>{:else}<span class="tag missing">no price: {worth.unpriced.join(', ')}</span>{/if}
+	{#if total}<span class="mark" aria-label="leaves out {worth.unpriced.join(', ')}: no price">
+			*
+		</span>{:else}<span class="tag missing">no price: {worth.unpriced.join(', ')}</span>{/if}
 {/if}
 
 <style>

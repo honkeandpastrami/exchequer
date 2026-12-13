@@ -205,9 +205,9 @@
 		{#snippet actions()}
 			{#if f.id}
 				{@const p = f.price}
-				<button type="button" class="quiet danger" onclick={() => remove(p)} disabled={busy}
-					>Delete</button
-				>
+				<button type="button" class="quiet danger" onclick={() => remove(p)} disabled={busy}>
+					Delete
+				</button>
 			{/if}
 		{/snippet}
 	</RowForm>
@@ -231,18 +231,18 @@
 		</span>
 		{#each refreshed.errors as e (e)}<span class="warning small">{e}</span>{/each}
 	{/if}
-	<button type="button" class="add" disabled={!s.ref || form?.id === null} onclick={adding}
-		>Add price</button
-	>
+	<button type="button" class="add" disabled={!s.ref || form?.id === null} onclick={adding}>
+		Add price
+	</button>
 </div>
 
 {#if s.ref}
-	<label class="small filter"
-		>Show <select bind:value={filter}>
+	<label class="small filter">
+		Show <select bind:value={filter}>
 			<option value="">All commodities</option>
 			{#each sorted as c (c.id)}<option value={c.id}>{c.code}</option>{/each}
-		</select></label
-	>
+		</select>
+	</label>
 
 	<div class="scroll">
 		<table class="list">
@@ -262,9 +262,9 @@
 						</td>
 						<td>{sourceName(p.source)}</td>
 						<td class="actions">
-							<button class="link" aria-expanded={form?.id === p.id} onclick={() => edit(p)}
-								>Edit</button
-							>
+							<button class="link" aria-expanded={form?.id === p.id} onclick={() => edit(p)}>
+								Edit
+							</button>
 						</td>
 					</tr>
 					{#if form && form.id === p.id}
@@ -281,8 +281,10 @@
 		<button
 			class="quiet more"
 			onclick={() => run(() => page(next ?? undefined), false)}
-			disabled={busy}>Show more</button
+			disabled={busy}
 		>
+			Show more
+		</button>
 	{/if}
 {:else if s.failure}
 	<Failure error={s.failure} />

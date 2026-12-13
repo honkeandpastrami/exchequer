@@ -85,11 +85,11 @@
 							<tbody>
 								{#each e.months as m (m.month)}
 									<tr>
-										<td
-											><a href={resolve('/settlement/[month]', { month: m.month })}
-												>{monthName(m.month)}</a
-											></td
-										>
+										<td>
+											<a href={resolve('/settlement/[month]', { month: m.month })}>
+												{monthName(m.month)}
+											</a>
+										</td>
 										{#each columns as [key, , line] (key)}
 											<td class="num">{@render figure(m, key, line)}</td>
 										{/each}
@@ -102,9 +102,9 @@
 						{#each e.months as m (m.month)}
 							<div class="month">
 								<h3>
-									<a href={resolve('/settlement/[month]', { month: m.month })}
-										>{monthName(m.month)}</a
-									>
+									<a href={resolve('/settlement/[month]', { month: m.month })}>
+										{monthName(m.month)}
+									</a>
 									<StatusMark status={m.status} />
 								</h3>
 								<dl>
@@ -124,9 +124,9 @@
 	{/each}
 	{#if d.unpriced.length}
 		<p>
-			<a href={resolve(transactionsPath({ unpriced: true, to: lastDay(d.to) }))}
-				>{d.unpriced.length} splits have no price in {SETTLEMENT_CODE} and are left out</a
-			>
+			<a href={resolve(transactionsPath({ unpriced: true, to: lastDay(d.to) }))}>
+				{d.unpriced.length} splits have no price in {SETTLEMENT_CODE} and are left out
+			</a>
 		</p>
 	{/if}
 {/if}
@@ -137,9 +137,9 @@
 	line: 'claim' | 'payment' | null
 )}
 	{#if line}
-		<a href={resolve(transactionsPath({ settles: m.month, party_id: m.edge.child_id, line }))}
-			><Amount value={m.edge[key]} /></a
-		>
+		<a href={resolve(transactionsPath({ settles: m.month, party_id: m.edge.child_id, line }))}>
+			<Amount value={m.edge[key]} />
+		</a>
 	{:else}
 		<Amount value={m.edge[key]} />
 	{/if}

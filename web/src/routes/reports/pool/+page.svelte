@@ -104,9 +104,9 @@
 				<div class="card stat">
 					<span class="muted">Change in shared savings</span>
 					{#if pool.savings_filter}
-						<a href={resolve(transactionsPath(fromReport(pool.savings_filter)))}
-							><Amount value={pool.shared_savings_change} {code} /></a
-						>
+						<a href={resolve(transactionsPath(fromReport(pool.savings_filter)))}>
+							<Amount value={pool.shared_savings_change} {code} />
+						</a>
 					{:else}
 						<Amount value={pool.shared_savings_change} {code} />
 					{/if}

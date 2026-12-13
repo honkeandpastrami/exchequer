@@ -145,9 +145,9 @@
 			onchange={(e) => e.currentTarget.files?.length && upload(e.currentTarget.files)}
 		/>
 	</label>
-	<button disabled={committing || busy || ready.length === 0} onclick={commitReady}
-		>Commit {several(ready.length, 'ready import', 'ready imports')}</button
-	>
+	<button disabled={committing || busy || ready.length === 0} onclick={commitReady}>
+		Commit {several(ready.length, 'ready import', 'ready imports')}
+	</button>
 </div>
 
 {#each failures as f (f.file)}

@@ -12,7 +12,7 @@ workspace = true
 [dependencies]
 csv = "1.4"
 # The bundled time zone database: the server image has none.
-jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+jiff = { version = "1.1", features = ["tzdb-bundle-always"] }
 ledger = { path = "../ledger" }
 ofx-rs = "0.2"
 rust_decimal = "1.43.0"

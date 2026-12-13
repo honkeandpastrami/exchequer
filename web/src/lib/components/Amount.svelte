@@ -4,9 +4,9 @@
 	let { value, code }: { value: string; code?: string } = $props();
 </script>
 
-<span class="amount" class:negative={sign(value) < 0} class:zero={sign(value) === 0}
-	>{formatAmount(value)}{#if code}<span class="code">{code}</span>{/if}</span
->
+<span class="amount" class:negative={sign(value) < 0} class:zero={sign(value) === 0}>
+	{formatAmount(value)}{#if code}<span class="code">{code}</span>{/if}
+</span>
 
 <style>
 	.amount {

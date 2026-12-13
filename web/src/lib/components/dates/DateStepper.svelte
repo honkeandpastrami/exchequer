@@ -54,8 +54,10 @@
 		type="button"
 		class="quiet"
 		aria-label="Earlier"
-		onclick={() => onchange(step(value, granularity, -by))}>‹</button
+		onclick={() => onchange(step(value, granularity, -by))}
 	>
+		‹
+	</button>
 	<button
 		bind:this={opener}
 		type="button"
@@ -76,12 +78,14 @@
 		class="quiet"
 		aria-label="Later"
 		disabled={latest}
-		onclick={() => onchange(clamp(step(value, granularity, by)))}>›</button
+		onclick={() => onchange(clamp(step(value, granularity, by)))}
 	>
+		›
+	</button>
 	{#if today}
-		<button type="button" class="quiet" disabled={value === now} onclick={() => onchange(now)}
-			>Today</button
-		>
+		<button type="button" class="quiet" disabled={value === now} onclick={() => onchange(now)}>
+			Today
+		</button>
 	{/if}
 </span>
 {#if open && opener}

@@ -164,16 +164,19 @@
 		onclick={() => {
 			failure = null;
 			fresh = { name: '', owner: '', kind: 'checking' };
-		}}>Add account</button
+		}}
 	>
+		Add account
+	</button>
 </div>
 
 {#if s.ref}
 	{@const r = s.ref}
 	{@const commodities = [...r.commodities.values()].sort((a, b) => a.code.localeCompare(b.code))}
 	<p class="toolbar">
-		<label class="toggle"><input type="checkbox" bind:checked={showArchived} /> Show archived</label
-		>
+		<label class="toggle">
+			<input type="checkbox" bind:checked={showArchived} /> Show archived
+		</label>
 	</p>
 
 	{#if fresh}
@@ -190,8 +193,9 @@
 						<span>Owner</span>
 						<select bind:value={f.owner} required>
 							<option value="" disabled>Choose…</option>
-							{#each [...r.parties.values()] as p (p.id)}<option value={p.id}>{p.name}</option
-								>{/each}
+							{#each [...r.parties.values()] as p (p.id)}<option value={p.id}>
+									{p.name}
+								</option>{/each}
 						</select>
 					</label>
 					<label class="field">
@@ -249,9 +253,13 @@
 							</td>
 							<td class="actions">
 								<a href={resolve(transactionsPath({ account_id: [a.id] }))}>Transactions</a>
-								<button class="link" aria-expanded={editing?.id === a.id} onclick={() => edit(a, r)}
-									>Edit</button
+								<button
+									class="link"
+									aria-expanded={editing?.id === a.id}
+									onclick={() => edit(a, r)}
 								>
+									Edit
+								</button>
 							</td>
 						</tr>
 						{#if editing?.id === a.id}
@@ -273,20 +281,22 @@
 											<label class="field">
 												<span>Kind</span>
 												<select bind:value={e.kind}>
-													{#each kindList as [k, label] (k)}<option value={k}>{label}</option
-														>{/each}
+													{#each kindList as [k, label] (k)}<option value={k}>
+															{label}
+														</option>{/each}
 												</select>
 											</label>
 											<label
 												class="check"
 												title={e.kind === 'mortgage' ? 'A mortgage is never liquid' : undefined}
-												><input
+											>
+												<input
 													type="checkbox"
 													checked={e.kind !== 'mortgage' && e.liquid}
 													onchange={(ev) => (e.liquid = ev.currentTarget.checked)}
 													disabled={e.kind === 'mortgage'}
-												/> Liquid</label
-											>
+												/> Liquid
+											</label>
 											{#if e.kind === 'credit_card'}
 												<label class="field">
 													<span>Credit limit</span>
@@ -298,15 +308,16 @@
 															placeholder="None"
 														/>
 														<select bind:value={e.limitCommodity} aria-label="Limit commodity">
-															{#each commodities as c (c.id)}<option value={c.id}>{c.code}</option
-																>{/each}
+															{#each commodities as c (c.id)}<option value={c.id}>
+																	{c.code}
+																</option>{/each}
 														</select>
 													</span>
 												</label>
 											{/if}
-											<label class="check"
-												><input type="checkbox" bind:checked={e.archived} /> Archived</label
-											>
+											<label class="check">
+												<input type="checkbox" bind:checked={e.archived} /> Archived
+											</label>
 										</div>
 										<!-- Numbers change at once, not on Save. -->
 										<div class="fields">
@@ -314,15 +325,17 @@
 												<span>Numbers</span>
 												<span class="numbers">
 													{#each e.numbers as n (n.id)}
-														<span class="number"
-															>…{n.last4}<button
+														<span class="number">
+															…{n.last4}<button
 																type="button"
 																class="link danger"
 																onclick={() => removeNumber(n)}
 																disabled={busy}
-																aria-label={`Remove the number ending ${n.last4}`}>×</button
-															></span
-														>
+																aria-label={`Remove the number ending ${n.last4}`}
+															>
+																×
+															</button>
+														</span>
 													{:else}
 														<span class="muted">none</span>
 													{/each}
@@ -345,8 +358,10 @@
 													<button
 														type="button"
 														onclick={addNumber}
-														disabled={busy || !e.newNumber.trim()}>Add</button
+														disabled={busy || !e.newNumber.trim()}
 													>
+														Add
+													</button>
 												</span>
 											</label>
 										</div>
@@ -355,8 +370,10 @@
 												type="button"
 												class="quiet danger"
 												onclick={() => remove(a)}
-												disabled={busy}>Delete</button
+												disabled={busy}
 											>
+												Delete
+											</button>
 										{/snippet}
 									</RowForm>
 								</td>

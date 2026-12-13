@@ -88,8 +88,10 @@
 				class="quiet"
 				aria-label="Clear the date"
 				disabled={!value && !text}
-				onclick={() => set('')}>✕</button
+				onclick={() => set('')}
 			>
+				✕
+			</button>
 		{/if}
 		<button
 			bind:this={opener}
@@ -98,8 +100,10 @@
 			aria-haspopup="dialog"
 			aria-expanded={open}
 			aria-label="Pick a date"
-			onclick={() => (open = !open)}>▾</button
+			onclick={() => (open = !open)}
 		>
+			▾
+		</button>
 	</span>
 	{#if wrong}<span class="error" role="alert">{wrong}</span>{/if}
 </span>

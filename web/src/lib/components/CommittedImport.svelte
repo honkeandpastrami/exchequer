@@ -23,8 +23,10 @@
 		<dd class="aside">
 			{#if c.import_batch_id}<a
 					class="go"
-					href={resolve(transactionsPath({ import_batch_id: c.import_batch_id }))}>See them ▸</a
-				>{/if}
+					href={resolve(transactionsPath({ import_batch_id: c.import_batch_id }))}
+				>
+					See them ▸
+				</a>{/if}
 		</dd>
 		<dt>Omitted</dt>
 		<dd>{several(c.omitted, 'row', 'rows')}</dd>

@@ -105,9 +105,9 @@
 		</div>
 		{#snippet actions()}
 			{#if i && !i.system}
-				<button type="button" class="quiet danger" onclick={() => remove(i)} disabled={busy}
-					>Delete</button
-				>
+				<button type="button" class="quiet danger" onclick={() => remove(i)} disabled={busy}>
+					Delete
+				</button>
 			{/if}
 		{/snippet}
 	</RowForm>
@@ -121,8 +121,10 @@
 		onclick={() => {
 			failure = null;
 			form = { id: null, etag: '', name: '' };
-		}}>Add {noun}</button
+		}}
 	>
+		Add {noun}
+	</button>
 </div>
 <div class="toolbar">
 	{#if items.length > 20}

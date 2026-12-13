@@ -471,17 +471,18 @@
 
 			<div class="actions" class:narrow={look === 'narrow'}>
 				<div class="commit">
-					<button disabled={busy || line.blocked} onclick={() => tryCommit(i)}>Commit import</button
-					>
+					<button disabled={busy || line.blocked} onclick={() => tryCommit(i)}>
+						Commit import
+					</button>
 					<span class="commit-line">
 						{#if line.blocked}<Mark tone="error" label="Incomplete" quiet />{/if}
 						{line.text}
 					</span>
 				</div>
 				<div class="others">
-					<button class="quiet" disabled={busy || refreshing} onclick={refresh}
-						>{refreshing ? 'Refreshing…' : 'Refresh suggestions'}</button
-					>
+					<button class="quiet" disabled={busy || refreshing} onclick={refresh}>
+						{refreshing ? 'Refreshing…' : 'Refresh suggestions'}
+					</button>
 					<button class="quiet danger" onclick={discard}>Discard import</button>
 				</div>
 			</div>
@@ -504,10 +505,10 @@
 		{#snippet children(look)}
 			<div class="rows">
 				<div class="bar" class:narrow={look === 'narrow'}>
-					<span
-						><Mark tone="warning" label="Unconfirmed" quiet />
-						{several(toTick.length, 'unconfirmed row', 'unconfirmed rows')}</span
-					>
+					<span>
+						<Mark tone="warning" label="Unconfirmed" quiet />
+						{several(toTick.length, 'unconfirmed row', 'unconfirmed rows')}
+					</span>
 					<label class="choice tick-all" class:off={!covered.length}>
 						<input
 							type="checkbox"
@@ -540,22 +541,22 @@
 								{@const a = r.accounts.get(m.account_id)}
 								{a ? accountLabel(a, r) : '?'}:
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- sideLink resolves -->
-								<a href={sideLink(m)}
-									>{dayName(m.date)}
+								<a href={sideLink(m)}>
+									{dayName(m.date)}
 									{m.description}
-									<Amount value={negate(row.amount)} {code} /> ↗</a
-								>
+									<Amount value={negate(row.amount)} {code} /> ↗
+								</a>
 								{#if m.import_id !== i.id}(in {m.file_name ?? 'another import'}){/if}
 							{:else if row.match_transaction_id && (row.status === 'duplicate' || row.status === 'possible_duplicate')}
-								<a href={resolve('/transactions/[id]', { id: row.match_transaction_id })}
-									>{#if tx}{dayName(tx.date)}
+								<a href={resolve('/transactions/[id]', { id: row.match_transaction_id })}>
+									{#if tx}{dayName(tx.date)}
 										{tx.description}
 										{#if s?.account_id}<Quantities
 												items={effectOn(tx, s.account_id, r)}
 												inline
 											/>{/if}
-									{:else}A transaction{/if} ↗</a
-								>
+									{:else}A transaction{/if} ↗
+								</a>
 							{/if}
 						</RowStatus>
 					{/snippet}
@@ -633,9 +634,9 @@
 									Confirmed
 								</label>
 							{/if}
-							<button class="box" aria-expanded={open === key} onclick={() => toggle(row)}
-								>Edit</button
-							>
+							<button class="box" aria-expanded={open === key} onclick={() => toggle(row)}>
+								Edit
+							</button>
 						</div>
 					{/snippet}
 					{#snippet rowForm()}
@@ -668,8 +669,10 @@
 											type="button"
 											class="quiet"
 											onclick={() => lines?.add()}
-											disabled={f.busy}>Add split</button
+											disabled={f.busy}
 										>
+											Add split
+										</button>
 									{/if}
 								{/snippet}
 								<RowForm

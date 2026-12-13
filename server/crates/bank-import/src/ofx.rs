@@ -62,7 +62,7 @@ fn written(raw: &str) -> Option<Written> {
 fn local_date(raw: Option<&str>, fallback: &OffsetDateTime, zone: &TimeZone) -> Date {
     let in_zone = |secs: i64| {
         jiff::Timestamp::from_second(secs).ok().and_then(|t| {
-            let d = t.to_zoned(zone.clone()).date();
+            let d = t.to_zoned_datetime(zone.clone()).date();
             Date::from_calendar_date(
                 i32::from(d.year()),
                 Month::try_from(u8::try_from(d.month()).ok()?).ok()?,

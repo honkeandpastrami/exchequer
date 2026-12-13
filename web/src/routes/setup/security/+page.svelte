@@ -276,25 +276,25 @@
 		{#if f.invite}
 			<p class="secret">
 				<code>{link(f.invite)}</code>
-				<button type="button" class="link" onclick={() => f.invite && copy(link(f.invite))}
-					>Copy</button
-				>
+				<button type="button" class="link" onclick={() => f.invite && copy(link(f.invite))}>
+					Copy
+				</button>
 				<span class="muted">Works once, until {time(f.invite.expires_at)}.</span>
 			</p>
 		{/if}
 		{#snippet actions()}
 			{#if u}
 				{#if u.id === me}
-					<button type="button" class="quiet" onclick={() => addHere(u)} disabled={busy}
-						>Add a passkey here</button
-					>
+					<button type="button" class="quiet" onclick={() => addHere(u)} disabled={busy}>
+						Add a passkey here
+					</button>
 				{/if}
-				<button type="button" class="quiet" onclick={() => inviteUser(u, f)} disabled={busy}
-					>Invite</button
-				>
-				<button type="button" class="quiet danger" onclick={() => removeUser(u)} disabled={busy}
-					>Delete</button
-				>
+				<button type="button" class="quiet" onclick={() => inviteUser(u, f)} disabled={busy}>
+					Invite
+				</button>
+				<button type="button" class="quiet danger" onclick={() => removeUser(u)} disabled={busy}>
+					Delete
+				</button>
 			{/if}
 		{/snippet}
 		{#snippet facts()}
@@ -312,9 +312,9 @@
 		oncancel={() => show(null)}
 	>
 		{#snippet actions()}
-			<button type="button" class="quiet danger" onclick={() => removePasskey(p)} disabled={busy}
-				>Delete</button
-			>
+			<button type="button" class="quiet danger" onclick={() => removePasskey(p)} disabled={busy}>
+				Delete
+			</button>
 		{/snippet}
 		{#snippet facts()}
 			<span>ID {p.id}</span>
@@ -331,15 +331,15 @@
 		oncancel={() => show(null)}
 	>
 		{#snippet actions()}
-			<button type="button" class="quiet danger" onclick={() => endSession(s)} disabled={busy}
-				>Sign out</button
-			>
+			<button type="button" class="quiet danger" onclick={() => endSession(s)} disabled={busy}>
+				Sign out
+			</button>
 		{/snippet}
 		{#snippet facts()}
 			<span>{KINDS[s.kind]}</span>
-			<span
-				>IP {#if s.ip}{s.ip}{:else}<NoValue kind="unknown" />{/if}</span
-			>
+			<span>
+				IP {#if s.ip}{s.ip}{:else}<NoValue kind="unknown" />{/if}
+			</span>
 			<span>ID {s.id}</span>
 		{/snippet}
 	</RowForm>
@@ -375,9 +375,9 @@
 		{/if}
 		{#snippet actions()}
 			{#if t && working(t)}
-				<button type="button" class="quiet danger" onclick={() => revoke(t)} disabled={busy}
-					>Revoke</button
-				>
+				<button type="button" class="quiet danger" onclick={() => revoke(t)} disabled={busy}>
+					Revoke
+				</button>
 			{/if}
 		{/snippet}
 		{#snippet facts()}
@@ -398,8 +398,9 @@
 			type="button"
 			disabled={userForm?.id === null}
 			onclick={() => show({ what: 'user', form: { id: null, etag: '', name: '', invite: null } })}
-			>Add user</button
 		>
+			Add user
+		</button>
 	</div>
 	<div class="card">
 		<table class="list">
@@ -410,15 +411,19 @@
 				{/if}
 				{#each users as u (u.id)}
 					<tr>
-						<td
-							>{u.name}{#if u.id === me}<span class="muted aside">(you)</span>{/if}</td
-						>
+						<td>
+							{u.name}{#if u.id === me}<span class="muted aside">(you)</span>{/if}
+						</td>
 						<td>{u.passkeys.length}</td>
 						<td>{stampName(u.created_at)}</td>
 						<td class="actions">
-							<button class="link" aria-expanded={userForm?.id === u.id} onclick={() => editUser(u)}
-								>Edit</button
+							<button
+								class="link"
+								aria-expanded={userForm?.id === u.id}
+								onclick={() => editUser(u)}
 							>
+								Edit
+							</button>
 						</td>
 					</tr>
 					{#if userForm && userForm.id === u.id}
@@ -446,8 +451,10 @@
 							<button
 								class="link"
 								aria-expanded={open?.what === 'passkey' && open.id === p.id}
-								onclick={() => toggle('passkey', p.id)}>Edit</button
+								onclick={() => toggle('passkey', p.id)}
 							>
+								Edit
+							</button>
 						</td>
 					</tr>
 					{#if open?.what === 'passkey' && open.id === p.id}
@@ -472,10 +479,11 @@
 			<tbody>
 				{#each sessions as s (s.id)}
 					<tr>
-						<td
-							>{nameOf(s.user_id)}{#if s.id === mine}<span class="muted aside">(this browser)</span
-								>{/if}</td
-						>
+						<td>
+							{nameOf(s.user_id)}{#if s.id === mine}<span class="muted aside">
+									(this browser)
+								</span>{/if}
+						</td>
 						<td>
 							{#if s.signed_in_with}{s.signed_in_with}{:else}<NoValue kind="unknown" />{/if}
 						</td>
@@ -493,8 +501,10 @@
 							<button
 								class="link"
 								aria-expanded={open?.what === 'session' && open.id === s.id}
-								onclick={() => toggle('session', s.id)}>Edit</button
+								onclick={() => toggle('session', s.id)}
 							>
+								Edit
+							</button>
 						</td>
 					</tr>
 					{#if open?.what === 'session' && open.id === s.id}
@@ -511,12 +521,13 @@
 			type="button"
 			disabled={tokenForm?.id === null}
 			onclick={() => show({ what: 'token', form: { id: null, name: '', days: 90, secret: null } })}
-			>Add token</button
 		>
+			Add token
+		</button>
 	</div>
-	<label class="toggle"
-		><input type="checkbox" bind:checked={everything} /> Show revoked and expired</label
-	>
+	<label class="toggle">
+		<input type="checkbox" bind:checked={everything} /> Show revoked and expired
+	</label>
 	<div class="card">
 		<table class="list">
 			<thead>
@@ -541,8 +552,10 @@
 							<button
 								class="link"
 								aria-expanded={tokenForm?.id === t.id}
-								onclick={() => editToken(t)}>Edit</button
+								onclick={() => editToken(t)}
 							>
+								Edit
+							</button>
 						</td>
 					</tr>
 					{#if tokenForm && tokenForm.id === t.id}
@@ -556,9 +569,9 @@
 	</div>
 
 	<p class="kill-switch">
-		<button type="button" class="kill" onclick={revokeAll} disabled={busy}
-			>Sign everyone out and revoke all tokens</button
-		>
+		<button type="button" class="kill" onclick={revokeAll} disabled={busy}>
+			Sign everyone out and revoke all tokens
+		</button>
 	</p>
 	{#if failure && !open}<Failure error={failure} />{/if}
 {:else if loadFailure}

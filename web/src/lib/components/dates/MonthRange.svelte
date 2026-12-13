@@ -38,8 +38,10 @@
 						type="button"
 						class="quiet"
 						disabled={end === now}
-						onclick={() => onchange(now, span)}>Today</button
+						onclick={() => onchange(now, span)}
 					>
+						Today
+					</button>
 				{/if}
 				<select
 					value={String(span)}

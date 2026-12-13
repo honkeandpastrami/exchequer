@@ -117,24 +117,25 @@
 					bind:value={text}
 					oninput={typed}
 				/>
-				<span class="bound"
-					>From <DateField
+				<span class="bound">
+					From <DateField
 						label="From"
 						value={filters.from ?? ''}
 						onchange={(v) => set('from', v)}
-					/></span
-				>
-				<span class="bound"
-					>To <DateField label="To" value={filters.to ?? ''} onchange={(v) => set('to', v)} /></span
-				>
+					/>
+				</span>
+				<span class="bound">
+					To <DateField label="To" value={filters.to ?? ''} onchange={(v) => set('to', v)} />
+				</span>
 				<select
 					aria-label="Account"
 					value={one(filters.account_id)}
 					onchange={(e) => set('account_id', e.currentTarget.value)}
 				>
 					<option value="">Any account</option>
-					{#each accountsByOwner(r) as a (a.id)}<option value={a.id}>{accountLabel(a, r)}</option
-						>{/each}
+					{#each accountsByOwner(r) as a (a.id)}<option value={a.id}>
+							{accountLabel(a, r)}
+						</option>{/each}
 				</select>
 				<select
 					aria-label="Counterparty"
@@ -167,9 +168,9 @@
 	{#if only}
 		<p class="showing">
 			One transaction
-			<button type="button" class="quiet" onclick={() => goto(resolve('/transactions'))}
-				>Show all</button
-			>
+			<button type="button" class="quiet" onclick={() => goto(resolve('/transactions'))}>
+				Show all
+			</button>
 		</p>
 	{:else if !isEmpty(filters)}
 		<Section label="Showing">
@@ -184,14 +185,16 @@
 								onclick={() => {
 									if (c.key === 'q') text = '';
 									go(without(filters, c.key, c.value));
-								}}>{c.label} <span aria-hidden="true">×</span></button
+								}}
 							>
+								{c.label} <span aria-hidden="true">×</span>
+							</button>
 						</li>
 					{/each}
 					<li>
-						<a class="clear" href={resolve(transactionsPath({}))} onclick={() => (text = '')}
-							>Clear all</a
-						>
+						<a class="clear" href={resolve(transactionsPath({}))} onclick={() => (text = '')}>
+							Clear all
+						</a>
 					</li>
 				</ul>
 			{/snippet}
@@ -199,10 +202,10 @@
 		{#if filters.import_batch_id && batch}
 			<p class="showing">
 				Import batch <strong>{batchName(batch)}</strong>
-				<span class="muted"
-					>created {stampName(batch.created_at)} · {batch.transaction_count}
-					{batch.transaction_count === 1 ? 'transaction' : 'transactions'}</span
-				>
+				<span class="muted">
+					created {stampName(batch.created_at)} · {batch.transaction_count}
+					{batch.transaction_count === 1 ? 'transaction' : 'transactions'}
+				</span>
 			</p>
 		{/if}
 	{/if}
