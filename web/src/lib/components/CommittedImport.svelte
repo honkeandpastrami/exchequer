@@ -8,6 +8,7 @@
 	import { accountLabel } from '../names';
 	import type { Reference } from '../reference';
 	import Amount from './Amount.svelte';
+	import CheckMark, { verified } from './CheckMark.svelte';
 	import Mark from './Mark.svelte';
 
 	let { committed: c, ref }: { committed: Schemas['Committed']; ref: Reference } = $props();
@@ -36,13 +37,10 @@
 {#each c.balance_checks as b (b.id)}
 	{@const a = ref.accounts.get(b.account_id)}
 	{@const code = ref.commodities.get(b.commodity_id)?.code}
-	<section class="block" class:ok={b.matches} class:warning={!b.matches}>
+	{@const ok = verified(b.status)}
+	<section class="block" class:ok class:warning={!ok}>
 		<div class="head">
-			{#if b.matches}<Mark tone="ok" label="Matches" quiet />{:else}<Mark
-					tone="warning"
-					label="Doesn't match"
-					quiet
-				/>{/if}
+			<CheckMark check={b} />
 			{a ? accountLabel(a, ref) : '?'}
 		</div>
 		<dl class="facts">
@@ -52,7 +50,7 @@
 			<dt>Ledger</dt>
 			<dd><Amount value={b.ledger} {code} /></dd>
 			<dd class="aside"></dd>
-			{#if !b.matches}
+			{#if !ok}
 				<dt>Off by</dt>
 				<dd><Amount value={b.difference} {code} /></dd>
 				<dd class="aside">

@@ -107,3 +107,26 @@ fn written_date_times() {
         assert!(written(bad).is_none(), "{bad}");
     }
 }
+
+#[test]
+fn the_balance_is_dated_when_the_file_was_made() {
+    // Stamped with the statement's last day, but produced (and its balance
+    // taken) on a later day: the balance is dated by DTSERVER, in the
+    // server's zone.
+    let later = SGML
+        .replace(
+            "<DTSERVER>20260331120000",
+            "<DTSERVER>20260409020000[0:GMT]",
+        )
+        .replace("<DTASOF>20260331", "<DTASOF>20260331120000[0:GMT]");
+    let date = |tz: &str| {
+        parse_ofx(later.as_bytes().to_vec(), &zone(tz)).unwrap()[0]
+            .ledger
+            .as_ref()
+            .unwrap()
+            .date
+    };
+    assert_eq!(date("Europe/Paris"), date!(2026 - 04 - 09));
+    // 02:00 GMT is still the evening before in Los Angeles.
+    assert_eq!(date("America/Los_Angeles"), date!(2026 - 04 - 08));
+}

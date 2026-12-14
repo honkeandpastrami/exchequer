@@ -489,7 +489,7 @@ async fn check_open(db: &mut PgConnection, dates: &[Date]) -> Result<(), Problem
 
 /// The batch a new transaction joins: the migration batch it names, or a
 /// new batch of its own.
-async fn batch_for(
+pub(crate) async fn batch_for(
     db: &mut PgConnection,
     principal: Principal,
     requested: Option<Uuid>,

@@ -5,8 +5,9 @@
 	import { page } from '$app/state';
 	import { all, api, done, ok, type Schemas } from '#lib/api/client.ts';
 	import Amount from '#lib/components/Amount.svelte';
+	import CheckMark, { verified } from '#lib/components/CheckMark.svelte';
+	import Section from '#lib/components/Section.svelte';
 	import Failure from '#lib/components/Failure.svelte';
-	import Mark from '#lib/components/Mark.svelte';
 	import RowForm from '#lib/components/RowForm.svelte';
 	import TransactionTable from '#lib/components/TransactionTable.svelte';
 	import { transactionsPath } from '#lib/filters.ts';
@@ -127,6 +128,37 @@
 		}
 	}
 
+	/** Books, or with `undo` deletes, the adjustment that settles an open check. */
+	async function reconcile(c: Check, undo = false) {
+		failure = null;
+		busy = true;
+		try {
+			const params = { params: { path: { id: c.id } } };
+			ok(
+				undo
+					? await api.DELETE('/api/v1/balance-checks/{id}/reconcile', params)
+					: await api.POST('/api/v1/balance-checks/{id}/reconcile', {
+							...params,
+							// A retry gets the first answer back (design §5).
+							headers: { 'Idempotency-Key': crypto.randomUUID() },
+							body: { difference: c.difference }
+						})
+			);
+			opening = c.id;
+			await loadHistory(account);
+		} catch (e) {
+			failure = e;
+		} finally {
+			busy = false;
+		}
+	}
+
+	/** Why a check with transactions near its day is still open. */
+	const openResults: Record<string, string> = {
+		ambiguous: 'More than one combination explains the difference',
+		too_busy: 'Too many transactions to try every combination'
+	};
+
 	/** Banks show what's owed on these as positive, and so are checks entered. */
 	const owed = (a: Schemas['Account'] | undefined) =>
 		a?.kind === 'credit_card' || a?.kind === 'mortgage';
@@ -199,100 +231,154 @@
 	{#if failure && !form}<Failure error={failure} />{/if}
 
 	{#if account}
-		<table class="list">
-			<thead>
-				<tr>
-					<th>Date</th>
-					<th class="num">Bank</th>
-					<th class="num">Ledger</th>
-					<th class="num">Difference</th>
-					<th></th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each history as c (c.id)}
-					<tr class:selected={shown?.check.id === c.id}>
-						<td>{dayName(c.date)}</td>
-						<td class="num"><Amount value={c.amount} code={code(c.commodity_id)} /></td>
-						<td class="num">
-							<a
-								href={resolve(
-									transactionsPath({
-										account_id: [account],
-										commodity_id: [c.commodity_id],
-										to: c.date
-									})
-								)}
-							>
-								<Amount value={c.ledger} />
-							</a>
-						</td>
-						<td class="num">
-							{#if c.matches}<Mark tone="ok" label="Matches" />{:else}<Amount
-									value={c.difference}
-								/>{/if}
-						</td>
-						<td class="actions">
-							<button
-								class="link"
-								aria-expanded={shown?.check.id === c.id}
-								onclick={() => show(c.id)}
-							>
-								Details
-							</button>
-						</td>
-					</tr>
-					{#if shown && shown.check.id === c.id}
-						{@const d = shown}
-						<tr class="open">
-							<td colspan="5">
-								<section class="panel" class:ok={c.matches}>
-									{#if c.matches}
-										<h2>Matches on {dayName(c.date)}</h2>
-										<p>
-											The ledger shows <Amount value={c.ledger} code={code(c.commodity_id)} />.
-											Verified through {d.check.verified_through}.
-										</p>
-									{:else}
-										<h2>Off by <Amount value={c.difference} code={code(c.commodity_id)} /></h2>
-										<p>
-											On {dayName(c.date)} the bank shows <Amount value={c.amount} /> and the ledger
-											<Amount value={c.ledger} />.
-											{#if d.check.searched_after}Searched the transactions after {d.check
-													.searched_after}, the last date that matched.{:else}Searched every
-												transaction: no earlier check matched.{/if}
-										</p>
-										{#each d.check.candidates ?? [] as cand, i (i)}
-											<div class="candidate">
-												<TransactionTable
-													label={candidateReasons[cand.reason]}
-													filter={{
-														id: cand.splits.map((s) => s.transaction_id),
-														account_id: [account],
-														commodity_id: [c.commodity_id]
-													}}
-													onchange={() => show(c.id, true)}
-												/>
-											</div>
-										{:else}
-											<p class="muted">No transaction explains it on its own.</p>
-										{/each}
-									{/if}
-									<p class="panel-actions">
-										<button type="button" class="quiet danger" onclick={() => remove(c)}>
-											Delete
-										</button>
-									</p>
-								</section>
-							</td>
-						</tr>
-					{/if}
+		<Section label="Checks">
+			{#snippet children(look)}
+				{#if look === 'wide'}
+					<table class="list">
+						<thead>
+							<tr>
+								<th>Date</th>
+								<th class="num">Bank</th>
+								<th class="num">Ledger</th>
+								<th class="num">Difference</th>
+								<th>Status</th>
+								<th></th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each history as c (c.id)}
+								<tr class:selected={shown?.check.id === c.id}>
+									<td>{dayName(c.date)}</td>
+									<td class="num"><Amount value={c.amount} code={code(c.commodity_id)} /></td>
+									<td class="num">{@render ledger(c)}</td>
+									<td class="num"><Amount value={c.difference} code={code(c.commodity_id)} /></td>
+									<td><CheckMark check={c} /></td>
+									<td class="actions">{@render details(c)}</td>
+								</tr>
+								{#if shown && shown.check.id === c.id}
+									<tr class="open">
+										<td colspan="6">{@render result(c, shown.check, false)}</td>
+									</tr>
+								{/if}
+							{:else}
+								<tr><td colspan="6" class="muted">No checks yet.</td></tr>
+							{/each}
+						</tbody>
+					</table>
 				{:else}
-					<tr><td colspan="5" class="muted">No checks yet.</td></tr>
-				{/each}
-			</tbody>
-		</table>
+					<div class="list cards">
+						{#each history as c (c.id)}
+							<div class="check" class:selected={shown?.check.id === c.id}>
+								<div class="head">
+									<span>{dayName(c.date)}</span>
+									<CheckMark check={c} />
+								</div>
+								<dl>
+									<dt>Bank</dt>
+									<dd><Amount value={c.amount} code={code(c.commodity_id)} /></dd>
+									<dt>Ledger</dt>
+									<dd>{@render ledger(c)}</dd>
+									<dt>Difference</dt>
+									<dd><Amount value={c.difference} code={code(c.commodity_id)} /></dd>
+								</dl>
+								<p class="actions">{@render details(c)}</p>
+								{#if shown && shown.check.id === c.id}{@render result(c, shown.check, true)}{/if}
+							</div>
+						{:else}
+							<p class="muted">No checks yet.</p>
+						{/each}
+					</div>
+				{/if}
+			{/snippet}
+		</Section>
 	{/if}
+
+	{#snippet ledger(c: Check)}
+		<a
+			href={resolve(
+				transactionsPath({ account_id: [account], commodity_id: [c.commodity_id], to: c.date })
+			)}
+		>
+			<Amount value={c.ledger} code={code(c.commodity_id)} />
+		</a>
+	{/snippet}
+
+	{#snippet details(c: Check)}
+		<button class="link" aria-expanded={shown?.check.id === c.id} onclick={() => show(c.id)}>
+			Details
+		</button>
+	{/snippet}
+
+	{#snippet result(c: Check, d: Check, narrow: boolean)}
+		<section class="panel" class:narrow>
+			<div class="top">
+				<dl class="facts">
+					<dt>Days searched</dt>
+					<dd>
+						<span class="day">{dayName(d.window.from)}</span> –
+						<span class="day">{dayName(d.window.to)}</span>
+					</dd>
+					{#if c.status === 'ambiguous' || c.status === 'too_busy'}
+						<dt>Result</dt>
+						<dd>{openResults[c.status]}</dd>
+					{/if}
+				</dl>
+				<div class="buttons">
+					{#if c.status === 'open'}
+						<button type="button" disabled={busy} onclick={() => reconcile(c)}>
+							Reconcile to <Amount value={c.amount} code={code(c.commodity_id)} />
+						</button>
+					{/if}
+					{#if d.reconciled.length}
+						<button type="button" class="quiet" disabled={busy} onclick={() => reconcile(c, true)}>
+							Undo reconciliation
+						</button>
+					{/if}
+					<button type="button" class="quiet danger" onclick={() => remove(c)}>Delete</button>
+				</div>
+			</div>
+			{#if d.reconciled.length}
+				<div class="candidate">
+					<TransactionTable
+						label="Reconciliations"
+						filter={{
+							id: d.reconciled.map((s) => s.transaction_id),
+							account_id: [account],
+							commodity_id: [c.commodity_id]
+						}}
+						onchange={() => show(c.id, true)}
+					/>
+				</div>
+			{/if}
+			{#if c.status === 'resolved'}
+				<div class="candidate">
+					<TransactionTable
+						label="Counted by the bank on a different day"
+						filter={{
+							id: (d.shifted ?? []).map((s) => s.transaction_id),
+							account_id: [account],
+							commodity_id: [c.commodity_id]
+						}}
+						onchange={() => show(c.id, true)}
+					/>
+				</div>
+			{:else if !verified(c.status)}
+				{#each d.candidates ?? [] as cand, i (i)}
+					<div class="candidate">
+						<TransactionTable
+							label={candidateReasons[cand.reason]}
+							filter={{
+								id: cand.splits.map((s) => s.transaction_id),
+								account_id: [account],
+								commodity_id: [c.commodity_id]
+							}}
+							onchange={() => show(c.id, true)}
+						/>
+					</div>
+				{/each}
+			{/if}
+		</section>
+	{/snippet}
 {:else if failure}
 	<Failure error={failure} />
 {:else}
@@ -325,23 +411,58 @@
 	}
 	/* A check's result, under its row. */
 	.panel {
-		padding: var(--space-3) var(--space-4);
-		background: var(--color-surface-alt);
-		border: var(--border-width) solid var(--color-border);
-		border-left: 4px solid var(--color-warning);
-		border-radius: var(--radius-md);
+		padding: var(--space-2) 0;
+		/* What's inside never widens the list: its look follows the window. */
+		contain: inline-size;
 	}
-	.panel.ok {
-		border-left-color: var(--color-positive);
+	/* Narrow: labels above values, and less frame around what's inside. */
+	.panel.narrow .top {
+		flex-direction: column;
+		align-items: flex-end;
 	}
-	.panel h2 {
+	.panel.narrow .facts {
+		align-self: stretch;
+		grid-template-columns: max-content minmax(0, 1fr);
+	}
+	.panel.narrow .facts dd {
+		text-align: right;
+	}
+	.facts {
+		display: grid;
+		grid-template-columns: max-content minmax(0, 1fr);
+		gap: var(--space-1) var(--space-3);
 		margin: 0;
-		font-size: var(--text-lg);
 	}
-	.panel-actions {
+	.facts dt {
+		color: var(--color-text-muted);
+		white-space: nowrap;
+	}
+	.facts dd {
+		margin: 0;
+	}
+	.day {
+		white-space: nowrap;
+	}
+	.top {
 		display: flex;
-		justify-content: flex-end;
-		margin: var(--space-3) 0 0;
+		min-width: 0;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--space-3);
+	}
+	.buttons {
+		display: flex;
+		gap: var(--space-2);
+		white-space: nowrap;
+	}
+	/* Narrow: one button per line, so a long amount never runs past the edge. */
+	.panel.narrow .buttons {
+		flex-direction: column;
+		align-items: flex-end;
+	}
+	/* The commodity in a button reads in the button's colour. */
+	.buttons :global(.code) {
+		color: inherit;
 	}
 	.danger {
 		color: var(--color-negative);
@@ -356,8 +477,49 @@
 		border-radius: var(--radius-md);
 		box-shadow: var(--shadow-1);
 	}
-	.selected td {
+	/* Values never wrap in the table: when they don't fit, the list switches to blocks. */
+	.list th,
+	.list td {
+		white-space: nowrap;
+	}
+	.list .open td {
+		white-space: normal;
+	}
+	.selected td,
+	.open td {
 		background: var(--color-surface-alt);
+	}
+	/* The narrow look: one check per block. */
+	.cards {
+		padding: var(--space-3);
+	}
+	.check + .check {
+		margin-top: var(--space-3);
+		padding-top: var(--space-3);
+		border-top: var(--border-width) solid var(--color-border);
+	}
+	.check .head {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: var(--space-3);
+		margin: 0 0 var(--space-2);
+	}
+	.check > dl {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) max-content;
+		gap: var(--space-1) var(--space-3);
+		margin: 0;
+	}
+	.check > dl > dt {
+		color: var(--color-text-muted);
+	}
+	.check > dl > dd {
+		margin: 0;
+		text-align: right;
+	}
+	.check .actions {
+		margin: var(--space-2) 0;
 	}
 	.actions {
 		text-align: right;

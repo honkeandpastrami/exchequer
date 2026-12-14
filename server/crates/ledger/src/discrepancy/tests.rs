@@ -60,3 +60,12 @@ fn digit_swaps() {
     assert_eq!(transpositions(-12), vec![-21]);
     assert_eq!(minor_units("1.5".parse().unwrap(), 2), Some(150));
 }
+
+#[test]
+fn equal_amounts_unrelated_to_the_difference() {
+    let e = [
+        entry(date!(2026 - 10 - 03), "-100.00"),
+        entry(date!(2026 - 10 - 05), "-100.00"),
+    ];
+    assert!(candidates(&e, D, "0.03".parse().unwrap(), 2).is_empty());
+}

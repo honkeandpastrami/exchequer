@@ -68,8 +68,8 @@ def sync_detailed(
     client: AuthenticatedClient,
     body: NewBalanceCheck,
 ) -> Response[BalanceCheck | Problem]:
-    """Record what the bank shows and compare it with the ledger. A mismatch
-    comes with candidate explanations.
+    """Record what the bank shows and compare it with the ledger. A check not
+    resolved comes with candidate explanations.
 
     Args:
         body (NewBalanceCheck):
@@ -98,8 +98,8 @@ def sync(
     client: AuthenticatedClient,
     body: NewBalanceCheck,
 ) -> BalanceCheck | Problem | None:
-    """Record what the bank shows and compare it with the ledger. A mismatch
-    comes with candidate explanations.
+    """Record what the bank shows and compare it with the ledger. A check not
+    resolved comes with candidate explanations.
 
     Args:
         body (NewBalanceCheck):
@@ -123,8 +123,8 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
     body: NewBalanceCheck,
 ) -> Response[BalanceCheck | Problem]:
-    """Record what the bank shows and compare it with the ledger. A mismatch
-    comes with candidate explanations.
+    """Record what the bank shows and compare it with the ledger. A check not
+    resolved comes with candidate explanations.
 
     Args:
         body (NewBalanceCheck):
@@ -151,8 +151,8 @@ async def asyncio(
     client: AuthenticatedClient,
     body: NewBalanceCheck,
 ) -> BalanceCheck | Problem | None:
-    """Record what the bank shows and compare it with the ledger. A mismatch
-    comes with candidate explanations.
+    """Record what the bank shows and compare it with the ledger. A check not
+    resolved comes with candidate explanations.
 
     Args:
         body (NewBalanceCheck):

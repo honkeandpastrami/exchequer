@@ -5,6 +5,7 @@ token belongs to a user and expires; any can be revoked, or all at once."""
 from __future__ import annotations
 
 import datetime
+from typing import Protocol
 from uuid import UUID
 
 from exchequer_cli.imports import ApiError, ok
@@ -82,9 +83,34 @@ def revoke_all(client: AuthenticatedClient) -> int:
     return ok(tokens_revoke_all.sync_detailed(client=client), "revoke all").revoked
 
 
+ID_SHOWN = 8
+"""Hex digits shown of an ID: its end (the start is a time)."""
+ID_SHORTEST = 4
+"""The fewest hex digits accepted for an ID."""
+
+
+def short_id(id: UUID) -> str:
+    """What commands that take an ID show of it."""
+    return id.hex[-ID_SHOWN:]
+
+
+class _Identified(Protocol):
+    @property
+    def id(self) -> UUID: ...
+
+
+def by_suffix[T: _Identified](found: list[T], which: str, what: str) -> T:
+    """The one item of `found` whose ID is `which`, or ends so."""
+    which = which.strip().lower().replace("-", "")
+    matches = [f for f in found if f.id.hex.endswith(which)] if len(which) >= ID_SHORTEST else []
+    if len(matches) != 1:
+        raise ApiError(404, f"no {what} {which!r}" if not matches else f"{which!r} is ambiguous")
+    return matches[0]
+
+
 def short(s: Session) -> str:
-    """What `sessions sign-out` takes: the end of its ID (the start is a time)."""
-    return s.id.hex[-8:]
+    """What `sessions sign-out` takes."""
+    return short_id(s.id)
 
 
 def _from(s: Session) -> str:
@@ -121,11 +147,7 @@ def sessions(client: AuthenticatedClient) -> list[str]:
 def find_session(client: AuthenticatedClient, which: str) -> Session:
     """The session with this ID, or whose ID ends so."""
     found = ok(sessions_list.sync_detailed(client=client), "list sessions")
-    which = which.strip().lower().replace("-", "")
-    matches = [s for s in found if s.id.hex.endswith(which)] if len(which) >= 4 else []
-    if len(matches) != 1:
-        raise ApiError(404, f"no session {which!r}" if not matches else f"{which!r} is ambiguous")
-    return matches[0]
+    return by_suffix(found, which, "session")
 
 
 def others_on_token(client: AuthenticatedClient, session: Session) -> list[Session]:

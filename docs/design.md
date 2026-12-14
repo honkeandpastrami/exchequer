@@ -383,8 +383,13 @@ The user enters what the bank shows, optionally dated, as the bank shows it; an 
 ledger balance arrives the same way (§6.8). The server compares it with the ledger balance
 on that date.
 
-- **Match:** the account is *verified through* that date; later checks search only after it.
-- **Mismatch:** the **discrepancy finder** (`ledger::discrepancy`, no AI) searches that
+- **Resolved:** the ledger matches, or one set of the account's postings near the date
+  (`ledger::resolution`) accounts for the difference: the bank counted them on the other
+  side of it. The account is *verified through* that date; later checks search only after
+  it.
+- **Open** until then; it can be **reconciled**: an adjustment with *Reconciliation* on its
+  day (§3), undone where it was made.
+- **Open, not reconciled:** the **discrepancy finder** (`ledger::discrepancy`, no AI) searches that
   window and returns candidates, most likely first, each saying why (recorded twice, not yet
   at the bank, dated across the boundary, a sign flip, a sum, swapped digits). It changes
   nothing.

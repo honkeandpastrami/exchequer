@@ -152,8 +152,8 @@ async fn a_card_statement_becomes_transactions_and_a_balance_check(pool: PgPool)
     );
     let check = &r.body["balance_checks"][0];
     assert_eq!(
-        (&check["source"], &check["matches"], &check["date"]),
-        (&json!("ofx"), &json!(true), &json!("2026-03-31"))
+        (&check["source"], &check["status"], &check["date"]),
+        (&json!("ofx"), &json!("matches"), &json!("2026-03-31"))
     );
     assert_eq!(read(&pool, &h, &id).await.status, StatusCode::NOT_FOUND);
 

@@ -214,8 +214,8 @@ export interface paths {
 		get: operations['balance_checks_list'];
 		put?: never;
 		/**
-		 * Record what the bank shows and compare it with the ledger. A mismatch
-		 *     comes with candidate explanations.
+		 * Record what the bank shows and compare it with the ledger. A check not
+		 *     resolved comes with candidate explanations.
 		 */
 		post: operations['balance_checks_create'];
 		delete?: never;
@@ -231,12 +231,36 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** One balance check, with candidate explanations if it doesn't match. */
+		/** One balance check, with candidate explanations if it isn't resolved. */
 		get: operations['balance_checks_get'];
 		put?: never;
 		post?: never;
 		/** Delete a balance check. */
 		delete: operations['balance_checks_delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/balance-checks/{id}/reconcile': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Books an adjustment with *Reconciliation* on the check's day (design §3)
+		 *     so the ledger equals the bank's figure, and returns the check.
+		 */
+		post: operations['balance_checks_reconcile'];
+		/**
+		 * Deletes the check's adjustments with *Reconciliation*, and returns the
+		 *     check.
+		 */
+		delete: operations['balance_checks_unreconcile'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -1531,7 +1555,7 @@ export interface components {
 			account_id: string;
 			/** @description What the bank showed. */
 			amount: string;
-			/** @description For a mismatch, on a single check only. */
+			/** @description For a check not resolved, on a single check only. */
 			candidates?: components['schemas']['Candidate'][] | null;
 			/** Format: uuid */
 			commodity_id: string;
@@ -1545,21 +1569,37 @@ export interface components {
 			id: string;
 			/** @description The ledger's balance at the end of `date`, signed like `amount`. */
 			ledger: string;
-			matches: boolean;
+			/**
+			 * @description The adjustments with *Reconciliation* on this account, commodity and
+			 *     day (design §3).
+			 */
+			reconciled: components['schemas']['CandidateSplit'][];
 			/**
 			 * Format: date
-			 * @description For a mismatch: candidates were searched after this date (the last
-			 *     verified date before the check), or from the beginning if absent.
+			 * @description For a check not resolved: candidates were searched after this date
+			 *     (the last verified date before the check), or from the beginning if
+			 *     absent.
 			 */
 			searched_after?: string | null;
+			/**
+			 * @description For a resolved check: the postings the bank counted on the other side
+			 *     of `date` (dated up to it but not counted, or after it but counted).
+			 */
+			shifted?: components['schemas']['CandidateSplit'][] | null;
 			/** @description `user` or `ofx`. */
 			source: string;
+			status: components['schemas']['CheckStatus'];
 			/**
 			 * Format: date
 			 * @description The latest date up to this check's on which a check of the same
-			 *     account and commodity matched.
+			 *     account and commodity was resolved.
 			 */
 			verified_through?: string | null;
+			/**
+			 * @description The days searched for postings the bank counted on the other side of
+			 *     `date`, and how many postings they hold.
+			 */
+			window: components['schemas']['Window'];
 		};
 		Balances: {
 			/** @description Every account and commodity whose balance on the date isn't zero. */
@@ -1614,7 +1654,6 @@ export interface components {
 			| 'sign_flipped'
 			| 'subset'
 			| 'transposition'
-			| 'near_duplicate'
 			| 'multiple_of_nine';
 		CandidateSplit: {
 			position: number;
@@ -1643,6 +1682,11 @@ export interface components {
 			/** @description Whose passkey a registration makes; none when signing in. */
 			user?: string | null;
 		};
+		/**
+		 * @description Where a check stands.
+		 * @enum {string}
+		 */
+		CheckStatus: 'matches' | 'resolved' | 'ambiguous' | 'open' | 'too_busy';
 		CommitReady: {
 			/** @description The imports you saw as ready. */
 			ids: string[];
@@ -2388,7 +2432,7 @@ export interface components {
 				account_id: string;
 				/** @description What the bank showed. */
 				amount: string;
-				/** @description For a mismatch, on a single check only. */
+				/** @description For a check not resolved, on a single check only. */
 				candidates?: components['schemas']['Candidate'][] | null;
 				/** Format: uuid */
 				commodity_id: string;
@@ -2402,21 +2446,37 @@ export interface components {
 				id: string;
 				/** @description The ledger's balance at the end of `date`, signed like `amount`. */
 				ledger: string;
-				matches: boolean;
+				/**
+				 * @description The adjustments with *Reconciliation* on this account, commodity and
+				 *     day (design §3).
+				 */
+				reconciled: components['schemas']['CandidateSplit'][];
 				/**
 				 * Format: date
-				 * @description For a mismatch: candidates were searched after this date (the last
-				 *     verified date before the check), or from the beginning if absent.
+				 * @description For a check not resolved: candidates were searched after this date
+				 *     (the last verified date before the check), or from the beginning if
+				 *     absent.
 				 */
 				searched_after?: string | null;
+				/**
+				 * @description For a resolved check: the postings the bank counted on the other side
+				 *     of `date` (dated up to it but not counted, or after it but counted).
+				 */
+				shifted?: components['schemas']['CandidateSplit'][] | null;
 				/** @description `user` or `ofx`. */
 				source: string;
+				status: components['schemas']['CheckStatus'];
 				/**
 				 * Format: date
 				 * @description The latest date up to this check's on which a check of the same
-				 *     account and commodity matched.
+				 *     account and commodity was resolved.
 				 */
 				verified_through?: string | null;
+				/**
+				 * @description The days searched for postings the bank counted on the other side of
+				 *     `date`, and how many postings they hold.
+				 */
+				window: components['schemas']['Window'];
 			}[];
 			/** @description Pass as `cursor` to get the next page; absent on the last page. */
 			next_cursor?: string | null;
@@ -2842,6 +2902,17 @@ export interface components {
 			 *     checked, or refused.
 			 */
 			skipped?: string | null;
+		};
+		/**
+		 * @description The difference the user saw, so a ledger that moved since isn't
+		 *     adjusted blindly.
+		 */
+		Reconcile: {
+			/**
+			 * @description The check's `difference` as last read.
+			 * @example 0.03
+			 */
+			difference: string;
 		};
 		RefreshRequest: {
 			/**
@@ -3575,6 +3646,13 @@ export interface components {
 			/** @description Server version. */
 			version: string;
 		};
+		Window: {
+			/** Format: date */
+			from: string;
+			postings: number;
+			/** Format: date */
+			to: string;
+		};
 	};
 	responses: never;
 	parameters: never;
@@ -4164,6 +4242,8 @@ export interface operations {
 			query?: {
 				account_id?: string;
 				commodity_id?: string;
+				/** @description Only checks that aren't resolved. */
+				open?: boolean;
 				/** @description Items per page (default 100, max 500). */
 				limit?: number;
 				/** @description `next_cursor` from the previous page. Opaque. */
@@ -4294,6 +4374,90 @@ export interface operations {
 			};
 			/** @description Precondition Failed */
 			412: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	balance_checks_reconcile: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Reconcile'];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BalanceCheck'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Not open, the difference changed, a later check is resolved, or the month is closed */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	balance_checks_unreconcile: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BalanceCheck'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Not reconciled, a later check is resolved, or the month is closed */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

@@ -26,6 +26,7 @@ from exchequer_sdk.api.imports import (
 from exchequer_sdk.api.parties import parties_list
 from exchequer_sdk.api.transactions import transactions_get
 from exchequer_sdk.models import (
+    CheckStatus,
     Committed,
     Decision,
     Import,
@@ -198,12 +199,12 @@ def committed_lines(c: Committed, names: Names) -> list[str]:
     out = [f"  {c.added} added ({c.transfers} transfers of a pair), {c.omitted} omitted"]
     for b in c.balance_checks:
         account = names.accounts.get(b.account_id, "?")
-        if b.matches:
-            out.append(f"  {account}: balance {b.amount} on {b.date} matches")
+        if b.status in (CheckStatus.MATCHES, CheckStatus.RESOLVED):
+            out.append(f"  {account}: balance {b.amount} on {b.date}, {b.status.value}")
         else:
             out.append(
                 f"  {account}: the bank says {b.amount} on {b.date}, the ledger {b.ledger} "
-                f"(off by {b.difference})"
+                f"(off by {b.difference}); `exchequer checks` lists it until it's resolved"
             )
     return out
 

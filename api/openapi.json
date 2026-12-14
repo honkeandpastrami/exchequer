@@ -869,6 +869,15 @@
             }
           },
           {
+            "name": "open",
+            "in": "query",
+            "description": "Only checks that aren't resolved.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "Items per page (default 100, max 500).",
@@ -911,7 +920,7 @@
         "tags": [
           "balance-checks"
         ],
-        "summary": "Record what the bank shows and compare it with the ledger. A mismatch\ncomes with candidate explanations.",
+        "summary": "Record what the bank shows and compare it with the ledger. A check not\nresolved comes with candidate explanations.",
         "operationId": "balance_checks_create",
         "requestBody": {
           "content": {
@@ -979,7 +988,7 @@
         "tags": [
           "balance-checks"
         ],
-        "summary": "One balance check, with candidate explanations if it doesn't match.",
+        "summary": "One balance check, with candidate explanations if it isn't resolved.",
         "operationId": "balance_checks_get",
         "parameters": [
           {
@@ -1069,6 +1078,128 @@
           },
           "412": {
             "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/balance-checks/{id}/reconcile": {
+      "post": {
+        "tags": [
+          "balance-checks"
+        ],
+        "summary": "Books an adjustment with *Reconciliation* on the check's day (design §3)\nso the ledger equals the bank's figure, and returns the check.",
+        "operationId": "balance_checks_reconcile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reconcile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceCheck"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not open, the difference changed, a later check is resolved, or the month is closed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "balance-checks"
+        ],
+        "summary": "Deletes the check's adjustments with *Reconciliation*, and returns the\ncheck.",
+        "operationId": "balance_checks_unreconcile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceCheck"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not reconciled, a later check is resolved, or the month is closed",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7233,7 +7364,9 @@
           "created_at",
           "ledger",
           "difference",
-          "matches"
+          "status",
+          "window",
+          "reconciled"
         ],
         "properties": {
           "account_id": {
@@ -7252,7 +7385,7 @@
             "items": {
               "$ref": "#/components/schemas/Candidate"
             },
-            "description": "For a mismatch, on a single check only."
+            "description": "For a check not resolved, on a single check only."
           },
           "commodity_id": {
             "type": "string",
@@ -7278,8 +7411,12 @@
             "type": "string",
             "description": "The ledger's balance at the end of `date`, signed like `amount`."
           },
-          "matches": {
-            "type": "boolean"
+          "reconciled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CandidateSplit"
+            },
+            "description": "The adjustments with *Reconciliation* on this account, commodity and\nday (design §3)."
           },
           "searched_after": {
             "type": [
@@ -7287,11 +7424,24 @@
               "null"
             ],
             "format": "date",
-            "description": "For a mismatch: candidates were searched after this date (the last\nverified date before the check), or from the beginning if absent."
+            "description": "For a check not resolved: candidates were searched after this date\n(the last verified date before the check), or from the beginning if\nabsent."
+          },
+          "shifted": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CandidateSplit"
+            },
+            "description": "For a resolved check: the postings the bank counted on the other side\nof `date` (dated up to it but not counted, or after it but counted)."
           },
           "source": {
             "type": "string",
             "description": "`user` or `ofx`."
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus"
           },
           "verified_through": {
             "type": [
@@ -7299,7 +7449,11 @@
               "null"
             ],
             "format": "date",
-            "description": "The latest date up to this check's on which a check of the same\naccount and commodity matched."
+            "description": "The latest date up to this check's on which a check of the same\naccount and commodity was resolved."
+          },
+          "window": {
+            "$ref": "#/components/schemas/Window",
+            "description": "The days searched for postings the bank counted on the other side of\n`date`, and how many postings they hold."
           }
         }
       },
@@ -7414,7 +7568,6 @@
           "sign_flipped",
           "subset",
           "transposition",
-          "near_duplicate",
           "multiple_of_nine"
         ]
       },
@@ -7492,6 +7645,17 @@
             "description": "Whose passkey a registration makes; none when signing in."
           }
         }
+      },
+      "CheckStatus": {
+        "type": "string",
+        "description": "Where a check stands.",
+        "enum": [
+          "matches",
+          "resolved",
+          "ambiguous",
+          "open",
+          "too_busy"
+        ]
       },
       "CommitReady": {
         "type": "object",
@@ -9272,7 +9436,9 @@
                 "created_at",
                 "ledger",
                 "difference",
-                "matches"
+                "status",
+                "window",
+                "reconciled"
               ],
               "properties": {
                 "account_id": {
@@ -9291,7 +9457,7 @@
                   "items": {
                     "$ref": "#/components/schemas/Candidate"
                   },
-                  "description": "For a mismatch, on a single check only."
+                  "description": "For a check not resolved, on a single check only."
                 },
                 "commodity_id": {
                   "type": "string",
@@ -9317,8 +9483,12 @@
                   "type": "string",
                   "description": "The ledger's balance at the end of `date`, signed like `amount`."
                 },
-                "matches": {
-                  "type": "boolean"
+                "reconciled": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CandidateSplit"
+                  },
+                  "description": "The adjustments with *Reconciliation* on this account, commodity and\nday (design §3)."
                 },
                 "searched_after": {
                   "type": [
@@ -9326,11 +9496,24 @@
                     "null"
                   ],
                   "format": "date",
-                  "description": "For a mismatch: candidates were searched after this date (the last\nverified date before the check), or from the beginning if absent."
+                  "description": "For a check not resolved: candidates were searched after this date\n(the last verified date before the check), or from the beginning if\nabsent."
+                },
+                "shifted": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "$ref": "#/components/schemas/CandidateSplit"
+                  },
+                  "description": "For a resolved check: the postings the bank counted on the other side\nof `date` (dated up to it but not counted, or after it but counted)."
                 },
                 "source": {
                   "type": "string",
                   "description": "`user` or `ofx`."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/CheckStatus"
                 },
                 "verified_through": {
                   "type": [
@@ -9338,7 +9521,11 @@
                     "null"
                   ],
                   "format": "date",
-                  "description": "The latest date up to this check's on which a check of the same\naccount and commodity matched."
+                  "description": "The latest date up to this check's on which a check of the same\naccount and commodity was resolved."
+                },
+                "window": {
+                  "$ref": "#/components/schemas/Window",
+                  "description": "The days searched for postings the bank counted on the other side of\n`date`, and how many postings they hold."
                 }
               }
             }
@@ -10505,6 +10692,21 @@
             "description": "Why it wasn't committed: gone, no longer ready, changed since it was\nchecked, or refused."
           }
         }
+      },
+      "Reconcile": {
+        "type": "object",
+        "description": "The difference the user saw, so a ledger that moved since isn't\nadjusted blindly.",
+        "required": [
+          "difference"
+        ],
+        "properties": {
+          "difference": {
+            "type": "string",
+            "description": "The check's `difference` as last read.",
+            "example": "0.03"
+          }
+        },
+        "additionalProperties": false
       },
       "RefreshRequest": {
         "type": "object",
@@ -12223,6 +12425,28 @@
           "version": {
             "type": "string",
             "description": "Server version."
+          }
+        }
+      },
+      "Window": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "postings"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "postings": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
           }
         }
       }
