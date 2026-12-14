@@ -349,6 +349,55 @@ async fn reconcile_and_undo(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
+async fn reconciling_twice_books_once(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let c = check(
+        &h,
+        &pool,
+        json!({ "account_id": h.alex_checking, "date": "2026-10-10", "amount": "0.05" }),
+    )
+    .await;
+    let url = format!(
+        "/api/v1/balance-checks/{}/reconcile",
+        c["id"].as_str().unwrap()
+    );
+    let body = json!({ "difference": "-0.05" });
+    let post = |key: &str| {
+        call(&pool, "POST", &url)
+            .token(&h.t)
+            .header("Idempotency-Key", key)
+            .json(body.clone())
+            .send()
+    };
+    let reconciled = |r: &common::Response| r.body["reconciled"].as_array().map(Vec::len);
+
+    // Two at once: one books it, the other finds it done.
+    let (a, b) = tokio::join!(post("first"), post("second"));
+    let mut codes = [a.status, b.status];
+    codes.sort();
+    assert_eq!(
+        codes,
+        [StatusCode::OK, StatusCode::CONFLICT],
+        "{} {}",
+        a.body,
+        b.body
+    );
+
+    // A retry with the first key gets the first answer back.
+    let first = if a.status == StatusCode::OK {
+        "first"
+    } else {
+        "second"
+    };
+    let again = post(first).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    let got = h
+        .send(&pool, "GET", &url.replace("/reconcile", ""), None)
+        .await;
+    assert_eq!(reconciled(&got), Some(1), "{}", got.body);
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
 async fn cards_show_owed_as_positive(pool: PgPool) {
     let h = H::new(&pool).await;
     let store = ("counterparty_id", h.store.as_str());

@@ -139,6 +139,8 @@
 					? await api.DELETE('/api/v1/balance-checks/{id}/reconcile', params)
 					: await api.POST('/api/v1/balance-checks/{id}/reconcile', {
 							...params,
+							// A retry gets the first answer back (design §5).
+							headers: { 'Idempotency-Key': crypto.randomUUID() },
 							body: { difference: c.difference }
 						})
 			);

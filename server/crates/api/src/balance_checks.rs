@@ -683,6 +683,11 @@ async fn reconcile(
     Json(req): Json<Reconcile>,
 ) -> Result<axum::Json<BalanceCheck>, Problem> {
     let mut tx = state.pool.begin().await?;
+    // One change at a time per check: a second request waits, then finds it
+    // done.
+    if !store::balance_checks::lock(&mut *tx, id).await? {
+        return Err(Problem::not_found());
+    }
     let row = one(&mut tx, id).await?;
     let h = history(&mut tx, row.account_id, row.commodity_id).await?;
     let before = output(&mut tx, row.clone(), &h, false).await?;
@@ -737,6 +742,11 @@ async fn unreconcile(
     Path(id): Path<Uuid>,
 ) -> Result<axum::Json<BalanceCheck>, Problem> {
     let mut tx = state.pool.begin().await?;
+    // One change at a time per check: a second request waits, then finds it
+    // done.
+    if !store::balance_checks::lock(&mut *tx, id).await? {
+        return Err(Problem::not_found());
+    }
     let row = one(&mut tx, id).await?;
     let h = history(&mut tx, row.account_id, row.commodity_id).await?;
     let this = h

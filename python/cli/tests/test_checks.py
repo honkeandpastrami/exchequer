@@ -64,7 +64,8 @@ def server(found: list[dict] = CHECKS) -> tuple[AuthenticatedClient, list[str]]:
 
     def handle(req: httpx.Request) -> httpx.Response:
         path = req.url.path.removeprefix("/x/api/v1")
-        asked.append(f"{req.method} {path}?{req.url.query.decode()} {req.content.decode()}")
+        key = "key" if "idempotency-key" in req.headers else "no-key"
+        asked.append(f"{req.method} {path}?{req.url.query.decode()} {key} {req.content.decode()}")
         if path.endswith("/reconcile"):
             return reconcile(req.method, path)
         if path == "/balance-checks":
@@ -122,7 +123,7 @@ def test_reconcile_sends_the_difference_shown():
     client, asked = server()
     said = checks.reconcile(client, "0012")
     assert said == "Reconciled Alex · Card to 40.00 USD on 2026-10-12."
-    assert asked[1].endswith('{"difference":"25.00"}')
+    assert asked[1].endswith(' key {"difference":"25.00"}')
 
 
 def test_undo():

@@ -87,6 +87,17 @@ pub async fn list(
     .await
 }
 
+/// Locks the check until the transaction ends, so changes made for it
+/// (reconciling, undoing) run one at a time. False if there's no such check.
+pub async fn lock(db: impl PgExecutor<'_>, id: Uuid) -> Result<bool, sqlx::Error> {
+    Ok(
+        sqlx::query_scalar!("SELECT id FROM balance_check WHERE id = $1 FOR UPDATE", id)
+            .fetch_optional(db)
+            .await?
+            .is_some(),
+    )
+}
+
 pub async fn delete(db: impl PgExecutor<'_>, id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query!("DELETE FROM balance_check WHERE id = $1", id)
         .execute(db)
