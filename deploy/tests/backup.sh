@@ -79,7 +79,7 @@ set -- "$work/backups"/*
 dump=$1
 [ -n "$(find "$dump" -perm 600)" ] || fail "the dump is readable by others: $(ls -l "$dump")"
 name=$(basename "$dump")
-expected_suffix=$(printf -- '-v%04d.dump' "$latest")
+expected_suffix=-v$(printf '%04d' "$latest").dump
 case $name in
     exchequer-[0-9]*T[0-9]*Z"$expected_suffix") ;;
     *) fail "unexpected dump name $name" ;;
