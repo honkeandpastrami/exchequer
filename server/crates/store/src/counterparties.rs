@@ -80,6 +80,13 @@ pub async fn cash(db: impl PgExecutor<'_>) -> Result<Option<Uuid>, sqlx::Error> 
         .await
 }
 
+/// The built-in Reconciliation.
+pub async fn reconciliation(db: impl PgExecutor<'_>) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!("SELECT id FROM counterparty WHERE system = 'reconciliation'")
+        .fetch_optional(db)
+        .await
+}
+
 pub async fn delete(db: impl PgExecutor<'_>, id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query!("DELETE FROM counterparty WHERE id = $1", id)
         .execute(db)

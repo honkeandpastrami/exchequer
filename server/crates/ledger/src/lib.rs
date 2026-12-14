@@ -12,6 +12,7 @@ pub mod ids;
 pub mod month;
 pub mod party;
 pub mod query;
+pub mod resolution;
 pub mod settlement;
 pub mod transaction;
 pub mod valuation;

@@ -43,7 +43,6 @@ export const candidateReasons: Record<Schemas['CandidateReason'], string> = {
 	sign_flipped: 'Recorded with the wrong sign',
 	subset: 'Together equal to the difference',
 	transposition: 'Two digits swapped',
-	near_duplicate: 'Same amount twice in a few days',
 	multiple_of_nine: 'The difference is a multiple of 9, the mark of swapped digits'
 };
 

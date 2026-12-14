@@ -88,8 +88,8 @@ pub struct Parsed {
     /// Each transaction's `DTPOSTED` as written, by FITID in file order:
     /// `ofx-rs` reads a time without a zone as UTC, losing that it had none.
     pub posted: HashMap<String, Vec<String>>,
-    /// Every `DTASOF` (balance dates) as written, in file order.
-    pub as_of: Vec<String>,
+    /// `DTSERVER` as written: when the bank produced the file.
+    pub server: Option<String>,
 }
 
 #[derive(Debug)]
@@ -116,13 +116,13 @@ impl std::error::Error for Error {}
 /// regardless of the header.
 pub fn parse(bytes: Vec<u8>) -> Result<Parsed, Error> {
     let text = String::from_utf8(bytes).map_err(Error::Encoding)?;
-    let (stripped, extensions, posted, as_of) = lift_extensions(&text);
+    let (stripped, extensions, posted, server) = lift_extensions(&text);
     let document = ofx_rs::parse(&escape(&stripped)).map_err(Error::Ofx)?;
     Ok(Parsed {
         document,
         extensions,
         posted,
-        as_of,
+        server,
     })
 }
 
@@ -213,12 +213,14 @@ fn decode_entities(s: &str) -> String {
 }
 
 /// Removes unknown tags (and their values) from inside every `<STMTTRN>`,
-/// returning the cleaned text and the removed fields keyed by FITID.
+/// returning the cleaned text, the removed fields keyed by FITID, and the
+/// dates `ofx-rs` reads lossily as written: each `DTPOSTED` by FITID and
+/// `DTSERVER`.
 type Lifted = (
     String,
     HashMap<String, Vec<Extension>>,
     HashMap<String, Vec<String>>,
-    Vec<String>,
+    Option<String>,
 );
 
 fn lift_extensions(text: &str) -> Lifted {
@@ -226,7 +228,7 @@ fn lift_extensions(text: &str) -> Lifted {
     let mut extensions: HashMap<String, Vec<Extension>> = HashMap::new();
     let mut posted: HashMap<String, Vec<String>> = HashMap::new();
     let mut dtposted: Option<String> = None;
-    let mut as_of: Vec<String> = Vec::new();
+    let mut server: Option<String> = None;
     let mut in_trn = false;
     let mut fitid: Option<String> = None;
     let mut pending: Vec<Extension> = Vec::new();
@@ -261,8 +263,8 @@ fn lift_extensions(text: &str) -> Lifted {
         if in_trn && !is_end && name == "FITID" {
             fitid = Some(decode_entities(after[..value_len].trim()));
         }
-        if !is_end && name == "DTASOF" {
-            as_of.push(after[..value_len].trim().to_owned());
+        if !is_end && name == "DTSERVER" && server.is_none() {
+            server = Some(after[..value_len].trim().to_owned());
         }
         if in_trn && !is_end && name == "DTPOSTED" {
             dtposted = Some(after[..value_len].trim().to_owned());
@@ -287,7 +289,7 @@ fn lift_extensions(text: &str) -> Lifted {
         record_posted(&mut posted, fitid.as_ref(), dtposted);
         flush(&mut extensions, fitid, &mut pending);
     }
-    (out, extensions, posted, as_of)
+    (out, extensions, posted, server)
 }
 
 fn record_posted(

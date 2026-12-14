@@ -13,7 +13,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
-from exchequer_cli import config, tokens
+from exchequer_cli import checks, config, tokens
 from exchequer_cli.imports import ApiError, Importer
 from exchequer_cli.login import login as sign_in
 from exchequer_cli.prices import refresh
@@ -199,7 +199,7 @@ def prices_refresh(a: argparse.Namespace) -> int:
     return 1 if r.errors and not r.stored else 0
 
 
-def _tokens(run: Callable[[AuthenticatedClient], int]) -> int:
+def _signed_in(run: Callable[[AuthenticatedClient], int]) -> int:
     def call() -> int:
         cfg = config.load()
         with _client(cfg) as client:
@@ -215,7 +215,7 @@ def tokens_create(a: argparse.Namespace) -> int:
         print(t.token)
         return 0
 
-    return _tokens(run)
+    return _signed_in(run)
 
 
 def tokens_revoke(a: argparse.Namespace) -> int:
@@ -223,7 +223,7 @@ def tokens_revoke(a: argparse.Namespace) -> int:
         print(f"Revoked {tokens.revoke(c, a.token).name}.")
         return 0
 
-    return _tokens(run)
+    return _signed_in(run)
 
 
 def sessions_sign_out(a: argparse.Namespace) -> int:
@@ -238,7 +238,7 @@ def sessions_sign_out(a: argparse.Namespace) -> int:
         print(f"Signed out {tokens.short(s)}.")
         return 0
 
-    return _tokens(run)
+    return _signed_in(run)
 
 
 def revoke_all(a: argparse.Namespace) -> int:
@@ -253,7 +253,7 @@ def revoke_all(a: argparse.Namespace) -> int:
         print(f"Revoked {n} tokens. Run exchequer login to sign this CLI in again.")
         return 0
 
-    return _tokens(run)
+    return _signed_in(run)
 
 
 def _group(parent: Any, name: str, help: str) -> Any:
@@ -367,13 +367,32 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--to", dest="end", help="Last day, YYYY-MM-DD; default today.")
     p.add_argument("--value-in", default="USD", help="Prices in this commodity.")
 
+    p = _command(
+        commands,
+        "checks",
+        lambda a: _signed_in(lambda c: _print(checks.table(c, everything=a.everything))),
+        "List balance checks that aren't resolved: the bank's figure against the ledger.",
+    )
+    p.add_argument("--all", dest="everything", action="store_true", help="Resolved ones too.")
+
+    p = _command(
+        commands,
+        "reconcile",
+        lambda a: _signed_in(
+            lambda c: _print([(checks.undo if a.undo else checks.reconcile)(c, a.check)])
+        ),
+        "Adjust the ledger to an open check's bank figure, on its day.",
+    )
+    p.add_argument("check", help="Its ID, as `checks` shows it.")
+    p.add_argument("--undo", action="store_true", help="Delete the check's reconciliation.")
+
     toks = _group(
         commands, "tokens", "Scripts' tokens (design §10). Browsers and CLIs are sessions."
     )
     p = _command(
         toks,
         "list",
-        lambda a: _tokens(lambda c: _print(tokens.table(c, everything=a.everything))),
+        lambda a: _signed_in(lambda c: _print(tokens.table(c, everything=a.everything))),
         "List scripts' tokens still working: whose, created, last used, expires.",
     )
     p.add_argument(
@@ -401,7 +420,7 @@ def parser() -> argparse.ArgumentParser:
     _command(
         sessions,
         "list",
-        lambda _: _tokens(lambda c: _print(tokens.sessions(c))),
+        lambda _: _signed_in(lambda c: _print(tokens.sessions(c))),
         "List sessions: whose, signed in with what, when, and from where.",
     )
     p = _command(

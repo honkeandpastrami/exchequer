@@ -128,3 +128,35 @@ pub async fn postings(
         .map(|r| (r.transaction_id, r.position, r.date, r.quantity))
         .collect())
 }
+
+/// The splits between `account` and the built-in Reconciliation in
+/// `commodity`, dated from `from` to `to`: (transaction, position, date).
+pub async fn reconciliations(
+    db: impl PgExecutor<'_>,
+    account: Uuid,
+    commodity: Uuid,
+    from: Date,
+    to: Date,
+) -> Result<Vec<(Uuid, i16, Date)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT s.transaction_id, s.position, t.date
+           FROM split s
+           JOIN transaction t ON t.id = s.transaction_id
+           JOIN counterparty c ON c.id IN (s.from_counterparty_id, s.to_counterparty_id)
+           WHERE c.system = 'reconciliation'
+             AND $1 IN (s.from_account_id, s.to_account_id)
+             AND $2 IN (s.from_commodity_id, s.to_commodity_id)
+             AND t.date BETWEEN $3 AND $4
+           ORDER BY t.date, s.transaction_id, s.position"#,
+        account,
+        commodity,
+        from,
+        to,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.transaction_id, r.position, r.date))
+        .collect())
+}

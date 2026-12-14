@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { transactionsPath } from '#lib/filters.ts';
-	import { all, api, ok } from '#lib/api/client.ts';
+	import { all, api, ok, type Schemas } from '#lib/api/client.ts';
 	import Amount from '#lib/components/Amount.svelte';
+	import CheckMark, { verified } from '#lib/components/CheckMark.svelte';
+	import NoValue from '#lib/components/NoValue.svelte';
 	import Failure from '#lib/components/Failure.svelte';
 	import Worth from '#lib/components/Worth.svelte';
 	import DateStepper from '#lib/components/dates/DateStepper.svelte';
@@ -16,7 +18,7 @@
 	let showArchived = $state(false);
 
 	async function load(date: string, showArchived: boolean) {
-		const [parties, commodities, accounts, balances] = await Promise.all([
+		const [parties, commodities, accounts, balances, checks] = await Promise.all([
 			all((query) => api.GET('/api/v1/parties', { params: { query } })),
 			all((query) => api.GET('/api/v1/commodities', { params: { query } })),
 			all((query) => api.GET('/api/v1/accounts', { params: { query } })),
@@ -25,10 +27,22 @@
 					params: { query: { date, value_in: SETTLEMENT_CODE } }
 				})
 				.then(ok)
-				.then(fetched)
+				.then(fetched),
+			all((query) => api.GET('/api/v1/balance-checks', { params: { query } }))
 		]);
 		const groups = groupBalances(parties, commodities, accounts, balances.balances, showArchived);
-		return { groups, valued: mixed(groups, SETTLEMENT_CODE) };
+		return { groups, valued: mixed(groups, SETTLEMENT_CODE), checks: standing(checks) };
+	}
+
+	/** The check that stands for each account's: its latest open one, else its latest. */
+	function standing(checks: Schemas['BalanceCheck'][]): Record<string, Schemas['BalanceCheck']> {
+		const out: Record<string, Schemas['BalanceCheck']> = {};
+		// Newest first: the first seen is the latest.
+		for (const c of checks) {
+			const was = out[c.account_id];
+			if (was === undefined || (verified(was.status) && !verified(c.status))) out[c.account_id] = c;
+		}
+		return out;
 	}
 
 	/** The transactions a balance adds up: everything on these accounts up to the date. */
@@ -63,7 +77,7 @@
 {/await}
 
 {#if data.value}
-	{@const { groups, valued } = data.value}
+	{@const { groups, valued, checks } = data.value}
 	{#each groups as g (g.owner.id)}
 		<section class="owner">
 			<h2>{g.owner.name} <span class="muted kind">{partyKinds[g.owner.kind]}</span></h2>
@@ -72,7 +86,7 @@
 					<thead>
 						<tr>
 							<th>Account</th><th class="kind-col">Kind</th><th class="num">Balance</th>
-							{#if valued}<th class="num">In {SETTLEMENT_CODE}</th>{/if}<th></th>
+							{#if valued}<th class="num">In {SETTLEMENT_CODE}</th>{/if}<th>Balance checks</th>
 						</tr>
 					</thead>
 					{#each g.sections as sec (sec.holding)}
@@ -103,7 +117,11 @@
 										</td>
 									{/if}
 									<td class="check">
-										<a href={resolve(`/checks?account=${r.account.id}`)}>Check</a>
+										<a href={resolve(`/checks?account=${r.account.id}`)}>
+											{#if checks[r.account.id]}<CheckMark
+													check={checks[r.account.id]}
+												/>{:else}<NoValue kind="none" />{/if}
+										</a>
 									</td>
 								</tr>
 							{/each}
@@ -222,7 +240,12 @@
 	}
 	td.check {
 		width: 1%;
+		white-space: nowrap;
 		font-size: var(--text-sm);
+	}
+	/* A tag in a link is underlined like the link (a tag is a box of its own). */
+	td.check a :global(.tag) {
+		text-decoration: underline;
 	}
 	.scroll {
 		overflow-x: auto;

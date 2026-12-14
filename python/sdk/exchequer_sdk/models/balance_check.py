@@ -8,10 +8,13 @@ from uuid import UUID
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..models.check_status import CheckStatus
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.candidate import Candidate
+    from ..models.candidate_split import CandidateSplit
+    from ..models.window import Window
 
 
 T = TypeVar("T", bound="BalanceCheck")
@@ -29,14 +32,21 @@ class BalanceCheck:
         difference (str): `ledger − amount`.
         id (UUID):
         ledger (str): The ledger's balance at the end of `date`, signed like `amount`.
-        matches (bool):
+        reconciled (list[CandidateSplit]): The adjustments with *Reconciliation* on this account, commodity and
+            day (design §3).
         source (str): `user` or `ofx`.
-        candidates (list[Candidate] | None | Unset): For a mismatch, on a single check only.
-        searched_after (datetime.date | None | Unset): For a mismatch: candidates were searched after this date (the
-            last
-            verified date before the check), or from the beginning if absent.
+        status (CheckStatus): Where a check stands.
+        window (Window):
+        candidates (list[Candidate] | None | Unset): For a check not resolved, on a single check only.
+        searched_after (datetime.date | None | Unset): For a check not resolved: candidates were searched after this
+            date
+            (the last verified date before the check), or from the beginning if
+            absent.
+        shifted (list[CandidateSplit] | None | Unset): For a resolved check: the postings the bank counted on the other
+            side
+            of `date` (dated up to it but not counted, or after it but counted).
         verified_through (datetime.date | None | Unset): The latest date up to this check's on which a check of the same
-            account and commodity matched.
+            account and commodity was resolved.
     """
 
     account_id: UUID
@@ -47,10 +57,13 @@ class BalanceCheck:
     difference: str
     id: UUID
     ledger: str
-    matches: bool
+    reconciled: list[CandidateSplit]
     source: str
+    status: CheckStatus
+    window: Window
     candidates: list[Candidate] | None | Unset = UNSET
     searched_after: datetime.date | None | Unset = UNSET
+    shifted: list[CandidateSplit] | None | Unset = UNSET
     verified_through: datetime.date | None | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -71,9 +84,16 @@ class BalanceCheck:
 
         ledger = self.ledger
 
-        matches = self.matches
+        reconciled = []
+        for reconciled_item_data in self.reconciled:
+            reconciled_item = reconciled_item_data.to_dict()
+            reconciled.append(reconciled_item)
 
         source = self.source
+
+        status = self.status.value
+
+        window = self.window.to_dict()
 
         candidates: list[dict[str, Any]] | None | Unset
         if isinstance(self.candidates, Unset):
@@ -95,6 +115,18 @@ class BalanceCheck:
         else:
             searched_after = self.searched_after
 
+        shifted: list[dict[str, Any]] | None | Unset
+        if isinstance(self.shifted, Unset):
+            shifted = UNSET
+        elif isinstance(self.shifted, list):
+            shifted = []
+            for shifted_type_0_item_data in self.shifted:
+                shifted_type_0_item = shifted_type_0_item_data.to_dict()
+                shifted.append(shifted_type_0_item)
+
+        else:
+            shifted = self.shifted
+
         verified_through: None | str | Unset
         if isinstance(self.verified_through, Unset):
             verified_through = UNSET
@@ -115,14 +147,18 @@ class BalanceCheck:
                 "difference": difference,
                 "id": id,
                 "ledger": ledger,
-                "matches": matches,
+                "reconciled": reconciled,
                 "source": source,
+                "status": status,
+                "window": window,
             }
         )
         if candidates is not UNSET:
             field_dict["candidates"] = candidates
         if searched_after is not UNSET:
             field_dict["searched_after"] = searched_after
+        if shifted is not UNSET:
+            field_dict["shifted"] = shifted
         if verified_through is not UNSET:
             field_dict["verified_through"] = verified_through
 
@@ -131,6 +167,8 @@ class BalanceCheck:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.candidate import Candidate  # noqa: PLC0415
+        from ..models.candidate_split import CandidateSplit  # noqa: PLC0415
+        from ..models.window import Window  # noqa: PLC0415
 
         d = dict(src_dict)
         account_id = UUID(d.pop("account_id"))
@@ -149,9 +187,18 @@ class BalanceCheck:
 
         ledger = d.pop("ledger")
 
-        matches = d.pop("matches")
+        reconciled = []
+        _reconciled = d.pop("reconciled")
+        for reconciled_item_data in _reconciled:
+            reconciled_item = CandidateSplit.from_dict(reconciled_item_data)
+
+            reconciled.append(reconciled_item)
 
         source = d.pop("source")
+
+        status = CheckStatus(d.pop("status"))
+
+        window = Window.from_dict(d.pop("window"))
 
         def _parse_candidates(data: object) -> list[Candidate] | None | Unset:
             if data is None:
@@ -192,6 +239,28 @@ class BalanceCheck:
 
         searched_after = _parse_searched_after(d.pop("searched_after", UNSET))
 
+        def _parse_shifted(data: object) -> list[CandidateSplit] | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                shifted_type_0 = []
+                _shifted_type_0 = data
+                for shifted_type_0_item_data in _shifted_type_0:
+                    shifted_type_0_item = CandidateSplit.from_dict(shifted_type_0_item_data)
+
+                    shifted_type_0.append(shifted_type_0_item)
+
+                return shifted_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[CandidateSplit] | None | Unset, data)
+
+        shifted = _parse_shifted(d.pop("shifted", UNSET))
+
         def _parse_verified_through(data: object) -> datetime.date | None | Unset:
             if data is None:
                 return data
@@ -218,10 +287,13 @@ class BalanceCheck:
             difference=difference,
             id=id,
             ledger=ledger,
-            matches=matches,
+            reconciled=reconciled,
             source=source,
+            status=status,
+            window=window,
             candidates=candidates,
             searched_after=searched_after,
+            shifted=shifted,
             verified_through=verified_through,
         )
 

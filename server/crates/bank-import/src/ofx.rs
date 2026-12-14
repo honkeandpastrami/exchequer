@@ -23,8 +23,6 @@ struct Written {
     date: Date,
     /// Seconds since the epoch, when the value names its zone.
     instant: Option<i64>,
-    /// Seconds since the epoch reading it as UTC, as `ofx-rs` does.
-    as_utc: i64,
 }
 
 fn written(raw: &str) -> Option<Written> {
@@ -50,11 +48,7 @@ fn written(raw: &str) -> Option<Written> {
             Some(as_utc - offset)
         }
     };
-    Some(Written {
-        date,
-        instant,
-        as_utc,
-    })
+    Some(Written { date, instant })
 }
 
 /// The server's date for an OFX date-time. `fallback`: what `ofx-rs` read,
@@ -97,16 +91,20 @@ impl Reader<'_> {
             .collect()
     }
 
+    /// The balance, dated when the bank produced the file (`DTSERVER`).
+    /// Some banks stamp the balance (`DTASOF`) with the statement's last day
+    /// although its amount is from the day the file was downloaded.
     fn ledger(&self, b: Option<&ofx_rs::aggregates::LedgerBalance>) -> Option<LedgerBalance> {
         b.map(|b| {
-            let read = b.as_of().as_offset_date_time();
-            // The written form whose reading matches what ofx-rs read.
-            let raw = self.parsed.as_of.iter().find(|r| {
-                written(r).is_some_and(|w| w.instant.unwrap_or(w.as_utc) == read.unix_timestamp())
-            });
+            let read = self
+                .parsed
+                .document
+                .signon()
+                .date_time_server()
+                .as_offset_date_time();
             LedgerBalance {
                 amount: Amount::from_decimal(b.amount().as_decimal()),
-                date: local_date(raw.map(String::as_str), read, self.zone),
+                date: local_date(self.parsed.server.as_deref(), read, self.zone),
             }
         })
     }

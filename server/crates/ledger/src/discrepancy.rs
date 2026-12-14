@@ -1,6 +1,6 @@
 //! The deterministic discrepancy finder (design §7.1, step 1).
 //!
-//! When a balance check doesn't match, the difference `ledger − bank` is
+//! When a balance check isn't resolved, the difference `ledger − bank` is
 //! explained by searching the account's postings in the window since its
 //! last verified date. Every candidate says why it was suggested; nothing is
 //! changed. The AI explanation (step 6) builds on these candidates.
@@ -37,8 +37,6 @@ pub enum Reason {
     Subset,
     /// Two adjacent digits swapped in one posting would explain it.
     Transposition,
-    /// Two postings of the same amount a few days apart.
-    NearDuplicate,
     /// The difference is a multiple of 9 (in the smallest unit), the mark of
     /// a transposition typo; no single posting accounts for it.
     MultipleOfNine,
@@ -51,7 +49,8 @@ pub struct Candidate {
     pub sources: Vec<SplitRef>,
 }
 
-/// Days around a date that count as "near" for duplicates and boundaries.
+/// Days around a date that count as "near" for duplicates and boundaries,
+/// and the window a check's resolution searches ([`crate::resolution`]).
 pub const NEAR_DAYS: i64 = 3;
 /// Larger windows skip the subset search (it grows with the cube).
 pub const SUBSET_LIMIT: usize = 400;
@@ -160,21 +159,6 @@ pub fn candidates(entries: &[Entry], date: Date, difference: Amount, scale: u32)
                 reason: Reason::MultipleOfNine,
                 sources: Vec::new(),
             });
-        }
-    }
-
-    // Same amount twice within a few days, whatever the difference.
-    for (i, a) in inside.iter().enumerate() {
-        for b in &inside[i + 1..] {
-            if a.quantity == b.quantity
-                && (a.date - b.date).abs() <= near
-                && a.quantity != difference
-            {
-                out.push(Candidate {
-                    reason: Reason::NearDuplicate,
-                    sources: vec![a.source, b.source],
-                });
-            }
         }
     }
 

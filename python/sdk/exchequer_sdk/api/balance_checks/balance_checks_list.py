@@ -14,6 +14,7 @@ def _get_kwargs(
     *,
     account_id: UUID | Unset = UNSET,
     commodity_id: UUID | Unset = UNSET,
+    open_: bool | Unset = UNSET,
     limit: int | Unset = UNSET,
     cursor: str | Unset = UNSET,
 ) -> dict[str, Any]:
@@ -29,6 +30,8 @@ def _get_kwargs(
     if not isinstance(commodity_id, Unset):
         json_commodity_id = str(commodity_id)
     params["commodity_id"] = json_commodity_id
+
+    params["open"] = open_
 
     params["limit"] = limit
 
@@ -71,6 +74,7 @@ def sync_detailed(
     client: AuthenticatedClient,
     account_id: UUID | Unset = UNSET,
     commodity_id: UUID | Unset = UNSET,
+    open_: bool | Unset = UNSET,
     limit: int | Unset = UNSET,
     cursor: str | Unset = UNSET,
 ) -> Response[PageBalanceCheck]:
@@ -79,6 +83,7 @@ def sync_detailed(
     Args:
         account_id (UUID | Unset):
         commodity_id (UUID | Unset):
+        open_ (bool | Unset):
         limit (int | Unset):
         cursor (str | Unset):
 
@@ -93,6 +98,7 @@ def sync_detailed(
     kwargs = _get_kwargs(
         account_id=account_id,
         commodity_id=commodity_id,
+        open_=open_,
         limit=limit,
         cursor=cursor,
     )
@@ -109,6 +115,7 @@ def sync(
     client: AuthenticatedClient,
     account_id: UUID | Unset = UNSET,
     commodity_id: UUID | Unset = UNSET,
+    open_: bool | Unset = UNSET,
     limit: int | Unset = UNSET,
     cursor: str | Unset = UNSET,
 ) -> PageBalanceCheck | None:
@@ -117,6 +124,7 @@ def sync(
     Args:
         account_id (UUID | Unset):
         commodity_id (UUID | Unset):
+        open_ (bool | Unset):
         limit (int | Unset):
         cursor (str | Unset):
 
@@ -132,6 +140,7 @@ def sync(
         client=client,
         account_id=account_id,
         commodity_id=commodity_id,
+        open_=open_,
         limit=limit,
         cursor=cursor,
     ).parsed
@@ -142,6 +151,7 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
     account_id: UUID | Unset = UNSET,
     commodity_id: UUID | Unset = UNSET,
+    open_: bool | Unset = UNSET,
     limit: int | Unset = UNSET,
     cursor: str | Unset = UNSET,
 ) -> Response[PageBalanceCheck]:
@@ -150,6 +160,7 @@ async def asyncio_detailed(
     Args:
         account_id (UUID | Unset):
         commodity_id (UUID | Unset):
+        open_ (bool | Unset):
         limit (int | Unset):
         cursor (str | Unset):
 
@@ -164,6 +175,7 @@ async def asyncio_detailed(
     kwargs = _get_kwargs(
         account_id=account_id,
         commodity_id=commodity_id,
+        open_=open_,
         limit=limit,
         cursor=cursor,
     )
@@ -178,6 +190,7 @@ async def asyncio(
     client: AuthenticatedClient,
     account_id: UUID | Unset = UNSET,
     commodity_id: UUID | Unset = UNSET,
+    open_: bool | Unset = UNSET,
     limit: int | Unset = UNSET,
     cursor: str | Unset = UNSET,
 ) -> PageBalanceCheck | None:
@@ -186,6 +199,7 @@ async def asyncio(
     Args:
         account_id (UUID | Unset):
         commodity_id (UUID | Unset):
+        open_ (bool | Unset):
         limit (int | Unset):
         cursor (str | Unset):
 
@@ -202,6 +216,7 @@ async def asyncio(
             client=client,
             account_id=account_id,
             commodity_id=commodity_id,
+            open_=open_,
             limit=limit,
             cursor=cursor,
         )

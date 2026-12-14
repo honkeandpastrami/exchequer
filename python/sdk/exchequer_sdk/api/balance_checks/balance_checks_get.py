@@ -59,7 +59,7 @@ def sync_detailed(
     *,
     client: AuthenticatedClient,
 ) -> Response[BalanceCheck | Problem]:
-    """One balance check, with candidate explanations if it doesn't match.
+    """One balance check, with candidate explanations if it isn't resolved.
 
     Args:
         id (UUID):
@@ -88,7 +88,7 @@ def sync(
     *,
     client: AuthenticatedClient,
 ) -> BalanceCheck | Problem | None:
-    """One balance check, with candidate explanations if it doesn't match.
+    """One balance check, with candidate explanations if it isn't resolved.
 
     Args:
         id (UUID):
@@ -112,7 +112,7 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
 ) -> Response[BalanceCheck | Problem]:
-    """One balance check, with candidate explanations if it doesn't match.
+    """One balance check, with candidate explanations if it isn't resolved.
 
     Args:
         id (UUID):
@@ -139,7 +139,7 @@ async def asyncio(
     *,
     client: AuthenticatedClient,
 ) -> BalanceCheck | Problem | None:
-    """One balance check, with candidate explanations if it doesn't match.
+    """One balance check, with candidate explanations if it isn't resolved.
 
     Args:
         id (UUID):

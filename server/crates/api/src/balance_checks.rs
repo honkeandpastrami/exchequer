@@ -1,17 +1,22 @@
 //! `/api/v1/balance-checks` (design §7.1): the balance the bank shows for
-//! an account on a date, compared with the ledger. A match marks the account
-//! verified through that date; a mismatch comes with candidate explanations
-//! from the deterministic discrepancy finder, searched since the last
-//! verified date.
+//! an account on a date, compared with the ledger every time it's read. A
+//! check is resolved when the ledger matches on the day, or when postings
+//! near the day account for the difference ([`ledger::resolution`]); a
+//! resolved check marks the account verified through its date. An open one
+//! comes with candidate explanations from the deterministic discrepancy
+//! finder, searched since the last verified date.
 //!
 //! Amounts are as the bank shows them: for credit cards and mortgages the
 //! amount owed is positive. They're stored in the ledger's sign.
+
+use std::collections::HashMap;
 
 use axum::Extension;
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use ledger::discrepancy::{self, Entry, Reason};
+use ledger::resolution::{self, Resolution};
 use ledger::settlement::SplitRef;
 use ledger::{Amount, TransactionId};
 use serde::{Deserialize, Serialize};
@@ -29,14 +34,17 @@ use crate::auth::Principal;
 use crate::common::audit;
 use crate::conventions::{IfMatch, Page, etag};
 use crate::problem::{Json, Path, Problem, Query};
+use crate::transactions::{Leg, NewTransaction, batch_for, create_in, delete_one};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list, create))
         .routes(routes!(get, delete))
+        .routes(routes!(reconcile, unreconcile))
 }
 
-/// Checks never change; their ETag is fixed.
+/// A check's own fields never change (its status is computed on read); its
+/// ETag is fixed.
 const VERSION: i64 = 1;
 
 // ------------------------------------------------------------- Schemas ----
@@ -52,6 +60,16 @@ pub struct NewBalanceCheck {
     /// As the bank shows it (owed amounts positive on cards and mortgages).
     #[schema(value_type = String, example = "1234.56")]
     amount: Amount,
+}
+
+/// The difference the user saw, so a ledger that moved since isn't
+/// adjusted blindly.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Reconcile {
+    /// The check's `difference` as last read.
+    #[schema(value_type = String, example = "0.03")]
+    difference: Amount,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
@@ -71,8 +89,6 @@ pub enum CandidateReason {
     Subset,
     /// Two adjacent digits swapped in one posting.
     Transposition,
-    /// Two postings of the same amount a few days apart.
-    NearDuplicate,
     /// The difference is a multiple of 9 in the smallest unit, typical of a
     /// transposition typo.
     MultipleOfNine,
@@ -87,10 +103,40 @@ impl From<Reason> for CandidateReason {
             Reason::SignFlipped => Self::SignFlipped,
             Reason::Subset => Self::Subset,
             Reason::Transposition => Self::Transposition,
-            Reason::NearDuplicate => Self::NearDuplicate,
             Reason::MultipleOfNine => Self::MultipleOfNine,
         }
     }
+}
+
+/// Where a check stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckStatus {
+    /// The ledger equals the bank's figure on the day.
+    Matches,
+    /// Postings near the day, counted on the other side of it by the bank,
+    /// account for the difference (`shifted`).
+    Resolved,
+    /// Several different sets of postings near the day account for it.
+    Ambiguous,
+    /// Nothing accounts for it yet.
+    Open,
+    /// Nothing simple accounts for it and too many postings are near the day
+    /// to search.
+    TooBusy,
+}
+
+impl CheckStatus {
+    fn verified(self) -> bool {
+        matches!(self, Self::Matches | Self::Resolved)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub struct Window {
+    from: Date,
+    to: Date,
+    postings: usize,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -125,16 +171,27 @@ pub struct BalanceCheck {
     /// `ledger − amount`.
     #[schema(value_type = String)]
     difference: Amount,
-    matches: bool,
+    status: CheckStatus,
+    /// The days searched for postings the bank counted on the other side of
+    /// `date`, and how many postings they hold.
+    window: Window,
+    /// For a resolved check: the postings the bank counted on the other side
+    /// of `date` (dated up to it but not counted, or after it but counted).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shifted: Option<Vec<CandidateSplit>>,
+    /// The adjustments with *Reconciliation* on this account, commodity and
+    /// day (design §3).
+    reconciled: Vec<CandidateSplit>,
     /// The latest date up to this check's on which a check of the same
-    /// account and commodity matched.
+    /// account and commodity was resolved.
     #[serde(skip_serializing_if = "Option::is_none")]
     verified_through: Option<Date>,
-    /// For a mismatch: candidates were searched after this date (the last
-    /// verified date before the check), or from the beginning if absent.
+    /// For a check not resolved: candidates were searched after this date
+    /// (the last verified date before the check), or from the beginning if
+    /// absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     searched_after: Option<Date>,
-    /// For a mismatch, on a single check only.
+    /// For a check not resolved, on a single check only.
     #[serde(skip_serializing_if = "Option::is_none")]
     candidates: Option<Vec<Candidate>>,
 }
@@ -144,6 +201,8 @@ pub struct BalanceCheck {
 pub struct ListParams {
     account_id: Option<Uuid>,
     commodity_id: Option<Uuid>,
+    /// Only checks that aren't resolved.
+    open: Option<bool>,
     /// Items per page (default 100, max 500).
     limit: Option<u32>,
     /// `next_cursor` from the previous page. Opaque.
@@ -184,60 +243,116 @@ async fn scale_of(db: &mut PgConnection, commodity: Uuid) -> Result<u32, Problem
     u32::try_from(c.precision).map_err(|_| Problem::internal())
 }
 
-/// Every check of the account and commodity, oldest first, with whether it
-/// matches.
-async fn history(db: &mut PgConnection, row: &CheckRow) -> Result<Vec<(Date, bool)>, Problem> {
-    let mut all: Vec<(Date, bool)> = store::balance_checks::list(
+/// One check's status, and the postings it found shifted.
+#[derive(Debug, Clone)]
+struct Standing {
+    id: Uuid,
+    date: Date,
+    status: CheckStatus,
+    window: Window,
+    shifted: Vec<SplitRef>,
+    reconciled: Vec<SplitRef>,
+}
+
+/// Every check of the account and commodity, oldest first, with its status:
+/// one query for the checks, one for the postings around all of them.
+async fn history(
+    db: &mut PgConnection,
+    account: Uuid,
+    commodity: Uuid,
+) -> Result<Vec<Standing>, Problem> {
+    let mut checks = store::balance_checks::list(
         &mut *db,
         None,
-        Some(row.account_id),
-        Some(row.commodity_id),
+        Some(account),
+        Some(commodity),
         None,
         i64::MAX,
     )
-    .await?
-    .into_iter()
-    .map(|c| (c.date, c.ledger == c.balance))
-    .collect();
-    all.reverse();
-    Ok(all)
+    .await?;
+    checks.reverse();
+    let (Some(first), Some(last)) = (checks.first(), checks.last()) else {
+        return Ok(Vec::new());
+    };
+    let near = Duration::days(discrepancy::NEAR_DAYS);
+    let entries = entries(
+        store::balance_checks::postings(
+            &mut *db,
+            account,
+            commodity,
+            Some(first.date - near - Duration::days(1)),
+            last.date + near,
+        )
+        .await?,
+    )?;
+    let reconciliations = store::balance_checks::reconciliations(
+        &mut *db,
+        account,
+        commodity,
+        first.date - near,
+        last.date + near,
+    )
+    .await?;
+    // An adjustment is the user's, never one the bank counted on another day.
+    let entries: Vec<Entry> = entries
+        .into_iter()
+        .filter(|e| {
+            !reconciliations.iter().any(|r| {
+                r.0 == *e.source.transaction.as_uuid()
+                    && usize::try_from(r.1).is_ok_and(|p| p == e.source.position)
+            })
+        })
+        .collect();
+    let scale = scale_of(db, commodity).await?;
+    checks
+        .iter()
+        .map(|c| {
+            let window: Vec<Entry> = entries
+                .iter()
+                .filter(|e| (e.date - c.date).abs() <= near)
+                .cloned()
+                .collect();
+            let r = resolution::resolve(
+                Amount::from_decimal(c.ledger),
+                Amount::from_decimal(c.balance),
+                c.date,
+                &window,
+                scale,
+            );
+            let (status, shifted) = match r {
+                Resolution::Matches => (CheckStatus::Matches, Vec::new()),
+                Resolution::Resolved { shifted } => (CheckStatus::Resolved, shifted),
+                Resolution::Ambiguous => (CheckStatus::Ambiguous, Vec::new()),
+                Resolution::Open => (CheckStatus::Open, Vec::new()),
+                Resolution::TooBusy => (CheckStatus::TooBusy, Vec::new()),
+            };
+            Ok(Standing {
+                id: c.id,
+                date: c.date,
+                status,
+                window: Window {
+                    from: c.date - near,
+                    to: c.date + near,
+                    postings: window.len(),
+                },
+                shifted,
+                reconciled: reconciliations
+                    .iter()
+                    .filter(|r| r.2 == c.date)
+                    .map(|r| {
+                        Ok(SplitRef {
+                            transaction: TransactionId::from_uuid(r.0),
+                            position: usize::try_from(r.1).map_err(|_| Problem::internal())?,
+                        })
+                    })
+                    .collect::<Result<_, Problem>>()?,
+            })
+        })
+        .collect()
 }
 
-/// The API form of a stored check, with candidates if asked for.
-async fn output(
-    db: &mut PgConnection,
-    row: CheckRow,
-    with_candidates: bool,
-) -> Result<BalanceCheck, Problem> {
-    let owed = owed_positive(&account_kind(db, row.account_id).await?);
-    let scale = scale_of(db, row.commodity_id).await?;
-    let matches = row.ledger == row.balance;
-    let checks = history(db, &row).await?;
-    let verified_through = checks
-        .iter()
-        .filter(|(d, ok)| *ok && *d <= row.date)
-        .map(|(d, _)| *d)
-        .max();
-    let searched_after = checks
-        .iter()
-        .filter(|(d, ok)| *ok && *d < row.date)
-        .map(|(d, _)| *d)
-        .max();
-    let difference = Amount::from_decimal(row.ledger)
-        .checked_sub(Amount::from_decimal(row.balance))
-        .map_err(|_| Problem::internal())?;
-
-    let candidates = if with_candidates && !matches {
-        let until = row.date + Duration::days(discrepancy::NEAR_DAYS);
-        let entries = store::balance_checks::postings(
-            &mut *db,
-            row.account_id,
-            row.commodity_id,
-            searched_after,
-            until,
-        )
-        .await?
-        .into_iter()
+fn entries(rows: Vec<(Uuid, i16, Date, rust_decimal::Decimal)>) -> Result<Vec<Entry>, Problem> {
+    rows.into_iter()
         .map(|(t, p, date, q)| {
             Ok(Entry {
                 source: SplitRef {
@@ -248,20 +363,63 @@ async fn output(
                 quantity: Amount::from_decimal(q),
             })
         })
-        .collect::<Result<Vec<_>, Problem>>()?;
+        .collect()
+}
+
+fn split(s: SplitRef) -> CandidateSplit {
+    CandidateSplit {
+        transaction_id: *s.transaction.as_uuid(),
+        position: s.position,
+    }
+}
+
+/// The API form of a stored check, given its account's `history`, with
+/// candidates if asked for.
+async fn output(
+    db: &mut PgConnection,
+    row: CheckRow,
+    history: &[Standing],
+    with_candidates: bool,
+) -> Result<BalanceCheck, Problem> {
+    let owed = owed_positive(&account_kind(db, row.account_id).await?);
+    let scale = scale_of(db, row.commodity_id).await?;
+    let this = history
+        .iter()
+        .find(|s| s.id == row.id)
+        .ok_or_else(Problem::internal)?;
+    let verified_through = history
+        .iter()
+        .filter(|s| s.status.verified() && s.date <= row.date)
+        .map(|s| s.date)
+        .max();
+    let searched_after = history
+        .iter()
+        .filter(|s| s.status.verified() && s.date < row.date)
+        .map(|s| s.date)
+        .max();
+    let difference = Amount::from_decimal(row.ledger)
+        .checked_sub(Amount::from_decimal(row.balance))
+        .map_err(|_| Problem::internal())?;
+
+    let open = !this.status.verified();
+    let candidates = if with_candidates && open {
+        let until = row.date + Duration::days(discrepancy::NEAR_DAYS);
+        let entries = entries(
+            store::balance_checks::postings(
+                &mut *db,
+                row.account_id,
+                row.commodity_id,
+                searched_after,
+                until,
+            )
+            .await?,
+        )?;
         Some(
             discrepancy::candidates(&entries, row.date, difference, scale)
                 .into_iter()
                 .map(|c| Candidate {
                     reason: c.reason.into(),
-                    splits: c
-                        .sources
-                        .into_iter()
-                        .map(|s| CandidateSplit {
-                            transaction_id: *s.transaction.as_uuid(),
-                            position: s.position,
-                        })
-                        .collect(),
+                    splits: c.sources.into_iter().map(split).collect(),
                 })
                 .collect(),
         )
@@ -279,9 +437,13 @@ async fn output(
         created_at: row.created_at,
         ledger: scaled(shown(Amount::from_decimal(row.ledger), owed), scale),
         difference: scaled(shown(difference, owed), scale),
-        matches,
+        status: this.status,
+        window: this.window,
+        shifted: (this.status == CheckStatus::Resolved)
+            .then(|| this.shifted.iter().copied().map(split).collect()),
+        reconciled: this.reconciled.iter().copied().map(split).collect(),
         verified_through,
-        searched_after: (!matches).then_some(searched_after).flatten(),
+        searched_after: open.then_some(searched_after).flatten(),
         candidates,
     })
 }
@@ -315,26 +477,37 @@ async fn list(
 ) -> Result<axum::Json<Page<BalanceCheck>>, Problem> {
     let after = p.cursor.as_deref().map(parse_cursor).transpose()?;
     let limit = i64::from(p.limit.unwrap_or(100).clamp(1, 500));
+    let only_open = p.open.unwrap_or(false);
     let mut conn = state.pool.acquire().await?;
+    // Open checks are found by status, after the query: read them all.
     let rows = store::balance_checks::list(
         &mut *conn,
         None,
         p.account_id,
         p.commodity_id,
         after,
-        limit + 1,
+        if only_open { i64::MAX } else { limit + 1 },
     )
     .await?;
+    let mut histories: HashMap<(Uuid, Uuid), Vec<Standing>> = HashMap::new();
     let mut items = Vec::with_capacity(rows.len());
     for r in rows {
-        items.push(output(&mut conn, r, false).await?);
+        let key = (r.account_id, r.commodity_id);
+        if let std::collections::hash_map::Entry::Vacant(e) = histories.entry(key) {
+            e.insert(history(&mut conn, key.0, key.1).await?);
+        }
+        let h = histories.get(&key).ok_or_else(Problem::internal)?;
+        let check = output(&mut conn, r, h, false).await?;
+        if !only_open || !check.status.verified() {
+            items.push(check);
+        }
     }
     Ok(axum::Json(Page::from_rows(items, limit, |c| {
         format!("{}_{}", c.date, c.id)
     })))
 }
 
-/// One balance check, with candidate explanations if it doesn't match.
+/// One balance check, with candidate explanations if it isn't resolved.
 #[utoipa::path(get, path = "/balance-checks/{id}", tag = "balance-checks", security(("bearer" = [])),
     params(("id" = Uuid, Path)),
     responses((status = OK, body = BalanceCheck, headers(("ETag" = String))),
@@ -342,12 +515,13 @@ async fn list(
 async fn get(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Problem> {
     let mut conn = state.pool.acquire().await?;
     let row = one(&mut conn, id).await?;
-    let check = output(&mut conn, row, true).await?;
+    let h = history(&mut conn, row.account_id, row.commodity_id).await?;
+    let check = output(&mut conn, row, &h, true).await?;
     Ok((StatusCode::OK, etag(VERSION), axum::Json(check)).into_response())
 }
 
-/// Record what the bank shows and compare it with the ledger. A mismatch
-/// comes with candidate explanations.
+/// Record what the bank shows and compare it with the ledger. A check not
+/// resolved comes with candidate explanations.
 #[utoipa::path(post, path = "/balance-checks", tag = "balance-checks", security(("bearer" = [])),
     request_body = NewBalanceCheck,
     responses((status = CREATED, body = BalanceCheck, headers(("ETag" = String), ("Location" = String))),
@@ -397,7 +571,8 @@ async fn create(
     )
     .await?;
     let row = one(&mut tx, id).await?;
-    let check = output(&mut tx, row, true).await?;
+    let h = history(&mut tx, row.account_id, row.commodity_id).await?;
+    let check = output(&mut tx, row, &h, true).await?;
     let mut logged = check.clone();
     logged.candidates = None;
     audit(
@@ -435,7 +610,8 @@ async fn delete(
     }
     let mut tx = state.pool.begin().await?;
     let row = one(&mut tx, id).await?;
-    let before = output(&mut tx, row, false).await?;
+    let h = history(&mut tx, row.account_id, row.commodity_id).await?;
+    let before = output(&mut tx, row, &h, false).await?;
     store::balance_checks::delete(&mut *tx, id).await?;
     audit(
         &mut tx,
@@ -452,8 +628,8 @@ async fn delete(
 }
 
 /// Records a balance a bank file reported (`source`, e.g. `ofx`), signed as
-/// the ledger signs it, and returns the check, with candidates if it
-/// doesn't match.
+/// the ledger signs it, and returns the check, with candidates if it isn't
+/// resolved.
 pub(crate) async fn record(
     db: &mut PgConnection,
     principal: Principal,
@@ -475,7 +651,8 @@ pub(crate) async fn record(
     )
     .await?;
     let row = one(&mut *db, id).await?;
-    let check = output(&mut *db, row, true).await?;
+    let h = history(&mut *db, row.account_id, row.commodity_id).await?;
+    let check = output(&mut *db, row, &h, true).await?;
     let mut logged = check.clone();
     logged.candidates = None;
     audit(
@@ -489,4 +666,106 @@ pub(crate) async fn record(
     )
     .await?;
     Ok(check)
+}
+
+/// Books an adjustment with *Reconciliation* on the check's day (design §3)
+/// so the ledger equals the bank's figure, and returns the check.
+#[utoipa::path(post, path = "/balance-checks/{id}/reconcile", tag = "balance-checks", security(("bearer" = [])),
+    params(("id" = Uuid, Path)),
+    request_body = Reconcile,
+    responses((status = OK, body = BalanceCheck),
+              (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
+              (status = CONFLICT, description = "Not open, the difference changed, a later check is resolved, or the month is closed", body = Problem, content_type = "application/problem+json")))]
+async fn reconcile(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Path(id): Path<Uuid>,
+    Json(req): Json<Reconcile>,
+) -> Result<axum::Json<BalanceCheck>, Problem> {
+    let mut tx = state.pool.begin().await?;
+    let row = one(&mut tx, id).await?;
+    let h = history(&mut tx, row.account_id, row.commodity_id).await?;
+    let before = output(&mut tx, row.clone(), &h, false).await?;
+    if before.status != CheckStatus::Open {
+        return Err(Problem::conflict("only an open check can be reconciled"));
+    }
+    if before.difference != req.difference {
+        return Err(Problem::conflict(format!(
+            "the difference is now {}",
+            before.difference
+        )));
+    }
+    if h.iter().any(|s| s.date > row.date && s.status.verified()) {
+        return Err(Problem::conflict(
+            "a later check of this account is resolved; reconciling would break it",
+        ));
+    }
+    let reconciliation = store::counterparties::reconciliation(&mut *tx)
+        .await?
+        .ok_or_else(Problem::internal)?;
+    // What the ledger is missing, in its own sign.
+    let missing = Amount::from_decimal(row.balance)
+        .checked_sub(Amount::from_decimal(row.ledger))
+        .map_err(|_| Problem::internal())?;
+    let size = Amount::from_decimal(missing.as_decimal().abs());
+    let ours = Leg::new(Some(row.account_id), None, row.commodity_id, size);
+    let theirs = Leg::new(None, Some(reconciliation), row.commodity_id, size);
+    let (from, to) = if !missing.is_positive() {
+        (ours, theirs)
+    } else {
+        (theirs, ours)
+    };
+    let adjustment =
+        NewTransaction::single(row.date, "Reconciliation".to_owned(), from, to, None, None);
+    let batch = batch_for(&mut tx, principal, None).await?;
+    create_in(&mut tx, principal, adjustment, batch).await?;
+    let after = settled(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(axum::Json(after))
+}
+
+/// Deletes the check's adjustments with *Reconciliation*, and returns the
+/// check.
+#[utoipa::path(delete, path = "/balance-checks/{id}/reconcile", tag = "balance-checks", security(("bearer" = [])),
+    params(("id" = Uuid, Path)),
+    responses((status = OK, body = BalanceCheck),
+              (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
+              (status = CONFLICT, description = "Not reconciled, a later check is resolved, or the month is closed", body = Problem, content_type = "application/problem+json")))]
+async fn unreconcile(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<BalanceCheck>, Problem> {
+    let mut tx = state.pool.begin().await?;
+    let row = one(&mut tx, id).await?;
+    let h = history(&mut tx, row.account_id, row.commodity_id).await?;
+    let this = h
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or_else(Problem::internal)?;
+    if this.reconciled.is_empty() {
+        return Err(Problem::conflict("this check has no reconciliation"));
+    }
+    if h.iter().any(|s| s.date > row.date && s.status.verified()) {
+        return Err(Problem::conflict(
+            "a later check of this account is resolved; undoing would break it",
+        ));
+    }
+    let mut done: Vec<TransactionId> = Vec::new();
+    for s in &this.reconciled {
+        if !done.contains(&s.transaction) {
+            delete_one(&mut tx, principal, *s.transaction.as_uuid()).await?;
+            done.push(s.transaction);
+        }
+    }
+    let after = settled(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(axum::Json(after))
+}
+
+/// The check as it stands now.
+async fn settled(db: &mut PgConnection, id: Uuid) -> Result<BalanceCheck, Problem> {
+    let row = one(db, id).await?;
+    let h = history(db, row.account_id, row.commodity_id).await?;
+    output(db, row, &h, true).await
 }
