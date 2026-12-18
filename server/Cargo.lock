@@ -142,7 +142,7 @@ dependencies = [
  "axum",
  "axum-extra",
  "bank-import",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ciborium",
  "external-calls",
  "getrandom 0.4.4",
