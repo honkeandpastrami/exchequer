@@ -9,6 +9,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::time::{Duration, Instant};
 use store::idempotency::Stored;
 use utoipa::{IntoParams, ToSchema};
 
@@ -108,11 +109,18 @@ impl<T> Page<T> {
 
 // --------------------------------------------------------- Idempotency ----
 
-const MAX_BODY: usize = 2 * 1024 * 1024;
+/// The largest request a key covers: an imported file.
+const MAX_BODY: usize = crate::imports::MAX_FILE;
+
+/// How long an identical request waits for the first one to finish before it
+/// gets a 409 and should retry.
+const WAIT: Duration = Duration::from_secs(30);
+const POLL: Duration = Duration::from_millis(100);
 
 /// Middleware: a POST with an `Idempotency-Key` header runs once; retries
-/// with the same key and the same request get the stored response back. The
-/// same key with a different request is an error. Keys are per token and
+/// with the same key and the same request get the stored response back, and
+/// one that arrives while the first is still running waits for it. The same
+/// key with a different request is an error. Keys are per token and
 /// remembered for 24 hours.
 pub async fn idempotency(
     State(state): State<AppState>,
@@ -146,19 +154,53 @@ pub async fn idempotency(
     hasher.update(&bytes);
     let request_hash = hex(&hasher.finalize());
 
-    if let Some(stored) = store::idempotency::find(&state.pool, token, &key).await? {
+    let waiting_since = Instant::now();
+    while !store::idempotency::claim(&state.pool, token, &key, &request_hash).await? {
+        let Some(stored) = store::idempotency::find(&state.pool, token, &key).await? else {
+            // Released or expired since the claim failed: claim it again.
+            continue;
+        };
         if stored.request_hash != request_hash {
             return Err(Problem::invalid(
                 "this Idempotency-Key was already used for a different request",
             ));
         }
-        return Ok(replay(&stored));
+        if stored.status.is_some() {
+            return Ok(replay(&stored));
+        }
+        if waiting_since.elapsed() > WAIT {
+            return Err(Problem::conflict(
+                "a request with this Idempotency-Key is still running; retry later",
+            ));
+        }
+        tokio::time::sleep(POLL).await;
     }
 
-    let res = next
-        .run(Request::from_parts(parts, Body::from(bytes)))
-        .await;
+    // The request runs, and its response is stored, even if the client goes
+    // away meanwhile: otherwise the claim would outlive it and block retries.
+    let req = Request::from_parts(parts, Body::from(bytes));
+    let pool = state.pool.clone();
+    let run = tokio::spawn(async move {
+        let res = next.run(req).await;
+        let stored = store_response(&pool, token, &key, res).await;
+        if stored.is_err() {
+            store::idempotency::release(&pool, token, &key).await?;
+        }
+        stored
+    });
+    run.await.map_err(|_| Problem::internal())?
+}
+
+/// Stores a response for its key, unless it is a server error: the retry of
+/// one of those runs again.
+async fn store_response(
+    pool: &sqlx::PgPool,
+    token: ledger::TokenId,
+    key: &str,
+    res: Response,
+) -> Result<Response, Problem> {
     if res.status().is_server_error() {
+        store::idempotency::release(pool, token, key).await?;
         return Ok(res);
     }
     let (res_parts, res_body) = res.into_parts();
@@ -170,19 +212,16 @@ pub async fn idempotency(
     } else {
         Some(serde_json::from_slice(&res_bytes).map_err(|_| Problem::internal())?)
     };
-    let stored = Stored {
-        request_hash,
-        status: i16::try_from(res_parts.status.as_u16()).map_err(|_| Problem::internal())?,
-        body,
-    };
-    store::idempotency::save(&state.pool, token, &key, &stored).await?;
-    store::idempotency::prune(&state.pool).await?;
+    let status = i16::try_from(res_parts.status.as_u16()).map_err(|_| Problem::internal())?;
+    store::idempotency::finish(pool, token, key, status, body.as_ref()).await?;
+    store::idempotency::prune(pool).await?;
     Ok(Response::from_parts(res_parts, Body::from(res_bytes)))
 }
 
 fn replay(stored: &Stored) -> Response {
-    let status = u16::try_from(stored.status)
-        .ok()
+    let status = stored
+        .status
+        .and_then(|s| u16::try_from(s).ok())
         .and_then(|s| StatusCode::from_u16(s).ok())
         .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let mut res = match &stored.body {

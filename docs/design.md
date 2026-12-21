@@ -286,8 +286,8 @@ on migrated history (§11).
   registered with its spec entry), versioned under `/api/v1`, and committed; clients and
   SDKs are generated from it. The resources are what the spec lists.
 - **Conventions every resource shares:** cursor pagination; `If-Match`/ETag on edits, so
-  two edits can't overwrite each other; idempotency keys on POSTs, so clients can retry;
-  errors as RFC 9457 Problem Details naming the rule that was broken.
+  two edits can't overwrite each other; idempotency keys on POSTs, which the clients send
+  and retry with, so nothing is done twice; errors as RFC 9457 Problem Details naming the rule that was broken.
 - Amounts travel as decimal strings (§19.1).
 
 ## 6. Component: import pipeline

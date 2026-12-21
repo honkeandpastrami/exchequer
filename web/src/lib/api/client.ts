@@ -3,6 +3,7 @@
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { components, paths } from './schema';
 import { session, signOut } from '../session.svelte';
+import { idempotentFetch } from './idempotent';
 
 export type Schemas = components['schemas'];
 export type Problem = Schemas['Problem'];
@@ -24,7 +25,10 @@ const auth: Middleware = {
 	}
 };
 
-export const api = createClient<paths>({ baseUrl: baseUrl() });
+export const api = createClient<paths>({
+	baseUrl: baseUrl(),
+	fetch: (request) => idempotentFetch(request)
+});
 api.use(auth);
 
 export class ApiError extends Error {
