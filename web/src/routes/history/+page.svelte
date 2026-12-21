@@ -8,10 +8,14 @@
 	import { api, ok, type Schemas } from '#lib/api/client.ts';
 	import Failure from '#lib/components/Failure.svelte';
 	import PageHeading from '#lib/components/PageHeading.svelte';
+	import Quantities from '#lib/components/Quantities.svelte';
+	import RowStatus from '#lib/components/RowStatus.svelte';
 	import Section from '#lib/components/Section.svelte';
+	import TransactionRow from '#lib/components/TransactionRow.svelte';
+	import Values from '#lib/components/Values.svelte';
 	import { hashQuery } from '#lib/query.ts';
 	import { reference, type Reference } from '#lib/reference.ts';
-	import { describe, operationTime } from '#lib/views/history.ts';
+	import { rowOf } from '#lib/views/history.ts';
 
 	type Operation = Schemas['Operation'];
 
@@ -66,15 +70,6 @@
 			busy[op.id] = false;
 		}
 	}
-
-	/** The transaction an operation changed, if just one, to open it. */
-	function transaction(op: Operation): string | undefined {
-		const ids = new Set(
-			op.changes.filter((c) => c.entity === 'transaction').map((c) => c.entity_id)
-		);
-		const [id] = ids;
-		return ids.size === 1 && op.changes.every((c) => c.entity === 'transaction') ? id : undefined;
-	}
 </script>
 
 <PageHeading>
@@ -84,93 +79,115 @@
 
 {#if entity}
 	<p class="showing">
-		One item’s history
+		One transaction’s history
 		<button type="button" class="quiet" onclick={() => goto(resolve('/history'))}>Show all</button>
 	</p>
 {/if}
 
 <Section label="History" tag="section">
-	{#if ref}
-		{@const r = ref}
-		<ol class="feed">
+	<div class="table">
+		{#if ref}
+			{@const r = ref}
 			{#each items as op (op.id)}
-				{@const d = describe(op, r)}
-				{@const tx = transaction(op)}
-				<li class:undone={!!op.undone}>
-					<p class="title"><strong>{d.title}</strong></p>
-					{#if d.lines.length}
-						<ul class="lines">
-							{#each d.lines as line, i (i)}<li>{line}</li>{/each}
-						</ul>
-					{/if}
-					<p class="muted when">
-						{op.by ?? 'The server'} · {operationTime(op.at)}
-						{#if op.undone}
-							· undone by {op.undone.by ?? 'the server'}, {operationTime(op.undone.at)}
-						{/if}
-					</p>
-					<div class="actions">
-						{#if op.undoable}
-							<button type="button" disabled={busy[op.id]} onclick={() => undo(op)}>
-								{busy[op.id] ? 'Undoing…' : 'Undo'}
-							</button>
-						{:else if !op.undone && op.not_undoable}
-							<span class="muted">Can’t be undone: {op.not_undoable}</span>
-						{/if}
-						{#if tx && !entity}
-							<a href={resolve(`/history?entity=${tx}`)}>This transaction’s history</a>
-						{/if}
-					</div>
-					{#if failed[op.id]}<Failure error={failed[op.id]} />{/if}
-				</li>
+				{@render entry(op, r)}
 			{:else}
-				{#if !loading && !failure}<p class="muted">Nothing to undo.</p>{/if}
+				{#if !loading && !failure}<p class="muted none">Nothing to undo.</p>{/if}
 			{/each}
-		</ol>
-	{/if}
-	{#if failure}
-		<Failure error={failure} />
-	{:else if loading}
-		<p class="muted">Loading…</p>
-	{:else if next}
-		{@const cursor = next}
-		<p><button class="quiet" onclick={() => load(cursor, entity)}>Load more</button></p>
-	{/if}
+		{/if}
+		{#if failure}
+			<div class="foot"><Failure error={failure} /></div>
+		{:else if loading}
+			<p class="muted foot">Loading…</p>
+		{:else if next}
+			{@const cursor = next}
+			<p class="foot">
+				<button class="quiet" onclick={() => load(cursor, entity)}>Load more</button>
+			</p>
+		{/if}
+	</div>
 </Section>
 
+{#snippet entry(op: Operation, r: Reference)}
+	{@const row = rowOf(op, r)}
+	{#snippet description()}
+		{#if row.noun}<span class="tag">{row.noun}</span>{/if}{row.title}
+	{/snippet}
+	{#snippet amount()}<Quantities items={row.amount} />{/snippet}
+	{#snippet status()}
+		<RowStatus tone={row.tone} state={row.words} words={row.words}>{row.by}</RowStatus>
+		{#if !op.undoable && !op.undone && op.not_undoable}
+			<p class="muted why">Can’t be undone: {op.not_undoable}</p>
+		{/if}
+	{/snippet}
+	{#snippet values()}
+		<Values>
+			{#each row.values as v, i (i)}
+				<dt>{v.name}</dt>
+				<dd>
+					{#if v.from !== undefined}<s class="muted">{v.from}</s>{' → '}{/if}{v.value}
+				</dd>
+				<dd class="aside"></dd>
+			{/each}
+		</Values>
+	{/snippet}
+	{#snippet actions()}
+		<div class="tools">
+			{#if op.undoable}
+				<button class="box" disabled={busy[op.id]} onclick={() => undo(op)}>
+					{busy[op.id] ? 'Undoing…' : 'Undo'}
+				</button>
+			{/if}
+			{#if row.transaction && !entity}
+				<a class="box" href={resolve(`/history?entity=${row.transaction}`)}>History</a>
+			{/if}
+		</div>
+	{/snippet}
+	{#snippet failedForm()}<Failure error={failed[op.id]} />{/snippet}
+	<TransactionRow
+		label="{row.words}: {row.title}, {row.by}"
+		date={row.date}
+		tone={row.tone}
+		muted={!!op.undone}
+		{description}
+		{amount}
+		{status}
+		values={row.values.length ? values : undefined}
+		{actions}
+		form={failed[op.id] ? failedForm : undefined}
+	/>
+{/snippet}
+
 <style>
-	.feed {
-		display: grid;
-		gap: var(--space-4);
-		margin: 0;
-		padding: 0;
-		list-style: none;
+	.table {
+		background: var(--color-surface);
+		border: var(--border-width) solid var(--color-border);
+		border-radius: var(--radius-md);
+		box-shadow: var(--shadow-1);
 	}
-	.title,
-	.when,
-	.showing {
+	.showing,
+	.why {
 		margin: 0;
 	}
 	.showing {
 		margin-bottom: var(--space-3);
 	}
-	.when {
-		font-size: var(--text-sm);
+	.none,
+	.foot {
+		margin: 0;
+		padding: var(--space-3);
 	}
-	.undone .title {
-		text-decoration: line-through;
+	.foot {
+		border-top: var(--border-width) solid var(--color-border);
 	}
-	.lines {
-		margin: var(--space-1) 0;
-		padding-left: var(--space-4);
-		font-size: var(--text-sm);
-		overflow-wrap: anywhere;
+	.tag {
+		margin-right: var(--space-2);
+		padding: 0 var(--space-2);
+		border-radius: var(--radius-sm);
+		background: var(--color-surface-alt);
+		color: var(--color-text-muted);
+		font-size: var(--text-xs);
 	}
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: var(--space-3);
-		margin-top: var(--space-1);
+	a.box {
+		text-decoration: none;
 	}
 </style>
