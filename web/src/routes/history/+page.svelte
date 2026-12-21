@@ -124,7 +124,8 @@
 			{#each row.values as v, i (i)}
 				<dt>{v.name}</dt>
 				<dd>
-					{#if v.from !== undefined}<s class="muted">{v.from}</s>{' → '}{/if}{v.value}
+					{#if v.from !== undefined}<span><s class="muted">{v.from}</s> →</span>{/if}
+					{v.value}
 				</dd>
 				<dd class="aside"></dd>
 			{/each}
