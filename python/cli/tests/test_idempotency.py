@@ -14,7 +14,7 @@ PARTY = {"id": "0b9a3b5e-4d7c-4f0e-9c1d-2a6b8e4f1a3c", "name": "Sam", "kind": "p
 
 @pytest.fixture(autouse=True)
 def no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sdk_client, "_pause", lambda _: 0)
+    monkeypatch.setattr(sdk_client, "_pause_ms", lambda _: 0)
 
 
 def client(*outcomes: int | Exception) -> tuple[AuthenticatedClient, list[str | None]]:

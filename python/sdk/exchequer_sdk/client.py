@@ -39,8 +39,8 @@ def _keyed(request: httpx.Request) -> bool:
     return True
 
 
-def _pause(attempt: int) -> float:
-    return 0.5 * 2 ** (attempt - 1)
+def _pause_ms(attempt: int) -> int:
+    return 500 * 2 ** (attempt - 1)
 
 
 class _Client(httpx.Client):
@@ -60,7 +60,7 @@ class _Client(httpx.Client):
             except httpx.TransportError:
                 if attempt == _TRIES:
                     raise
-            time.sleep(_pause(attempt))
+            time.sleep(_pause_ms(attempt) / 1000)
         raise AssertionError("unreachable")
 
 
@@ -79,7 +79,7 @@ class _AsyncClient(httpx.AsyncClient):
             except httpx.TransportError:
                 if attempt == _TRIES:
                     raise
-            await asyncio.sleep(_pause(attempt))
+            await asyncio.sleep(_pause_ms(attempt) / 1000)
         raise AssertionError("unreachable")
 
 
