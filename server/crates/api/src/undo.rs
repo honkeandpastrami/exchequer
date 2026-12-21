@@ -295,13 +295,7 @@ async fn undo(
             }
             "create" => {
                 unchanged(&mut tx, e).await?;
-                crate::transactions::delete_one(
-                    &mut tx,
-                    principal,
-                    crate::transactions::By::Hand,
-                    e.entity_id,
-                )
-                .await?;
+                crate::transactions::delete_one(&mut tx, principal, e.entity_id).await?;
             }
             _ => {}
         }

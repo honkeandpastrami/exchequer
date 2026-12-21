@@ -68,9 +68,7 @@ def sync_detailed(
     client: AuthenticatedClient,
     body: NewTransaction,
 ) -> Response[Problem | Transaction]:
-    """Create a transaction with its splits. An adjustment (a split with
-    *Opening balances* or *Reconciliation*) only joins a migration batch: a
-    balance check's reconcile makes the rest.
+    """Create a transaction with its splits.
 
     Args:
         body (NewTransaction):
@@ -99,9 +97,7 @@ def sync(
     client: AuthenticatedClient,
     body: NewTransaction,
 ) -> Problem | Transaction | None:
-    """Create a transaction with its splits. An adjustment (a split with
-    *Opening balances* or *Reconciliation*) only joins a migration batch: a
-    balance check's reconcile makes the rest.
+    """Create a transaction with its splits.
 
     Args:
         body (NewTransaction):
@@ -125,9 +121,7 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
     body: NewTransaction,
 ) -> Response[Problem | Transaction]:
-    """Create a transaction with its splits. An adjustment (a split with
-    *Opening balances* or *Reconciliation*) only joins a migration batch: a
-    balance check's reconcile makes the rest.
+    """Create a transaction with its splits.
 
     Args:
         body (NewTransaction):
@@ -154,9 +148,7 @@ async def asyncio(
     client: AuthenticatedClient,
     body: NewTransaction,
 ) -> Problem | Transaction | None:
-    """Create a transaction with its splits. An adjustment (a split with
-    *Opening balances* or *Reconciliation*) only joins a migration batch: a
-    balance check's reconcile makes the rest.
+    """Create a transaction with its splits.
 
     Args:
         body (NewTransaction):

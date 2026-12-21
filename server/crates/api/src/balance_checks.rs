@@ -34,7 +34,7 @@ use crate::auth::Principal;
 use crate::common::audit;
 use crate::conventions::{IfMatch, Page, etag};
 use crate::problem::{Json, Path, Problem, Query};
-use crate::transactions::{By, Leg, NewTransaction, batch_for, create_in, delete_one};
+use crate::transactions::{Leg, NewTransaction, batch_for, create_in, delete_one};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -723,7 +723,7 @@ async fn reconcile(
     let adjustment =
         NewTransaction::single(row.date, "Reconciliation".to_owned(), from, to, None, None);
     let batch = batch_for(&mut tx, principal, None).await?;
-    create_in(&mut tx, principal, By::Server, adjustment, batch).await?;
+    create_in(&mut tx, principal, adjustment, batch).await?;
     let after = settled(&mut tx, id).await?;
     tx.commit().await?;
     Ok(axum::Json(after))
@@ -764,7 +764,7 @@ async fn unreconcile(
     let mut done: Vec<TransactionId> = Vec::new();
     for s in &this.reconciled {
         if !done.contains(&s.transaction) {
-            delete_one(&mut tx, principal, By::Server, *s.transaction.as_uuid()).await?;
+            delete_one(&mut tx, principal, *s.transaction.as_uuid()).await?;
             done.push(s.transaction);
         }
     }
