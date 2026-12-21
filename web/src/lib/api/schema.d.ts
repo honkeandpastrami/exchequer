@@ -377,26 +377,6 @@ export interface paths {
 		patch: operations['counterparties_update'];
 		trace?: never;
 	};
-	'/api/v1/deleted-transactions': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/**
-		 * The transactions that are deleted, most recently deleted first, each as
-		 *     it was. Restore one with `POST /transactions/{id}/restore`.
-		 */
-		get: operations['transactions_deleted'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	'/api/v1/devices/{code}': {
 		parameters: {
 			query?: never;
@@ -425,6 +405,51 @@ export interface paths {
 		put?: never;
 		/** Approve the CLI waiting under this code: it signs in as you. */
 		post: operations['users_approve_device'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/history': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The history: recent operations that deleted something or edited a
+		 *     transaction, newest first, each with everything it changed and whether
+		 *     it can be undone. Operations older than the undo window aren't listed.
+		 */
+		get: operations['history_list'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/history/{id}/undo': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Undo an operation: put back everything it deleted (with what went with
+		 *     it, such as a transaction's splits and bank rows) and every transaction
+		 *     it edited, as they were. All or nothing; refused if something changed
+		 *     since in a way that would be lost, or if what it put back now breaks a
+		 *     rule (a closed month, something it refers to deleted since). The undo is
+		 *     recorded like any change.
+		 */
+		post: operations['history_undo'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1352,26 +1377,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/v1/transactions/{id}/history': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/**
-		 * A transaction's history: every change to it, newest first, each with the
-		 *     transaction before and after. A deleted transaction has one too.
-		 */
-		get: operations['transactions_history'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	'/api/v1/transactions/{id}/imported-rows': {
 		parameters: {
 			query?: never;
@@ -1386,28 +1391,6 @@ export interface paths {
 		get: operations['transactions_imported_rows'];
 		put?: never;
 		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/transactions/{id}/restore': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Put a transaction back as it was before one of its changes: undo an
-		 *     edit, or bring back a deleted transaction with its ID, import batch and
-		 *     bank rows. Nothing else in the ledger changes. Recorded like any edit, so
-		 *     a restore can be undone too.
-		 */
-		post: operations['transactions_restore'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1744,6 +1727,18 @@ export interface components {
 			/** @description Whose passkey a registration makes; none when signing in. */
 			user?: string | null;
 		};
+		/** @description One thing an operation changed. */
+		Change: {
+			action: components['schemas']['ChangeAction'];
+			/** @description As the API showed it after; absent for a delete. */
+			after?: Record<string, never> | null;
+			/** @description As the API showed it before; absent for a create. */
+			before?: Record<string, never> | null;
+			/** @description What was changed: `transaction`, `account`, `category`… */
+			entity: string;
+			/** Format: uuid */
+			entity_id: string;
+		};
 		/** @enum {string} */
 		ChangeAction: 'create' | 'update' | 'delete';
 		/**
@@ -1871,24 +1866,6 @@ export interface components {
 			decision: components['schemas']['Decision'];
 			reason: string;
 			suggester: components['schemas']['Suggester'];
-		};
-		/** @description A transaction that's deleted, as it was when it was deleted. */
-		DeletedTransaction: {
-			/** @description The user whose token deleted it; absent for the server itself. */
-			by?: string | null;
-			/**
-			 * Format: uuid
-			 * @description The delete: pass as `change_id` to restore the transaction as it was.
-			 */
-			change_id: string;
-			/** Format: date-time */
-			deleted_at: string;
-			/**
-			 * Format: uuid
-			 * @description The transaction's ID, which a restore keeps.
-			 */
-			id: string;
-			transaction: components['schemas']['TransactionVersion'];
 		};
 		/** @description Show `user_code` to the user; poll with `device_code` until approved. */
 		DeviceCode: {
@@ -2480,6 +2457,41 @@ export interface components {
 			/** @example 6789 */
 			last4: string;
 		};
+		/** @description Everything one request changed. */
+		Operation: {
+			/** Format: date-time */
+			at: string;
+			/** @description The user whose token made it; absent for the server itself. */
+			by?: string | null;
+			/** @description In the order they were made. */
+			changes: components['schemas']['Change'][];
+			/**
+			 * Format: int64
+			 * @description Pass to `POST /history/{id}/undo`.
+			 */
+			id: number;
+			/** @description Why it can't be undone, when it can't. */
+			not_undoable?: string | null;
+			/** @description Whether `undo` can put it back now. */
+			undoable: boolean;
+			/**
+			 * Format: int64
+			 * @description It is the undo of this operation.
+			 */
+			undoes?: number | null;
+			undone?: components['schemas']['UndoneBy'] | null;
+		};
+		/** @description One page of the history, newest first. */
+		OperationPage: {
+			items: components['schemas']['Operation'][];
+			/** @description Pass as `cursor` to get the next page; absent on the last page. */
+			next_cursor?: string | null;
+			/**
+			 * Format: int32
+			 * @description How many days an operation can be undone.
+			 */
+			undo_days: number;
+		};
 		/** @description One page of results. */
 		Page_Account: {
 			items: {
@@ -2601,28 +2613,6 @@ export interface components {
 				 *     known by this, never by name.
 				 */
 				system?: string | null;
-			}[];
-			/** @description Pass as `cursor` to get the next page; absent on the last page. */
-			next_cursor?: string | null;
-		};
-		/** @description One page of results. */
-		Page_DeletedTransaction: {
-			items: {
-				/** @description The user whose token deleted it; absent for the server itself. */
-				by?: string | null;
-				/**
-				 * Format: uuid
-				 * @description The delete: pass as `change_id` to restore the transaction as it was.
-				 */
-				change_id: string;
-				/** Format: date-time */
-				deleted_at: string;
-				/**
-				 * Format: uuid
-				 * @description The transaction's ID, which a restore keeps.
-				 */
-				id: string;
-				transaction: components['schemas']['TransactionVersion'];
 			}[];
 			/** @description Pass as `cursor` to get the next page; absent on the last page. */
 			next_cursor?: string | null;
@@ -3049,14 +3039,6 @@ export interface components {
 			started_at: string;
 			/** @description Prices stored or replaced. */
 			stored: number;
-		};
-		RestoreRequest: {
-			/**
-			 * Format: uuid
-			 * @description A change from the transaction's history: the transaction is put back
-			 *     as it was just before it.
-			 */
-			change_id: string;
 		};
 		/**
 		 * @description What a row, a statement or an import needs (design §6.7), shown as its
@@ -3623,22 +3605,6 @@ export interface components {
 			splits: components['schemas']['Split'][];
 			tags: string[];
 		};
-		/** @description One change to a transaction. */
-		TransactionChange: {
-			action: components['schemas']['ChangeAction'];
-			after?: components['schemas']['TransactionVersion'] | null;
-			/** Format: date-time */
-			at: string;
-			before?: components['schemas']['TransactionVersion'] | null;
-			/** @description The user whose token made it; absent for the server itself. */
-			by?: string | null;
-			/**
-			 * Format: uuid
-			 * @description Pass as `change_id` to restore the transaction as it was before this
-			 *     change.
-			 */
-			id: string;
-		};
 		/**
 		 * @description Which transactions to list, and what of each counts. Filters combine with
 		 *     AND; repeat a key for alternatives (`kind=income&kind=expense`). `none`
@@ -3703,21 +3669,6 @@ export interface components {
 			 */
 			totals: components['schemas']['CommodityAmount'][];
 		};
-		/**
-		 * @description A transaction as it was at some point: what the audit log kept of it.
-		 *     Versions recorded before a field existed lack it.
-		 */
-		TransactionVersion: {
-			/** Format: date */
-			date: string;
-			description: string;
-			external_refs?: components['schemas']['ExternalRef'][];
-			/** Format: uuid */
-			import_batch_id?: string | null;
-			notes?: string | null;
-			splits: components['schemas']['VersionSplit'][];
-			tags?: string[];
-		};
 		/** @description A transfer pair's other row. */
 		TransferPair: {
 			/** Format: uuid */
@@ -3733,6 +3684,12 @@ export interface components {
 			position: number;
 			/** Format: int32 */
 			statement: number;
+		};
+		/** @description An undo, done or of another operation. */
+		UndoneBy: {
+			/** Format: date-time */
+			at: string;
+			by?: string | null;
 		};
 		/**
 		 * @description A split the settlement couldn't value: neither leg is in USD, and no
@@ -3788,18 +3745,6 @@ export interface components {
 			schema: number;
 			/** @description Server version. */
 			version: string;
-		};
-		VersionSplit: {
-			/** Format: uuid */
-			category_id?: string | null;
-			description?: string | null;
-			from: components['schemas']['Leg'];
-			kind?: components['schemas']['Kind'] | null;
-			/** Format: uuid */
-			purpose_id?: string | null;
-			/** @example 2026-06 */
-			settles?: string | null;
-			to: components['schemas']['Leg'];
 		};
 		Window: {
 			/** Format: date */
@@ -5246,40 +5191,6 @@ export interface operations {
 			};
 		};
 	};
-	transactions_deleted: {
-		parameters: {
-			query?: {
-				/** @description Items per page (default 100, max 500). */
-				limit?: number;
-				/** @description `next_cursor` from the previous page. Opaque. */
-				cursor?: string;
-			};
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Page_DeletedTransaction'];
-				};
-			};
-			/** @description Unprocessable Entity */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
 	users_device: {
 		parameters: {
 			query?: never;
@@ -5360,6 +5271,89 @@ export interface operations {
 			};
 			/** @description No such code, or it expired */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	history_list: {
+		parameters: {
+			query?: {
+				/** @description Only operations that changed this (a transaction, an account…). */
+				entity_id?: string;
+				/** @description Items per page (default 50, max 200). */
+				limit?: number;
+				/** @description `next_cursor` from the previous page. Opaque. */
+				cursor?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OperationPage'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	history_undo: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description No Content */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No such operation in the undo window */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Already undone, changed since, something took its place, or a closed month */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Can't be undone, or what it puts back breaks a rule now */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -8093,37 +8087,6 @@ export interface operations {
 			};
 		};
 	};
-	transactions_history: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TransactionChange'][];
-				};
-			};
-			/** @description No such transaction, now or ever */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
 	transactions_imported_rows: {
 		parameters: {
 			query?: never;
@@ -8146,92 +8109,6 @@ export interface operations {
 			};
 			/** @description Not Found */
 			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	transactions_restore: {
-		parameters: {
-			query?: never;
-			header?: {
-				/** @description ETag from your last read; required unless the transaction is deleted */
-				'If-Match'?: string | null;
-			};
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['RestoreRequest'];
-			};
-		};
-		responses: {
-			/** @description Restored over the current version */
-			200: {
-				headers: {
-					ETag?: string;
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Transaction'];
-				};
-			};
-			/** @description A deleted transaction, brought back */
-			201: {
-				headers: {
-					ETag?: string;
-					Location?: string;
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Transaction'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Dated in a closed month, or a duplicate external ref */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Precondition Failed */
-			412: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Not a change to this transaction, nothing before it, or the version breaks a rule now (something it refers to is gone) */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Precondition Required */
-			428: {
 				headers: {
 					[name: string]: unknown;
 				};

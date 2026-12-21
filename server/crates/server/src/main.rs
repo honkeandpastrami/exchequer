@@ -227,6 +227,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         )
         .with_remote(remote),
         pricing,
+        undo_days: config.undo_days,
     };
     let app = match &config.web_dir {
         Some(dir) => api::app_with_web(state, dir),

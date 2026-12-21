@@ -19,20 +19,6 @@ pub async fn audit<T: Serialize>(
     before: Option<&T>,
     after: Option<&T>,
 ) -> Result<(), Problem> {
-    audit_entry(db, principal, action, entity, entity_id, before, after).await?;
-    Ok(())
-}
-
-/// `audit`, returning the entry's ID.
-pub async fn audit_entry<T: Serialize>(
-    db: &mut PgConnection,
-    principal: Principal,
-    action: Action,
-    entity: &str,
-    entity_id: Uuid,
-    before: Option<&T>,
-    after: Option<&T>,
-) -> Result<Uuid, Problem> {
     let json = |v: Option<&T>| {
         v.map(serde_json::to_value)
             .transpose()
@@ -49,8 +35,8 @@ pub async fn audit_entry<T: Serialize>(
             after: json(after)?,
         },
     )
-    .await
-    .map_err(Problem::from)
+    .await?;
+    Ok(())
 }
 
 /// Parses an ID cursor (lists ordered by ID).

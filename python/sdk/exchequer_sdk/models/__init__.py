@@ -22,7 +22,10 @@ from .candidate_split import CandidateSplit
 from .category import Category
 from .category_amount import CategoryAmount
 from .ceremony import Ceremony
+from .change import Change
 from .change_action import ChangeAction
+from .change_after_type_0 import ChangeAfterType0
+from .change_before_type_0 import ChangeBeforeType0
 from .check_status import CheckStatus
 from .commit_ready import CommitReady
 from .committed import Committed
@@ -36,7 +39,6 @@ from .created_token import CreatedToken
 from .credit_limit import CreditLimit
 from .decision import Decision
 from .decision_suggestion import DecisionSuggestion
-from .deleted_transaction import DeletedTransaction
 from .device_code import DeviceCode
 from .device_sign_in import DeviceSignIn
 from .device_token import DeviceToken
@@ -92,6 +94,8 @@ from .new_tag import NewTag
 from .new_token import NewToken
 from .new_transaction import NewTransaction
 from .number import Number
+from .operation import Operation
+from .operation_page import OperationPage
 from .page_account import PageAccount
 from .page_account_items_item import PageAccountItemsItem
 from .page_balance_check import PageBalanceCheck
@@ -102,8 +106,6 @@ from .page_commodity import PageCommodity
 from .page_commodity_items_item import PageCommodityItemsItem
 from .page_counterparty import PageCounterparty
 from .page_counterparty_items_item import PageCounterpartyItemsItem
-from .page_deleted_transaction import PageDeletedTransaction
-from .page_deleted_transaction_items_item import PageDeletedTransactionItemsItem
 from .page_import import PageImport
 from .page_import_batch import PageImportBatch
 from .page_import_batch_items_item import PageImportBatchItemsItem
@@ -138,7 +140,6 @@ from .ready_outcome import ReadyOutcome
 from .reconcile import Reconcile
 from .refresh_request import RefreshRequest
 from .refreshed import Refreshed
-from .restore_request import RestoreRequest
 from .review_state import ReviewState
 from .revoked_all import RevokedAll
 from .row import Row
@@ -174,18 +175,16 @@ from .suggester_kind import SuggesterKind
 from .tag import Tag
 from .token import Token
 from .transaction import Transaction
-from .transaction_change import TransactionChange
 from .transaction_filter import TransactionFilter
 from .transaction_page import TransactionPage
-from .transaction_version import TransactionVersion
 from .transfer_pair import TransferPair
+from .undone_by import UndoneBy
 from .unpriced import Unpriced
 from .user import User
 from .user_update import UserUpdate
 from .valuation_out import ValuationOut
 from .valued import Valued
 from .version import Version
-from .version_split import VersionSplit
 from .window import Window
 
 __all__ = (
@@ -211,7 +210,10 @@ __all__ = (
     "Category",
     "CategoryAmount",
     "Ceremony",
+    "Change",
     "ChangeAction",
+    "ChangeAfterType0",
+    "ChangeBeforeType0",
     "CheckStatus",
     "CommitReady",
     "Committed",
@@ -225,7 +227,6 @@ __all__ = (
     "CreditLimit",
     "Decision",
     "DecisionSuggestion",
-    "DeletedTransaction",
     "DeviceCode",
     "DeviceSignIn",
     "DeviceToken",
@@ -281,6 +282,8 @@ __all__ = (
     "NewToken",
     "NewTransaction",
     "Number",
+    "Operation",
+    "OperationPage",
     "PageAccount",
     "PageAccountItemsItem",
     "PageBalanceCheck",
@@ -291,8 +294,6 @@ __all__ = (
     "PageCommodityItemsItem",
     "PageCounterparty",
     "PageCounterpartyItemsItem",
-    "PageDeletedTransaction",
-    "PageDeletedTransactionItemsItem",
     "PageImport",
     "PageImportBatch",
     "PageImportBatchItemsItem",
@@ -327,7 +328,6 @@ __all__ = (
     "Reconcile",
     "Refreshed",
     "RefreshRequest",
-    "RestoreRequest",
     "ReviewState",
     "RevokedAll",
     "Row",
@@ -363,17 +363,15 @@ __all__ = (
     "Tag",
     "Token",
     "Transaction",
-    "TransactionChange",
     "TransactionFilter",
     "TransactionPage",
-    "TransactionVersion",
     "TransferPair",
+    "UndoneBy",
     "Unpriced",
     "User",
     "UserUpdate",
     "ValuationOut",
     "Valued",
     "Version",
-    "VersionSplit",
     "Window",
 )

@@ -1,22 +1,29 @@
 from http import HTTPStatus
 from typing import Any
+from uuid import UUID
 
 import httpx
 
 from ... import errors
 from ...client import AuthenticatedClient, Client
-from ...models.page_deleted_transaction import PageDeletedTransaction
+from ...models.operation_page import OperationPage
 from ...models.problem import Problem
 from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     *,
+    entity_id: UUID | Unset = UNSET,
     limit: int | Unset = UNSET,
     cursor: str | Unset = UNSET,
 ) -> dict[str, Any]:
 
     params: dict[str, Any] = {}
+
+    json_entity_id: str | Unset = UNSET
+    if not isinstance(entity_id, Unset):
+        json_entity_id = str(entity_id)
+    params["entity_id"] = json_entity_id
 
     params["limit"] = limit
 
@@ -26,7 +33,7 @@ def _get_kwargs(
 
     _kwargs: dict[str, Any] = {
         "method": "get",
-        "url": "/api/v1/deleted-transactions",
+        "url": "/api/v1/history",
         "params": params,
     }
 
@@ -35,9 +42,9 @@ def _get_kwargs(
 
 def _parse_response(
     *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> PageDeletedTransaction | Problem | None:
+) -> OperationPage | Problem | None:
     if response.status_code == 200:
-        response_200 = PageDeletedTransaction.from_dict(response.json())
+        response_200 = OperationPage.from_dict(response.json())
 
         return response_200
 
@@ -54,7 +61,7 @@ def _parse_response(
 
 def _build_response(
     *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> Response[PageDeletedTransaction | Problem]:
+) -> Response[OperationPage | Problem]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -66,13 +73,16 @@ def _build_response(
 def sync_detailed(
     *,
     client: AuthenticatedClient,
+    entity_id: UUID | Unset = UNSET,
     limit: int | Unset = UNSET,
     cursor: str | Unset = UNSET,
-) -> Response[PageDeletedTransaction | Problem]:
-    """The transactions that are deleted, most recently deleted first, each as
-    it was. Restore one with `POST /transactions/{id}/restore`.
+) -> Response[OperationPage | Problem]:
+    """The history: recent operations that deleted something or edited a
+    transaction, newest first, each with everything it changed and whether
+    it can be undone. Operations older than the undo window aren't listed.
 
     Args:
+        entity_id (UUID | Unset):
         limit (int | Unset):
         cursor (str | Unset):
 
@@ -81,10 +91,11 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PageDeletedTransaction | Problem]
+        Response[OperationPage | Problem]
     """
 
     kwargs = _get_kwargs(
+        entity_id=entity_id,
         limit=limit,
         cursor=cursor,
     )
@@ -99,13 +110,16 @@ def sync_detailed(
 def sync(
     *,
     client: AuthenticatedClient,
+    entity_id: UUID | Unset = UNSET,
     limit: int | Unset = UNSET,
     cursor: str | Unset = UNSET,
-) -> PageDeletedTransaction | Problem | None:
-    """The transactions that are deleted, most recently deleted first, each as
-    it was. Restore one with `POST /transactions/{id}/restore`.
+) -> OperationPage | Problem | None:
+    """The history: recent operations that deleted something or edited a
+    transaction, newest first, each with everything it changed and whether
+    it can be undone. Operations older than the undo window aren't listed.
 
     Args:
+        entity_id (UUID | Unset):
         limit (int | Unset):
         cursor (str | Unset):
 
@@ -114,11 +128,12 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PageDeletedTransaction | Problem
+        OperationPage | Problem
     """
 
     return sync_detailed(
         client=client,
+        entity_id=entity_id,
         limit=limit,
         cursor=cursor,
     ).parsed
@@ -127,13 +142,16 @@ def sync(
 async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
+    entity_id: UUID | Unset = UNSET,
     limit: int | Unset = UNSET,
     cursor: str | Unset = UNSET,
-) -> Response[PageDeletedTransaction | Problem]:
-    """The transactions that are deleted, most recently deleted first, each as
-    it was. Restore one with `POST /transactions/{id}/restore`.
+) -> Response[OperationPage | Problem]:
+    """The history: recent operations that deleted something or edited a
+    transaction, newest first, each with everything it changed and whether
+    it can be undone. Operations older than the undo window aren't listed.
 
     Args:
+        entity_id (UUID | Unset):
         limit (int | Unset):
         cursor (str | Unset):
 
@@ -142,10 +160,11 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PageDeletedTransaction | Problem]
+        Response[OperationPage | Problem]
     """
 
     kwargs = _get_kwargs(
+        entity_id=entity_id,
         limit=limit,
         cursor=cursor,
     )
@@ -158,13 +177,16 @@ async def asyncio_detailed(
 async def asyncio(
     *,
     client: AuthenticatedClient,
+    entity_id: UUID | Unset = UNSET,
     limit: int | Unset = UNSET,
     cursor: str | Unset = UNSET,
-) -> PageDeletedTransaction | Problem | None:
-    """The transactions that are deleted, most recently deleted first, each as
-    it was. Restore one with `POST /transactions/{id}/restore`.
+) -> OperationPage | Problem | None:
+    """The history: recent operations that deleted something or edited a
+    transaction, newest first, each with everything it changed and whether
+    it can be undone. Operations older than the undo window aren't listed.
 
     Args:
+        entity_id (UUID | Unset):
         limit (int | Unset):
         cursor (str | Unset):
 
@@ -173,12 +195,13 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PageDeletedTransaction | Problem
+        OperationPage | Problem
     """
 
     return (
         await asyncio_detailed(
             client=client,
+            entity_id=entity_id,
             limit=limit,
             cursor=cursor,
         )

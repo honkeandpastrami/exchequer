@@ -2,7 +2,7 @@
 //! with ETag/If-Match, cursor pagination, and idempotency keys on POST.
 
 use axum::body::{Body, to_bytes};
-use axum::extract::{FromRequestParts, OptionalFromRequestParts, Request, State};
+use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
@@ -32,10 +32,14 @@ impl<S: Send + Sync> FromRequestParts<S> for IfMatch {
     type Rejection = Problem;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Problem> {
-        let value = parts
-            .headers
-            .get(header::IF_MATCH)
-            .ok_or_else(Problem::if_match_required)?;
+        let value = parts.headers.get(header::IF_MATCH).ok_or_else(|| {
+            Problem::new(
+                StatusCode::PRECONDITION_REQUIRED,
+                "if-match-required",
+                "If-Match required",
+            )
+            .detail("send the ETag from your last read in If-Match")
+        })?;
         value
             .to_str()
             .ok()
@@ -46,33 +50,7 @@ impl<S: Send + Sync> FromRequestParts<S> for IfMatch {
     }
 }
 
-/// `Option<IfMatch>`: for an edit that needs `If-Match` only sometimes (a
-/// restore, when the transaction still exists).
-impl<S: Send + Sync> OptionalFromRequestParts<S> for IfMatch {
-    type Rejection = Problem;
-
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Option<Self>, Problem> {
-        if parts.headers.contains_key(header::IF_MATCH) {
-            <Self as FromRequestParts<S>>::from_request_parts(parts, state)
-                .await
-                .map(Some)
-        } else {
-            Ok(None)
-        }
-    }
-}
-
 impl Problem {
-    /// An edit came without `If-Match`.
-    pub fn if_match_required() -> Self {
-        Self::new(
-            StatusCode::PRECONDITION_REQUIRED,
-            "if-match-required",
-            "If-Match required",
-        )
-        .detail("send the ETag from your last read in If-Match")
-    }
-
     /// Someone else edited the entity since the client read it.
     pub fn stale() -> Self {
         Self::new(

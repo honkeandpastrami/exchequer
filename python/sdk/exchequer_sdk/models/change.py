@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import datetime
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 from uuid import UUID
@@ -12,47 +11,46 @@ from ..models.change_action import ChangeAction
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
-    from ..models.transaction_version import TransactionVersion
+    from ..models.change_after_type_0 import ChangeAfterType0
+    from ..models.change_before_type_0 import ChangeBeforeType0
 
 
-T = TypeVar("T", bound="TransactionChange")
+T = TypeVar("T", bound="Change")
 
 
 @_attrs_define
-class TransactionChange:
-    """One change to a transaction.
+class Change:
+    """One thing an operation changed.
 
     Attributes:
         action (ChangeAction):
-        at (datetime.datetime):
-        id (UUID): Pass as `change_id` to restore the transaction as it was before this
-            change.
-        after (None | TransactionVersion | Unset):
-        before (None | TransactionVersion | Unset):
-        by (None | str | Unset): The user whose token made it; absent for the server itself.
+        entity (str): What was changed: `transaction`, `account`, `category`…
+        entity_id (UUID):
+        after (ChangeAfterType0 | None | Unset): As the API showed it after; absent for a delete.
+        before (ChangeBeforeType0 | None | Unset): As the API showed it before; absent for a create.
     """
 
     action: ChangeAction
-    at: datetime.datetime
-    id: UUID
-    after: None | TransactionVersion | Unset = UNSET
-    before: None | TransactionVersion | Unset = UNSET
-    by: None | str | Unset = UNSET
+    entity: str
+    entity_id: UUID
+    after: ChangeAfterType0 | None | Unset = UNSET
+    before: ChangeBeforeType0 | None | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        from ..models.transaction_version import TransactionVersion  # noqa: PLC0415
+        from ..models.change_after_type_0 import ChangeAfterType0  # noqa: PLC0415
+        from ..models.change_before_type_0 import ChangeBeforeType0  # noqa: PLC0415
 
         action = self.action.value
 
-        at = self.at.isoformat()
+        entity = self.entity
 
-        id = str(self.id)
+        entity_id = str(self.entity_id)
 
         after: dict[str, Any] | None | Unset
         if isinstance(self.after, Unset):
             after = UNSET
-        elif isinstance(self.after, TransactionVersion):
+        elif isinstance(self.after, ChangeAfterType0):
             after = self.after.to_dict()
         else:
             after = self.after
@@ -60,47 +58,40 @@ class TransactionChange:
         before: dict[str, Any] | None | Unset
         if isinstance(self.before, Unset):
             before = UNSET
-        elif isinstance(self.before, TransactionVersion):
+        elif isinstance(self.before, ChangeBeforeType0):
             before = self.before.to_dict()
         else:
             before = self.before
-
-        by: None | str | Unset
-        if isinstance(self.by, Unset):
-            by = UNSET
-        else:
-            by = self.by
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
                 "action": action,
-                "at": at,
-                "id": id,
+                "entity": entity,
+                "entity_id": entity_id,
             }
         )
         if after is not UNSET:
             field_dict["after"] = after
         if before is not UNSET:
             field_dict["before"] = before
-        if by is not UNSET:
-            field_dict["by"] = by
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.transaction_version import TransactionVersion  # noqa: PLC0415
+        from ..models.change_after_type_0 import ChangeAfterType0  # noqa: PLC0415
+        from ..models.change_before_type_0 import ChangeBeforeType0  # noqa: PLC0415
 
         d = dict(src_dict)
         action = ChangeAction(d.pop("action"))
 
-        at = datetime.datetime.fromisoformat(d.pop("at"))
+        entity = d.pop("entity")
 
-        id = UUID(d.pop("id"))
+        entity_id = UUID(d.pop("entity_id"))
 
-        def _parse_after(data: object) -> None | TransactionVersion | Unset:
+        def _parse_after(data: object) -> ChangeAfterType0 | None | Unset:
             if data is None:
                 return data
             if isinstance(data, Unset):
@@ -108,16 +99,16 @@ class TransactionChange:
             try:
                 if not isinstance(data, dict):
                     raise TypeError()
-                after_type_0 = TransactionVersion.from_dict(data)
+                after_type_0 = ChangeAfterType0.from_dict(data)
 
                 return after_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
-            return cast(None | TransactionVersion | Unset, data)
+            return cast(ChangeAfterType0 | None | Unset, data)
 
         after = _parse_after(d.pop("after", UNSET))
 
-        def _parse_before(data: object) -> None | TransactionVersion | Unset:
+        def _parse_before(data: object) -> ChangeBeforeType0 | None | Unset:
             if data is None:
                 return data
             if isinstance(data, Unset):
@@ -125,35 +116,25 @@ class TransactionChange:
             try:
                 if not isinstance(data, dict):
                     raise TypeError()
-                before_type_0 = TransactionVersion.from_dict(data)
+                before_type_0 = ChangeBeforeType0.from_dict(data)
 
                 return before_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
-            return cast(None | TransactionVersion | Unset, data)
+            return cast(ChangeBeforeType0 | None | Unset, data)
 
         before = _parse_before(d.pop("before", UNSET))
 
-        def _parse_by(data: object) -> None | str | Unset:
-            if data is None:
-                return data
-            if isinstance(data, Unset):
-                return data
-            return cast(None | str | Unset, data)
-
-        by = _parse_by(d.pop("by", UNSET))
-
-        transaction_change = cls(
+        change = cls(
             action=action,
-            at=at,
-            id=id,
+            entity=entity,
+            entity_id=entity_id,
             after=after,
             before=before,
-            by=by,
         )
 
-        transaction_change.additional_properties = d
-        return transaction_change
+        change.additional_properties = d
+        return change
 
     @property
     def additional_keys(self) -> list[str]:

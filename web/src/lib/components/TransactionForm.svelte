@@ -11,7 +11,6 @@
 	import RowStatus from './RowStatus.svelte';
 	import SplitLines from './SplitLines.svelte';
 	import Tags from './Tags.svelte';
-	import TransactionHistory from './TransactionHistory.svelte';
 	import { dayName, today } from '../dates';
 	import DateField from './dates/DateField.svelte';
 	import { forgetReference, reference, sorted, type Reference } from '../reference';
@@ -59,8 +58,6 @@
 	let failure: unknown = $state(null);
 	let busy = $state(false);
 	let lines: SplitLines | undefined = $state();
-	/** Its history is shown, under the form. */
-	let showHistory = $state(false);
 
 	const household = (r: Reference) => usd(r)?.id ?? [...r.commodities.keys()][0] ?? '';
 
@@ -131,12 +128,7 @@
 	}
 
 	async function remove() {
-		if (
-			!id ||
-			!draft ||
-			!confirm(`Delete “${draft.description}”? You can restore it from Deleted transactions.`)
-		)
-			return;
+		if (!id || !draft) return;
 		busy = true;
 		failure = null;
 		try {
@@ -208,14 +200,6 @@
 				</button>
 			{/if}
 			{#if id}
-				<button
-					type="button"
-					class="quiet"
-					aria-expanded={showHistory}
-					onclick={() => (showHistory = !showHistory)}
-				>
-					{showHistory ? 'Hide history' : 'Show history'}
-				</button>
 				<button type="button" class="quiet danger" onclick={remove} disabled={busy}>Delete</button>
 			{/if}
 		{/snippet}
@@ -231,9 +215,6 @@
 			{/if}
 		{/snippet}
 	</RowForm>
-	{#if id && showHistory}
-		<TransactionHistory {id} {etag} {ref} onrestored={(saved) => onclose({ saved })} />
-	{/if}
 {:else if failure}
 	<Failure error={failure} />
 {:else}

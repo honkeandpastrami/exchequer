@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE audit_log SET before = NULL, after = NULL\n         WHERE at < $1 AND (before IS NOT NULL OR after IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7719ea3b2ef102e01dd9273801460417997ff0fcae34ed91a5b0e3a50dfa047d"
+}

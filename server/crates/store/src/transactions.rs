@@ -309,47 +309,6 @@ pub async fn delete(db: &mut PgConnection, id: Uuid) -> Result<(), sqlx::Error> 
     Ok(())
 }
 
-/// Keeps a transaction's bank-row fingerprints with the audit entry of its
-/// delete, so a restore can bring them back. Call before deleting it.
-pub async fn keep_fingerprints(
-    db: impl PgExecutor<'_>,
-    id: Uuid,
-    audit_id: Uuid,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "INSERT INTO deleted_fingerprint (audit_id, account_id, fingerprint)
-         SELECT $2, account_id, fingerprint FROM import_fingerprint WHERE transaction_id = $1",
-        id,
-        audit_id,
-    )
-    .execute(db)
-    .await?;
-    Ok(())
-}
-
-/// Gives a restored transaction back the fingerprints kept when it was
-/// deleted (by the audit entry `audit_id`), except those whose account is
-/// gone or that another transaction has taken since. Returns how many came
-/// back.
-pub async fn restore_fingerprints(
-    db: impl PgExecutor<'_>,
-    id: Uuid,
-    audit_id: Uuid,
-) -> Result<u64, sqlx::Error> {
-    let r = sqlx::query!(
-        "INSERT INTO import_fingerprint (account_id, fingerprint, transaction_id)
-         SELECT d.account_id, d.fingerprint, $1 FROM deleted_fingerprint d
-         JOIN account a ON a.id = d.account_id
-         WHERE d.audit_id = $2
-         ON CONFLICT (account_id, fingerprint) DO NOTHING",
-        id,
-        audit_id,
-    )
-    .execute(db)
-    .await?;
-    Ok(r.rows_affected())
-}
-
 /// A split as the settlement needs it: with its transaction's date.
 #[derive(Debug, Clone)]
 pub struct DatedSplit {

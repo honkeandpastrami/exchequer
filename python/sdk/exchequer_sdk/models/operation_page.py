@@ -9,22 +9,24 @@ from attrs import field as _attrs_field
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
-    from ..models.page_deleted_transaction_items_item import PageDeletedTransactionItemsItem
+    from ..models.operation import Operation
 
 
-T = TypeVar("T", bound="PageDeletedTransaction")
+T = TypeVar("T", bound="OperationPage")
 
 
 @_attrs_define
-class PageDeletedTransaction:
-    """One page of results.
+class OperationPage:
+    """One page of the history, newest first.
 
     Attributes:
-        items (list[PageDeletedTransactionItemsItem]):
+        items (list[Operation]):
+        undo_days (int): How many days an operation can be undone.
         next_cursor (None | str | Unset): Pass as `cursor` to get the next page; absent on the last page.
     """
 
-    items: list[PageDeletedTransactionItemsItem]
+    items: list[Operation]
+    undo_days: int
     next_cursor: None | str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -33,6 +35,8 @@ class PageDeletedTransaction:
         for items_item_data in self.items:
             items_item = items_item_data.to_dict()
             items.append(items_item)
+
+        undo_days = self.undo_days
 
         next_cursor: None | str | Unset
         if isinstance(self.next_cursor, Unset):
@@ -45,6 +49,7 @@ class PageDeletedTransaction:
         field_dict.update(
             {
                 "items": items,
+                "undo_days": undo_days,
             }
         )
         if next_cursor is not UNSET:
@@ -54,15 +59,17 @@ class PageDeletedTransaction:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.page_deleted_transaction_items_item import PageDeletedTransactionItemsItem  # noqa: PLC0415
+        from ..models.operation import Operation  # noqa: PLC0415
 
         d = dict(src_dict)
         items = []
         _items = d.pop("items")
         for items_item_data in _items:
-            items_item = PageDeletedTransactionItemsItem.from_dict(items_item_data)
+            items_item = Operation.from_dict(items_item_data)
 
             items.append(items_item)
+
+        undo_days = d.pop("undo_days")
 
         def _parse_next_cursor(data: object) -> None | str | Unset:
             if data is None:
@@ -73,13 +80,14 @@ class PageDeletedTransaction:
 
         next_cursor = _parse_next_cursor(d.pop("next_cursor", UNSET))
 
-        page_deleted_transaction = cls(
+        operation_page = cls(
             items=items,
+            undo_days=undo_days,
             next_cursor=next_cursor,
         )
 
-        page_deleted_transaction.additional_properties = d
-        return page_deleted_transaction
+        operation_page.additional_properties = d
+        return operation_page
 
     @property
     def additional_keys(self) -> list[str]:

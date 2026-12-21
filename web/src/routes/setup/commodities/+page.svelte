@@ -60,7 +60,7 @@
 		});
 
 	async function remove(c: Schemas['Commodity']) {
-		if (!form || !confirm(`Delete ${c.code}? Only a commodity nothing refers to can go.`)) return;
+		if (!form) return;
 		const etag = form.etag;
 		await run(() => commodities.remove(c.id, etag));
 	}

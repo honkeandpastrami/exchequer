@@ -70,6 +70,9 @@ pub struct Config {
     /// given; none of them, no remote AI.
     pub remote_ai: Option<RemoteAi>,
     pub prices: PriceConfig,
+    /// `EXCHEQUER_UNDO_DAYS`: how long a delete or a transaction's edit can
+    /// be undone, 1-3650 days, default 90; then what it removed is erased.
+    pub undo_days: u32,
 }
 
 /// Price sources (design §3.4).
@@ -249,6 +252,16 @@ impl Config {
                 }
             },
         };
+        let undo_days = parsed("EXCHEQUER_UNDO_DAYS", "90")?;
+        let undo_days = match undo_days.parse() {
+            Ok(n @ 1..=3650) => n,
+            _ => {
+                return Err(ConfigError::Invalid {
+                    name: "EXCHEQUER_UNDO_DAYS",
+                    value: undo_days,
+                });
+            }
+        };
         let bind = parsed("EXCHEQUER_BIND", DEFAULT_BIND)?;
         let port = parsed("DB_PORT", "5432")?;
         Ok(Self {
@@ -300,6 +313,7 @@ impl Config {
             },
             remote_ai,
             prices,
+            undo_days,
         })
     }
 }

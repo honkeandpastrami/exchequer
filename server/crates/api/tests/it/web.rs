@@ -45,6 +45,7 @@ async fn serves_the_build(pool: PgPool) {
             zone: jiff::tz::TimeZone::get("America/New_York").unwrap(),
             suggestions: api::Suggestions::default(),
             pricing: api::Pricing::default(),
+            undo_days: 90,
         },
         &dir,
     );

@@ -1,0 +1,205 @@
+//! Undo (design §3.1). An operation is everything one request changed: the
+//! audit log entries and deleted rows (kept by triggers, see migration 0032)
+//! written in one database transaction, which `xact` names. The history is
+//! the recent operations that deleted something or edited a transaction;
+//! undoing one puts back what it removed. After the undo window, what was
+//! kept to undo is erased.
+
+use sqlx::{PgConnection, PgExecutor};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+/// One audit log entry of an operation.
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub id: Uuid,
+    pub xact: i64,
+    pub at: OffsetDateTime,
+    /// `create`, `update` or `delete`.
+    pub action: String,
+    pub entity: String,
+    pub entity_id: Uuid,
+    /// The user whose token made it; `None` for the server itself.
+    pub user_name: Option<String>,
+    pub before: Option<serde_json::Value>,
+    pub after: Option<serde_json::Value>,
+}
+
+/// The operations in the history, newest first: made since `since`, that
+/// deleted a row or edited a transaction, touching `entity_id` if given, and
+/// before the operation whose newest entry is `before` if given.
+pub async fn operations(
+    db: impl PgExecutor<'_>,
+    since: OffsetDateTime,
+    entity_id: Option<Uuid>,
+    before: Option<Uuid>,
+    limit: i64,
+) -> Result<Vec<(i64, Uuid)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT a.xact, max(a.id::text)::uuid AS "last!"
+           FROM audit_log a
+           WHERE a.at >= $1
+           GROUP BY a.xact
+           HAVING (bool_or(a.entity = 'transaction' AND a.action = 'update')
+                   OR EXISTS (SELECT 1 FROM deleted_row d WHERE d.xact = a.xact))
+              AND ($2::uuid IS NULL OR bool_or(a.entity_id = $2))
+              AND ($3::uuid IS NULL OR max(a.id::text) < $3::text)
+           ORDER BY 2 DESC
+           LIMIT $4"#,
+        since,
+        entity_id,
+        before,
+        limit,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.xact, r.last)).collect())
+}
+
+/// Every entry of these operations, oldest first.
+pub async fn entries(db: impl PgExecutor<'_>, xacts: &[i64]) -> Result<Vec<Entry>, sqlx::Error> {
+    sqlx::query_as!(
+        Entry,
+        r#"SELECT a.id, a.xact, a.at, a.action, a.entity, a.entity_id,
+                  u.name AS "user_name?", a.before, a.after
+           FROM audit_log a
+           LEFT JOIN api_token t ON t.id = a.token_id
+           LEFT JOIN app_user u ON u.id = t.user_id
+           WHERE a.xact = ANY($1)
+           ORDER BY a.id"#,
+        xacts,
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// An operation that was undone.
+#[derive(Debug, Clone)]
+pub struct Undone {
+    pub xact: i64,
+    /// The operation that undid it.
+    pub undo_xact: i64,
+    pub at: OffsetDateTime,
+    pub user_name: Option<String>,
+}
+
+/// Which of these operations were undone, or undid another.
+pub async fn undone(db: impl PgExecutor<'_>, xacts: &[i64]) -> Result<Vec<Undone>, sqlx::Error> {
+    sqlx::query_as!(
+        Undone,
+        r#"SELECT o.xact AS "xact!", o.undo_xact AS "undo_xact!", o.at AS "at!",
+                  u.name AS "user_name?"
+           FROM undone_op o
+           LEFT JOIN api_token t ON t.id = o.token_id
+           LEFT JOIN app_user u ON u.id = t.user_id
+           WHERE o.xact = ANY($1) OR o.undo_xact = ANY($1)"#,
+        xacts,
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// Records that `xact` is being undone by the current database transaction.
+/// `false` if it already was.
+pub async fn mark_undone(
+    db: impl PgExecutor<'_>,
+    xact: i64,
+    token: Option<Uuid>,
+) -> Result<bool, sqlx::Error> {
+    let r = sqlx::query!(
+        "INSERT INTO undone_op (xact, undo_xact, token_id) VALUES ($1, txid_current(), $2)
+         ON CONFLICT (xact) DO NOTHING",
+        xact,
+        token,
+    )
+    .execute(db)
+    .await?;
+    Ok(r.rows_affected() == 1)
+}
+
+/// The tables whose deleted rows are kept, parents before children (the
+/// order to put rows back in), with the statement that puts one back.
+macro_rules! restorable {
+    ($($table:literal),* $(,)?) => {
+        [$(($table, concat!(
+            "INSERT INTO \"", $table, "\" SELECT * FROM jsonb_populate_record(NULL::\"",
+            $table, "\", $1::jsonb)"
+        ))),*]
+    };
+}
+const TABLES: [(&str, &str); 15] = restorable![
+    "party",
+    "commodity",
+    "price",
+    "account",
+    "account_number",
+    "balance_check",
+    "category",
+    "counterparty",
+    "tag",
+    "import_batch",
+    "transaction",
+    "split",
+    "transaction_tag",
+    "transaction_external_ref",
+    "import_fingerprint",
+];
+
+/// Puts back every row the operation `xact` deleted, exactly as it was, and
+/// returns `(table, row)` for each. Rows travel as text: parsing them would
+/// round decimals through floats. Fails as an insert would: a unique
+/// violation if something took its place, a foreign key one if something
+/// it refers to is gone.
+pub async fn restore_rows(
+    db: &mut PgConnection,
+    xact: i64,
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT table_name, row::text AS "row!" FROM deleted_row WHERE xact = $1 ORDER BY id"#,
+        xact
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    let mut restored = Vec::with_capacity(rows.len());
+    for (table, insert) in TABLES {
+        for r in rows.iter().filter(|r| r.table_name == table) {
+            sqlx::query(insert).bind(&r.row).execute(&mut *db).await?;
+            restored.push((r.table_name.clone(), r.row.clone()));
+        }
+    }
+    Ok(restored)
+}
+
+/// `(operation, table)` for each table these operations deleted rows of.
+pub async fn deleted_tables(
+    db: impl PgExecutor<'_>,
+    xacts: &[i64],
+) -> Result<Vec<(i64, String)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT DISTINCT xact, table_name FROM deleted_row WHERE xact = ANY($1)",
+        xacts
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.xact, r.table_name)).collect())
+}
+
+/// Erases what was kept to undo changes made before `cutoff`: the deleted
+/// rows, the audit log's copies of each entity before and after (who changed
+/// what, and when, stays), and the record of what was undone.
+pub async fn expire(db: &mut PgConnection, cutoff: OffsetDateTime) -> Result<(), sqlx::Error> {
+    sqlx::query!("DELETE FROM deleted_row WHERE at < $1", cutoff)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query!(
+        "UPDATE audit_log SET before = NULL, after = NULL
+         WHERE at < $1 AND (before IS NOT NULL OR after IS NOT NULL)",
+        cutoff
+    )
+    .execute(&mut *db)
+    .await?;
+    sqlx::query!("DELETE FROM undone_op WHERE at < $1", cutoff)
+        .execute(&mut *db)
+        .await?;
+    Ok(())
+}

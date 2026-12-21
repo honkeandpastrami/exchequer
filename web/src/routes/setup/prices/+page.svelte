@@ -133,9 +133,6 @@
 	async function remove(p: Price) {
 		if (form?.id !== p.id) return;
 		const etag = form.etag;
-		const what = `1 ${code(p.base_id)} = ${p.rate} ${code(p.quote_id)} on ${dayName(p.date)}`;
-		const again = p.source === 'manual' ? '' : ' It may be fetched again when needed.';
-		if (!confirm(`Delete the price ${what}?${again}`)) return;
 		await run(async () =>
 			done(
 				await api.DELETE('/api/v1/prices/{id}', {

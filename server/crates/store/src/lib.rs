@@ -31,4 +31,5 @@ pub mod sign_in;
 pub mod tags;
 pub mod tokens;
 pub mod transactions;
+pub mod undo;
 pub mod users;

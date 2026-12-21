@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT xact, table_name FROM deleted_row WHERE xact = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "xact",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "deleted_row",
+            "name": "xact"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "table_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deleted_row",
+            "name": "table_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "60447acb03b5909cd3a4b7e567ea6e716439d4db4e55e7d718a68dfba547a159"
+}
