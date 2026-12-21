@@ -128,7 +128,7 @@
 	}
 
 	async function remove() {
-		if (!id || !draft || !confirm(`Delete “${draft.description}”? This can't be undone.`)) return;
+		if (!id || !draft) return;
 		busy = true;
 		failure = null;
 		try {

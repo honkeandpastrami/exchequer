@@ -108,6 +108,7 @@ impl Call<'_> {
             zone: jiff::tz::TimeZone::get("America/New_York").unwrap(),
             suggestions: self.suggestions.unwrap_or_default(),
             pricing: self.pricing.unwrap_or_default(),
+            undo_days: 90,
         });
         let mut req = Request::builder().method(self.method).uri(&self.path);
         for (k, v) in &self.headers {

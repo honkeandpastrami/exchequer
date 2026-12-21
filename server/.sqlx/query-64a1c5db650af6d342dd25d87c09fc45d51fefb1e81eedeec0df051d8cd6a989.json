@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.xact AS \"xact!\", o.undo_xact AS \"undo_xact!\", o.at AS \"at!\",\n                  u.name AS \"user_name?\"\n           FROM undone_op o\n           LEFT JOIN api_token t ON t.id = o.token_id\n           LEFT JOIN app_user u ON u.id = t.user_id\n           WHERE o.xact = ANY($1) OR o.undo_xact = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "xact!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "undone_op",
+            "name": "xact"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "undo_xact!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "undone_op",
+            "name": "undo_xact"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "undone_op",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "user_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "64a1c5db650af6d342dd25d87c09fc45d51fefb1e81eedeec0df051d8cd6a989"
+}

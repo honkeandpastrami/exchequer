@@ -1,0 +1,248 @@
+// The History page (design §3.1): each recent operation that deleted
+// something or edited a transaction, as one row like a transaction's
+// (docs/ux.md §5): what it was about, its amount, a status saying what
+// happened, and only the values that tell it apart.
+
+import type { Schemas } from '../api/client';
+import type { Tone } from '../components/Mark.svelte';
+import { dayName, localDate } from '../dates';
+import { formatAmount, negate, sum } from '../money';
+import type { Reference } from '../reference';
+import { batchName } from './batches';
+import { legName, type Quantity } from './transactions';
+
+type Operation = Schemas['Operation'];
+type Change = Schemas['Change'];
+/** An entity as the API showed it. */
+type Snapshot = Record<string, unknown>;
+type Split = Schemas['Split'];
+
+/** One value of a row: `from` → `to` for what an edit changed. */
+export type Value = { name: string; value: string; from?: string };
+
+export type Row = {
+	/** The day it happened. */
+	date: string;
+	/** What it was about: a transaction's description, a category's name. */
+	title: string;
+	/** What kind of thing that is, when not a transaction. */
+	noun?: string;
+	amount: Quantity[];
+	tone: Tone;
+	/** The status: "Deleted". */
+	words: string;
+	/** Who did it and when, and who undid it: "by Sam, 9:05 AM". */
+	by: string;
+	values: Value[];
+	/** The transaction it's about, if just one. */
+	transaction?: string;
+};
+
+const nouns: Record<string, string> = {
+	account: 'Account',
+	category: 'Category',
+	counterparty: 'Counterparty',
+	tag: 'Tag',
+	party: 'Party',
+	commodity: 'Commodity',
+	price: 'Price',
+	balance_check: 'Balance check',
+	import_batch: 'Import batch'
+};
+const noun = (entity: string) => nouns[entity] ?? entity.replaceAll('_', ' ');
+
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const snap = (v: Change['before']) => (v ?? {}) as Snapshot;
+const splitsOf = (t: Snapshot) => (Array.isArray(t.splits) ? (t.splits as Split[]) : []);
+
+/** `9:05 AM`, local time. */
+export function timeOf(at: string): string {
+	return new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+/** What a transaction moved, per commodity: spent negative, received positive. */
+export function amountOf(t: Snapshot, ref: Reference): Quantity[] {
+	const by = new Map<string, string[]>();
+	for (const s of splitsOf(t)) {
+		const q = s.kind === 'expense' ? negate(s.from.quantity) : s.from.quantity;
+		by.set(s.from.commodity_id, [...(by.get(s.from.commodity_id) ?? []), q]);
+	}
+	return [...by].map(([id, qs]) => ({ commodity: ref.commodities.get(id), quantity: sum(qs) }));
+}
+
+/** What to call an entity that isn't a transaction. */
+export function entityLabel(entity: string, s: Snapshot, ref: Reference): string {
+	const code = (id: unknown) => ref.commodities.get(str(id))?.code ?? '?';
+	switch (entity) {
+		case 'account':
+			return `${ref.parties.get(str(s.owner_id))?.name ?? '?'} · ${str(s.name)}`;
+		case 'commodity':
+			return str(s.code);
+		case 'price':
+			return `1 ${code(s.base_id)} = ${str(s.rate)} ${code(s.quote_id)}`;
+		case 'balance_check': {
+			const a = ref.accounts.get(str(s.account_id));
+			const owner = a ? ref.parties.get(a.owner_id)?.name : undefined;
+			return a ? `${owner ?? '?'} · ${a.name}` : 'Unknown account';
+		}
+		case 'import_batch':
+			return batchName(s as unknown as Schemas['ImportBatch']);
+		default:
+			return str(s.name);
+	}
+}
+
+/** A transaction's values as its row shows them: From, To, Category. */
+function facts(t: Snapshot, ref: Reference): Value[] {
+	const splits = splitsOf(t);
+	if (splits.length !== 1) return [{ name: 'Splits', value: String(splits.length) }];
+	const s = splits[0];
+	const out: Value[] = [
+		{ name: 'From', value: legName(s.from, ref) },
+		{ name: 'To', value: legName(s.to, ref) }
+	];
+	if (s.category_id)
+		out.push({ name: 'Category', value: ref.categories.get(s.category_id)?.name ?? '?' });
+	return out;
+}
+
+/** Only what an edit changed, as `from` → `value`, in the words of the form. */
+export function differences(before: Snapshot, after: Snapshot, ref: Reference): Value[] {
+	const out: Value[] = [];
+	const add = (name: string, a: string, b: string) => {
+		if (a !== b) out.push({ name, from: a || 'none', value: b || 'none' });
+	};
+	add('Date', dayName(str(before.date)), dayName(str(after.date)));
+	add('Description', str(before.description), str(after.description));
+	add('Notes', str(before.notes), str(after.notes));
+	const tags = (v: Snapshot) => ((v.tags as string[] | undefined) ?? []).join(', ');
+	add('Tags', tags(before), tags(after));
+	const [x, y] = [splitsOf(before), splitsOf(after)];
+	if (x.length === 1 && y.length === 1) {
+		const [a, b] = [x[0], y[0]];
+		const amount = (s: Split) =>
+			`${formatAmount(s.from.quantity)} ${ref.commodities.get(s.from.commodity_id)?.code ?? '?'}`;
+		const cat = (s: Split) =>
+			s.category_id ? (ref.categories.get(s.category_id)?.name ?? '?') : '';
+		const purpose = (s: Split) =>
+			s.purpose_id ? (ref.parties.get(s.purpose_id)?.name ?? '?') : '';
+		add('Amount', amount(a), amount(b));
+		add('From', legName(a.from, ref), legName(b.from, ref));
+		add('To', legName(a.to, ref), legName(b.to, ref));
+		add('Category', cat(a), cat(b));
+		add('For', purpose(a), purpose(b));
+	} else if (
+		JSON.stringify(x.map((s) => ({ ...s, kind: undefined }))) !==
+		JSON.stringify(y.map((s) => ({ ...s, kind: undefined })))
+	) {
+		add('Splits', `${x.length}`, `${y.length}${x.length === y.length ? ', changed' : ''}`);
+	}
+	return out;
+}
+
+/** `Mar 2, 2026 – Mar 30, 2026`, or one day. */
+const span = (a: string, b: string) => (a === b ? dayName(a) : `${dayName(a)} – ${dayName(b)}`);
+
+/** An operation as a row. */
+export function rowOf(op: Operation, ref: Reference): Row {
+	const c = op.changes;
+	const who = `by ${op.by ?? 'the server'}, ${timeOf(op.at)}`;
+	const date = localDate(op.at);
+	const by =
+		who + (op.undone ? `; undone by ${op.undone.by ?? 'the server'}, ${timeOf(op.undone.at)}` : '');
+	const tone = (t: Tone): Tone => (op.undone ? 'off' : t);
+	const deletes = c.filter((x) => x.action === 'delete');
+	const batch = deletes.find((x) => x.entity === 'import_batch');
+	const txDeletes = deletes.filter((x) => x.entity === 'transaction');
+
+	if (batch) {
+		const all = txDeletes.map((x) => snap(x.before));
+		const n = all.length;
+		const dates = all.map((t) => str(t.date)).sort();
+		return {
+			date,
+			title: entityLabel('import_batch', snap(batch.before), ref),
+			noun: noun('import_batch'),
+			amount: amountOf({ splits: all.flatMap(splitsOf) }, ref),
+			tone: tone('error'),
+			words: 'Removed',
+			by,
+			values: [
+				{ name: 'Transactions', value: String(n) },
+				...(n ? [{ name: 'Dated', value: span(dates[0], dates[n - 1]) }] : [])
+			]
+		};
+	}
+	const edits = c.filter((x) => x.action === 'update' && x.entity === 'transaction');
+	if (edits.length === 1 && c.length === 1) {
+		const x = edits[0];
+		const after = snap(x.after);
+		return {
+			date,
+			title: str(after.description),
+			amount: amountOf(after, ref),
+			tone: tone(op.undoes ? 'ok' : 'open'),
+			words: `${op.undoes ? 'Edit undone' : 'Edited'}`,
+			by,
+			values: differences(snap(x.before), after, ref),
+			transaction: x.entity_id
+		};
+	}
+	if (txDeletes.length === 1 && c.length === 1) {
+		const t = snap(txDeletes[0].before);
+		return {
+			date,
+			title: str(t.description),
+			amount: amountOf(t, ref),
+			tone: tone('error'),
+			words: `Deleted`,
+			by,
+			values: [{ name: 'Dated', value: dayName(str(t.date)) }, ...facts(t, ref)],
+			transaction: txDeletes[0].entity_id
+		};
+	}
+	if (deletes.length === 1 && c.length === 1) {
+		const x = deletes[0];
+		return {
+			date,
+			title: entityLabel(x.entity, snap(x.before), ref),
+			noun: noun(x.entity),
+			amount: [],
+			tone: tone('error'),
+			words: `Deleted`,
+			by,
+			values: []
+		};
+	}
+	const account = c.find((x) => x.action === 'update' && x.entity === 'account');
+	if (account && c.length === 1) {
+		return {
+			date,
+			title: entityLabel('account', snap(account.after), ref),
+			noun: noun('account'),
+			amount: [],
+			tone: tone('error'),
+			words: `Number removed`,
+			by,
+			values: []
+		};
+	}
+	// Several things at once, such as a reconciliation's adjustments.
+	const verbs = { create: 'Added', update: 'Edited', delete: 'Deleted' };
+	return {
+		date,
+		title: `${c.length} changes`,
+		amount: [],
+		tone: tone(deletes.length ? 'error' : 'open'),
+		words: `Made`,
+		by,
+		values: c.map((x) => {
+			const s = snap(x.after ?? x.before);
+			const what = x.entity === 'transaction' ? str(s.description) : entityLabel(x.entity, s, ref);
+			return {
+				name: verbs[x.action],
+				value: `${x.entity === 'transaction' ? 'Transaction' : noun(x.entity)} ${what}`
+			};
+		})
+	};
+}

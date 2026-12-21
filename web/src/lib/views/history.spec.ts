@@ -1,0 +1,140 @@
+import { describe as group, expect, it } from 'vitest';
+import type { Schemas } from '../api/client';
+import type { Reference } from '../reference';
+import { differences, rowOf } from './history';
+
+const ref: Reference = {
+	parties: new Map([['sam', { id: 'sam', name: 'Sam', kind: 'person' }]]),
+	commodities: new Map([['usd', { id: 'usd', code: 'USD', kind: 'fiat', precision: 2 }]]),
+	accounts: new Map([
+		[
+			'card',
+			{
+				id: 'card',
+				name: 'Card',
+				owner_id: 'sam',
+				kind: 'credit_card',
+				liquid: true,
+				archived: false,
+				numbers: []
+			}
+		]
+	]),
+	counterparties: new Map([['grocer', { id: 'grocer', name: 'Grocer' }]]),
+	categories: new Map(),
+	tags: new Map()
+};
+
+const split = (quantity: string, kind: Schemas['Kind'] = 'expense') => ({
+	from: { account_id: 'card', commodity_id: 'usd', quantity },
+	to: { counterparty_id: 'grocer', commodity_id: 'usd', quantity },
+	kind
+});
+
+const tx = (over: Record<string, unknown> = {}) => ({
+	id: 't1',
+	date: '2026-03-14',
+	description: 'Weekly shop',
+	tags: [],
+	splits: [split('80.00')],
+	...over
+});
+
+const op = (changes: Schemas['Change'][], over: Partial<Schemas['Operation']> = {}) =>
+	({ id: 1, at: '2026-03-14T12:00:00Z', undoable: true, changes, ...over }) as Schemas['Operation'];
+
+const change = (
+	action: Schemas['ChangeAction'],
+	entity: string,
+	before?: object,
+	after?: object
+): Schemas['Change'] =>
+	({ action, entity, entity_id: 'x', before, after }) as unknown as Schemas['Change'];
+
+group('history', () => {
+	it('lists only what an edit changed, ignoring derived kinds', () => {
+		expect(differences(tx(), tx({ splits: [split('80.00', 'transfer')] }), ref)).toEqual([]);
+		expect(
+			differences(
+				tx(),
+				tx({ date: '2026-03-20', description: 'Hardware', notes: 'Nails', tags: ['home'] }),
+				ref
+			)
+		).toEqual([
+			{ name: 'Date', from: 'Mar 14, 2026', value: 'Mar 20, 2026' },
+			{ name: 'Description', from: 'Weekly shop', value: 'Hardware' },
+			{ name: 'Notes', from: 'none', value: 'Nails' },
+			{ name: 'Tags', from: 'none', value: 'home' }
+		]);
+		expect(differences(tx(), tx({ splits: [split('12.50')] }), ref)).toEqual([
+			{ name: 'Amount', from: '80.00 USD', value: '12.50 USD' }
+		]);
+	});
+
+	it('shows an edit like its transaction, with what changed', () => {
+		const edit = change('update', 'transaction', tx(), tx({ description: 'Hardware' }));
+		const row = rowOf(op([edit], { by: 'Sam' }), ref);
+		expect(row).toMatchObject({
+			title: 'Hardware',
+			amount: [{ commodity: { code: 'USD' }, quantity: '-80.00' }],
+			tone: 'open',
+			values: [{ name: 'Description', from: 'Weekly shop', value: 'Hardware' }],
+			transaction: 'x'
+		});
+		expect(row.words).toBe('Edited');
+		expect(row.by).toMatch(/^by Sam, /);
+		expect(rowOf(op([edit], { undoes: 7 }), ref)).toMatchObject({
+			words: 'Edit undone',
+			by: expect.stringMatching(/^by the server, /)
+		});
+	});
+
+	it('mutes what was undone', () => {
+		const edit = change('update', 'transaction', tx(), tx());
+		const row = rowOf(op([edit], { undone: { at: '2026-03-14T13:00:00Z', by: 'Ana' } }), ref);
+		expect(row.tone).toBe('off');
+		expect(row.by).toMatch(/; undone by Ana, /);
+	});
+
+	it('shows deletes of any kind', () => {
+		expect(rowOf(op([change('delete', 'transaction', tx())]), ref)).toMatchObject({
+			title: 'Weekly shop',
+			tone: 'error',
+			values: [
+				{ name: 'Dated', value: 'Mar 14, 2026' },
+				{ name: 'From', value: 'Sam · Card' },
+				{ name: 'To', value: 'Grocer' }
+			]
+		});
+		expect(rowOf(op([change('delete', 'category', { name: 'Food' })]), ref)).toMatchObject({
+			title: 'Food',
+			noun: 'Category'
+		});
+		expect(
+			rowOf(op([change('delete', 'account', { name: 'Card', owner_id: 'sam' })]), ref).title
+		).toBe('Sam · Card');
+		expect(
+			rowOf(op([change('delete', 'transaction', tx()), change('delete', 'transaction', tx())]), ref)
+				.title
+		).toBe('2 changes');
+	});
+
+	it('shows a removed import batch with its transactions', () => {
+		const row = rowOf(
+			op([
+				change('delete', 'transaction', tx()),
+				change('delete', 'import_batch', { label: 'March card' })
+			]),
+			ref
+		);
+		expect(row).toMatchObject({
+			title: 'March card',
+			noun: 'Import batch',
+			values: [
+				{ name: 'Transactions', value: '1' },
+				{ name: 'Dated', value: 'Mar 14, 2026' }
+			]
+		});
+		expect(row.words).toBe('Removed');
+	});
+});

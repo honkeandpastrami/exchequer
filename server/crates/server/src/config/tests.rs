@@ -29,6 +29,7 @@ fn defaults() {
     assert!(matches!(c.prices.sources[..], [PriceSource::Ecb]));
     assert_eq!(c.prices.unkeyed, ["tiingo"]);
     assert_eq!(c.prices.fresh_days, 5);
+    assert_eq!(c.undo_days, 90);
 }
 
 #[test]
@@ -73,6 +74,7 @@ fn price_sources() {
         Err(ConfigError::PlainSecret("TIINGO_API_KEY"))
     ));
     assert!(with(&[("EXCHEQUER_PRICE_FRESH_DAYS", "40")]).is_err());
+    assert!(with(&[("EXCHEQUER_UNDO_DAYS", "0")]).is_err());
     std::fs::remove_dir_all(&dir).ok();
 }
 

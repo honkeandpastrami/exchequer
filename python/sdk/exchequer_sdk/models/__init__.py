@@ -22,6 +22,10 @@ from .candidate_split import CandidateSplit
 from .category import Category
 from .category_amount import CategoryAmount
 from .ceremony import Ceremony
+from .change import Change
+from .change_action import ChangeAction
+from .change_after_type_0 import ChangeAfterType0
+from .change_before_type_0 import ChangeBeforeType0
 from .check_status import CheckStatus
 from .commit_ready import CommitReady
 from .committed import Committed
@@ -90,6 +94,8 @@ from .new_tag import NewTag
 from .new_token import NewToken
 from .new_transaction import NewTransaction
 from .number import Number
+from .operation import Operation
+from .operation_page import OperationPage
 from .page_account import PageAccount
 from .page_account_items_item import PageAccountItemsItem
 from .page_balance_check import PageBalanceCheck
@@ -172,6 +178,7 @@ from .transaction import Transaction
 from .transaction_filter import TransactionFilter
 from .transaction_page import TransactionPage
 from .transfer_pair import TransferPair
+from .undone_by import UndoneBy
 from .unpriced import Unpriced
 from .user import User
 from .user_update import UserUpdate
@@ -203,6 +210,10 @@ __all__ = (
     "Category",
     "CategoryAmount",
     "Ceremony",
+    "Change",
+    "ChangeAction",
+    "ChangeAfterType0",
+    "ChangeBeforeType0",
     "CheckStatus",
     "CommitReady",
     "Committed",
@@ -271,6 +282,8 @@ __all__ = (
     "NewToken",
     "NewTransaction",
     "Number",
+    "Operation",
+    "OperationPage",
     "PageAccount",
     "PageAccountItemsItem",
     "PageBalanceCheck",
@@ -353,6 +366,7 @@ __all__ = (
     "TransactionFilter",
     "TransactionPage",
     "TransferPair",
+    "UndoneBy",
     "Unpriced",
     "User",
     "UserUpdate",

@@ -24,6 +24,7 @@
 		{ href: resolve('/imports'), label: 'Imports', route: '/imports' },
 		{ href: resolve('/settlement'), label: 'Settlement', route: '/settlement' },
 		{ href: resolve('/reports'), label: 'Reports', route: '/reports' },
+		{ href: resolve('/history'), label: 'History', route: '/history' },
 		{ href: resolve('/setup'), label: 'Setup', route: '/setup' }
 	];
 </script>

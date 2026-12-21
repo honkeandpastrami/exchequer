@@ -83,7 +83,7 @@
 		});
 
 	async function remove(i: Item) {
-		if (!form || !confirm(`Delete the ${noun} “${i.name}”?`)) return;
+		if (!form) return;
 		const etag = form.etag;
 		await run(() => resource.remove(i.id, etag));
 	}

@@ -143,8 +143,6 @@
 
 	async function remove(a: Schemas['Account']) {
 		if (!editing) return;
-		if (!confirm(`Delete the account “${a.name}”? Only an account nothing refers to can go.`))
-			return;
 		const etag = editing.etag;
 		await run(() => accounts.remove(a.id, etag));
 	}

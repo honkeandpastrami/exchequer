@@ -14,6 +14,7 @@ async fn get(pool: PgPool, path: &str) -> (StatusCode, serde_json::Value) {
         zone: jiff::tz::TimeZone::get("America/New_York").unwrap(),
         suggestions: api::Suggestions::default(),
         pricing: api::Pricing::default(),
+        undo_days: 90,
     })
     .oneshot(Request::get(path).body(Body::empty()).unwrap())
     .await

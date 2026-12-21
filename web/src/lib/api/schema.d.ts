@@ -411,6 +411,51 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/history': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The history: recent operations that deleted something or edited a
+		 *     transaction, newest first, each with everything it changed and whether
+		 *     it can be undone. Operations older than the undo window aren't listed.
+		 */
+		get: operations['history_list'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/history/{id}/undo': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Undo an operation: put back everything it deleted (with what went with
+		 *     it, such as a transaction's splits and bank rows) and every transaction
+		 *     it edited, as they were. All or nothing; refused if something changed
+		 *     since in a way that would be lost, or if what it put back now breaks a
+		 *     rule (a closed month, something it refers to deleted since). The undo is
+		 *     recorded like any change.
+		 */
+		post: operations['history_undo'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/import-batches': {
 		parameters: {
 			query?: never;
@@ -1682,6 +1727,20 @@ export interface components {
 			/** @description Whose passkey a registration makes; none when signing in. */
 			user?: string | null;
 		};
+		/** @description One thing an operation changed. */
+		Change: {
+			action: components['schemas']['ChangeAction'];
+			/** @description As the API showed it after; absent for a delete. */
+			after?: Record<string, never> | null;
+			/** @description As the API showed it before; absent for a create. */
+			before?: Record<string, never> | null;
+			/** @description What was changed: `transaction`, `account`, `category`… */
+			entity: string;
+			/** Format: uuid */
+			entity_id: string;
+		};
+		/** @enum {string} */
+		ChangeAction: 'create' | 'update' | 'delete';
 		/**
 		 * @description Where a check stands.
 		 * @enum {string}
@@ -2397,6 +2456,41 @@ export interface components {
 			id: string;
 			/** @example 6789 */
 			last4: string;
+		};
+		/** @description Everything one request changed. */
+		Operation: {
+			/** Format: date-time */
+			at: string;
+			/** @description The user whose token made it; absent for the server itself. */
+			by?: string | null;
+			/** @description In the order they were made. */
+			changes: components['schemas']['Change'][];
+			/**
+			 * Format: int64
+			 * @description Pass to `POST /history/{id}/undo`.
+			 */
+			id: number;
+			/** @description Why it can't be undone, when it can't. */
+			not_undoable?: string | null;
+			/** @description Whether `undo` can put it back now. */
+			undoable: boolean;
+			/**
+			 * Format: int64
+			 * @description It is the undo of this operation.
+			 */
+			undoes?: number | null;
+			undone?: components['schemas']['UndoneBy'] | null;
+		};
+		/** @description One page of the history, newest first. */
+		OperationPage: {
+			items: components['schemas']['Operation'][];
+			/** @description Pass as `cursor` to get the next page; absent on the last page. */
+			next_cursor?: string | null;
+			/**
+			 * Format: int32
+			 * @description How many days an operation can be undone.
+			 */
+			undo_days: number;
 		};
 		/** @description One page of results. */
 		Page_Account: {
@@ -3590,6 +3684,12 @@ export interface components {
 			position: number;
 			/** Format: int32 */
 			statement: number;
+		};
+		/** @description An undo, done or of another operation. */
+		UndoneBy: {
+			/** Format: date-time */
+			at: string;
+			by?: string | null;
 		};
 		/**
 		 * @description A split the settlement couldn't value: neither leg is in USD, and no
@@ -5171,6 +5271,89 @@ export interface operations {
 			};
 			/** @description No such code, or it expired */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	history_list: {
+		parameters: {
+			query?: {
+				/** @description Only operations that changed this (a transaction, an account…). */
+				entity_id?: string;
+				/** @description Items per page (default 50, max 200). */
+				limit?: number;
+				/** @description `next_cursor` from the previous page. Opaque. */
+				cursor?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OperationPage'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	history_undo: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description No Content */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No such operation in the undo window */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Already undone, changed since, something took its place, or a closed month */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Can't be undone, or what it puts back breaks a rule now */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

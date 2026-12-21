@@ -48,6 +48,7 @@ mod suggestions;
 mod tags;
 mod tokens;
 mod transactions;
+mod undo;
 mod users;
 mod valuation_prices;
 mod web;
@@ -64,6 +65,9 @@ pub struct AppState {
     pub suggestions: Suggestions,
     /// How valuations choose among prices (design §3.4).
     pub pricing: Pricing,
+    /// How many days a delete or a transaction's edit can be undone (design
+    /// §3.1); then what it removed is erased.
+    pub undo_days: u32,
 }
 
 impl AppState {
@@ -133,6 +137,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(balance_checks::routes())
         .merge(suggesters::routes())
         .merge(rules::routes())
+        .merge(undo::routes())
 }
 
 fn routes() -> OpenApiRouter<AppState> {
@@ -231,6 +236,10 @@ fn build(state: AppState, web_dir: Option<&Path>) -> Router {
     // (which needs to know the token).
     let v1 = v1
         .fallback(not_found)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            undo::expire,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             conventions::idempotency,

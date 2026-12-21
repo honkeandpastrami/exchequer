@@ -54,7 +54,7 @@
 		});
 
 	async function remove(p: Schemas['Party']) {
-		if (!form || !confirm(`Delete “${p.name}”? Only a party nothing refers to can go.`)) return;
+		if (!form) return;
 		const etag = form.etag;
 		await run(() => parties.remove(p.id, etag));
 	}

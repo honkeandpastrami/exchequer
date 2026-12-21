@@ -29,6 +29,8 @@ use crate::filter::{TransactionFilter, matching};
 use crate::ledger_from_store::book_for;
 use crate::problem::{Json, ListQuery, Path, Problem};
 
+pub(crate) mod history;
+
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list, create))

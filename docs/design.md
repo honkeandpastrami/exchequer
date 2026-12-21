@@ -101,7 +101,7 @@ valuation needs one it lacks (§3.4); **bank files** the user downloads and a cl
 | **RuleScript** | The import rules: one script, versioned, append-only (§8) |
 | **BalanceCheck** | What the bank says an account held on a date (§7.1) |
 | **ImportBatch / staged import** | The import workflow's state (§6) |
-| **AuditLog** | Append-only history of which token changed what |
+| **AuditLog** | Append-only history of which token changed what, each entity before and after. With the rows deletes removed, History undoes from it for [`EXCHEQUER_UNDO_DAYS`](../server/crates/server/src/config.rs) |
 | **User / Passkey / Token** | Who signs in, how, and the credentials clients use (§10) |
 
 ### 3.2 There are no transaction types
@@ -517,7 +517,8 @@ commands are in `deploy/README.md`.
 A host systemd timer runs a `pg_dump` container to local storage: a scheduled job, but the
 host's, not the app's. A missed run fires on wake; each dump names its schema version, so a
 restore can check compatibility. Restore is an admin command, never an endpoint, and is
-tested in CI. No offsite copy yet: #38.
+tested in CI. It's for losing the database; a wrong edit or delete is undone from History
+(§3.1). No offsite copy yet: #38.
 
 ## 15. Stack
 

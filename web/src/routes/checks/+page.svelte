@@ -109,7 +109,6 @@
 	}
 
 	async function remove(c: Check) {
-		if (!confirm(`Delete the check of ${dayName(c.date)}?`)) return;
 		failure = null;
 		try {
 			const r = await api.GET('/api/v1/balance-checks/{id}', { params: { path: { id: c.id } } });

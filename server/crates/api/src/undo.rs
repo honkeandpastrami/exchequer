@@ -1,0 +1,389 @@
+//! `/api/v1/history`: undo (design §3.1). The history is the recent
+//! operations (everything one request changed) that deleted something or
+//! edited a transaction, newest first. Undoing one puts back what it removed
+//! and touches nothing else. For `AppState::undo_days`; then `expire` erases
+//! what was kept to undo it.
+
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use axum::Extension;
+use axum::extract::{Request, State};
+use axum::http::{Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::Response;
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use store::audit::Action;
+use store::undo::Entry;
+use time::{Duration, OffsetDateTime};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::auth::Principal;
+use crate::common::{audit, write_error};
+use crate::problem::{Path, Problem, Query};
+use crate::transactions::history as transactions;
+
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list))
+        .routes(routes!(undo))
+}
+
+/// What a delete of each of these keeps, so it can be undone.
+const KEPT: [&str; 10] = [
+    "party",
+    "commodity",
+    "price",
+    "account",
+    "balance_check",
+    "category",
+    "counterparty",
+    "tag",
+    "import_batch",
+    "transaction",
+];
+
+// ------------------------------------------------------------- Schemas ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeAction {
+    Create,
+    Update,
+    Delete,
+}
+
+/// One thing an operation changed.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Change {
+    action: ChangeAction,
+    /// What was changed: `transaction`, `account`, `category`…
+    entity: String,
+    entity_id: Uuid,
+    /// As the API showed it before; absent for a create.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    before: Option<serde_json::Value>,
+    /// As the API showed it after; absent for a delete.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    after: Option<serde_json::Value>,
+}
+
+/// An undo, done or of another operation.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct UndoneBy {
+    #[serde(with = "time::serde::rfc3339")]
+    at: OffsetDateTime,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    by: Option<String>,
+}
+
+/// Everything one request changed.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Operation {
+    /// Pass to `POST /history/{id}/undo`.
+    id: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    at: OffsetDateTime,
+    /// The user whose token made it; absent for the server itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    by: Option<String>,
+    /// In the order they were made.
+    changes: Vec<Change>,
+    /// Whether `undo` can put it back now.
+    undoable: bool,
+    /// Why it can't be undone, when it can't.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    not_undoable: Option<String>,
+    /// It was undone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undone: Option<UndoneBy>,
+    /// It is the undo of this operation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undoes: Option<i64>,
+}
+
+/// One page of the history, newest first.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OperationPage {
+    items: Vec<Operation>,
+    /// Pass as `cursor` to get the next page; absent on the last page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_cursor: Option<String>,
+    /// How many days an operation can be undone.
+    undo_days: u32,
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HistoryParams {
+    /// Only operations that changed this (a transaction, an account…).
+    entity_id: Option<Uuid>,
+    /// Items per page (default 50, max 200).
+    limit: Option<u32>,
+    /// `next_cursor` from the previous page. Opaque.
+    cursor: Option<String>,
+}
+
+fn action(a: &str) -> Result<ChangeAction, Problem> {
+    match a {
+        "create" => Ok(ChangeAction::Create),
+        "update" => Ok(ChangeAction::Update),
+        "delete" => Ok(ChangeAction::Delete),
+        _ => Err(Problem::internal()),
+    }
+}
+
+/// Why an operation can't be undone, given what it deleted rows of; `None`
+/// if it can.
+fn blocker(entries: &[Entry], deleted: &[&str]) -> Option<String> {
+    let fine = |e: &Entry| match (e.action.as_str(), e.entity.as_str()) {
+        (_, "transaction") => true,
+        ("delete", entity) => KEPT.contains(&entity),
+        // Removing one of an account's numbers.
+        ("update", "account") => deleted.contains(&"account_number"),
+        _ => false,
+    };
+    if entries.iter().all(fine) {
+        None
+    } else {
+        Some("it also changed things that can't be undone here".to_owned())
+    }
+}
+
+fn since(state: &AppState) -> OffsetDateTime {
+    OffsetDateTime::now_utc() - Duration::days(i64::from(state.undo_days))
+}
+
+// ------------------------------------------------------------ Handlers ----
+
+/// The history: recent operations that deleted something or edited a
+/// transaction, newest first, each with everything it changed and whether
+/// it can be undone. Operations older than the undo window aren't listed.
+#[utoipa::path(get, path = "/history", tag = "history", security(("bearer" = [])),
+    params(HistoryParams),
+    responses((status = OK, body = OperationPage),
+              (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
+async fn list(
+    State(state): State<AppState>,
+    Query(p): Query<HistoryParams>,
+) -> Result<axum::Json<OperationPage>, Problem> {
+    let before = p
+        .cursor
+        .as_deref()
+        .map(|c| Uuid::try_parse(c).map_err(|_| Problem::invalid("invalid cursor")))
+        .transpose()?;
+    let limit = i64::from(p.limit.unwrap_or(50).clamp(1, 200));
+    let mut db = state.pool.acquire().await?;
+    let mut ops =
+        store::undo::operations(&mut *db, since(&state), p.entity_id, before, limit + 1).await?;
+    let more = ops.len() > usize::try_from(limit).unwrap_or(usize::MAX);
+    ops.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    let xacts: Vec<i64> = ops.iter().map(|(x, _)| *x).collect();
+    let entries = store::undo::entries(&mut *db, &xacts).await?;
+    let deleted = store::undo::deleted_tables(&mut *db, &xacts).await?;
+    let undone = store::undo::undone(&mut *db, &xacts).await?;
+    let items = xacts
+        .iter()
+        .map(|&xact| {
+            let mine: Vec<Entry> = entries.iter().filter(|e| e.xact == xact).cloned().collect();
+            let tables: Vec<&str> = deleted
+                .iter()
+                .filter(|(x, _)| *x == xact)
+                .map(|(_, t)| t.as_str())
+                .collect();
+            let first = mine.first().ok_or_else(Problem::internal)?;
+            let done = undone.iter().find(|u| u.xact == xact);
+            let not_undoable = if done.is_some() {
+                Some("it was undone".to_owned())
+            } else {
+                blocker(&mine, &tables)
+            };
+            Ok(Operation {
+                id: xact,
+                at: first.at,
+                by: first.user_name.clone(),
+                undoable: not_undoable.is_none(),
+                not_undoable,
+                undone: done.map(|u| UndoneBy {
+                    at: u.at,
+                    by: u.user_name.clone(),
+                }),
+                undoes: undone.iter().find(|u| u.undo_xact == xact).map(|u| u.xact),
+                changes: mine
+                    .into_iter()
+                    .map(|e| {
+                        Ok(Change {
+                            action: action(&e.action)?,
+                            entity: e.entity,
+                            entity_id: e.entity_id,
+                            before: e.before,
+                            after: e.after,
+                        })
+                    })
+                    .collect::<Result<_, Problem>>()?,
+            })
+        })
+        .collect::<Result<Vec<_>, Problem>>()?;
+    Ok(axum::Json(OperationPage {
+        next_cursor: if more {
+            ops.last().map(|(_, last)| last.to_string())
+        } else {
+            None
+        },
+        items,
+        undo_days: state.undo_days,
+    }))
+}
+
+/// Undo an operation: put back everything it deleted (with what went with
+/// it, such as a transaction's splits and bank rows) and every transaction
+/// it edited, as they were. All or nothing; refused if something changed
+/// since in a way that would be lost, or if what it put back now breaks a
+/// rule (a closed month, something it refers to deleted since). The undo is
+/// recorded like any change.
+#[utoipa::path(post, path = "/history/{id}/undo", tag = "history", security(("bearer" = [])),
+    params(("id" = i64, Path)),
+    responses((status = NO_CONTENT),
+              (status = NOT_FOUND, description = "No such operation in the undo window", body = Problem, content_type = "application/problem+json"),
+              (status = CONFLICT, description = "Already undone, changed since, something took its place, or a closed month", body = Problem, content_type = "application/problem+json"),
+              (status = UNPROCESSABLE_ENTITY, description = "Can't be undone, or what it puts back breaks a rule now", body = Problem, content_type = "application/problem+json")))]
+async fn undo(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, Problem> {
+    let mut tx = state.pool.begin().await?;
+    let entries = store::undo::entries(&mut *tx, &[id]).await?;
+    let first = entries.first().ok_or_else(Problem::not_found)?;
+    if first.at < since(&state) {
+        return Err(Problem::not_found());
+    }
+    let deleted = store::undo::deleted_tables(&mut *tx, &[id]).await?;
+    let tables: Vec<&str> = deleted.iter().map(|(_, t)| t.as_str()).collect();
+    if let Some(why) = blocker(&entries, &tables) {
+        return Err(Problem::invalid(format!("can't be undone: {why}")));
+    }
+    let token = principal.actor().map(|t| *t.as_uuid());
+    if !store::undo::mark_undone(&mut *tx, id, token).await? {
+        return Err(Problem::conflict("already undone"));
+    }
+
+    // Transactions it created or edited, newest change first.
+    for e in entries.iter().rev().filter(|e| e.entity == "transaction") {
+        match e.action.as_str() {
+            "update" => {
+                unchanged(&mut tx, e).await?;
+                let before = e.before.as_ref().ok_or_else(Problem::internal)?;
+                transactions::put_back(&mut tx, principal, e.entity_id, before).await?;
+            }
+            "create" => {
+                unchanged(&mut tx, e).await?;
+                crate::transactions::delete_one(&mut tx, principal, e.entity_id).await?;
+            }
+            _ => {}
+        }
+    }
+
+    // What it deleted.
+    let rows = store::undo::restore_rows(&mut tx, id)
+        .await
+        .map_err(|e| {
+            write_error(e, || {
+                "something with the same name or number was added since".to_owned()
+            })
+        })
+        .map_err(|p| match p.status {
+            422 => Problem::invalid("something it refers to was deleted since: undo that first"),
+            _ => p,
+        })?;
+    for (table, row) in &rows {
+        if table == "transaction" {
+            let id = serde_json::from_str::<serde_json::Value>(row)
+                .ok()
+                .and_then(|r| r["id"].as_str().and_then(|s| Uuid::try_parse(s).ok()))
+                .ok_or_else(Problem::internal)?;
+            transactions::restored(&mut tx, principal, id).await?;
+        }
+    }
+    for e in &entries {
+        match (e.action.as_str(), e.entity.as_str()) {
+            ("delete", entity) if entity != "transaction" => {
+                audit(
+                    &mut tx,
+                    principal,
+                    Action::Create,
+                    entity,
+                    e.entity_id,
+                    None,
+                    e.before.as_ref(),
+                )
+                .await?;
+            }
+            ("update", "account") => {
+                store::accounts::touch(&mut *tx, e.entity_id).await?;
+                audit(
+                    &mut tx,
+                    principal,
+                    Action::Update,
+                    "account",
+                    e.entity_id,
+                    e.after.as_ref(),
+                    e.before.as_ref(),
+                )
+                .await?;
+            }
+            _ => {}
+        }
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Refuses to undo a change to a transaction that has changed since: the
+/// later change would be lost.
+async fn unchanged(db: &mut PgConnection, e: &Entry) -> Result<(), Problem> {
+    let now = transactions::current(&mut *db, e.entity_id).await?;
+    if now.as_ref() == e.after.as_ref() {
+        Ok(())
+    } else {
+        Err(Problem::conflict(
+            "the transaction changed since: undo the later change first",
+        ))
+    }
+}
+
+/// When the undo window was last enforced, in seconds since the epoch.
+static EXPIRED_AT: AtomicI64 = AtomicI64::new(0);
+
+/// Middleware: erases what was kept to undo changes older than the undo
+/// window, at most hourly, on a request that changes something (there is
+/// no cron, design §2).
+pub async fn expire(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    if req.method() != Method::GET {
+        let now = OffsetDateTime::now_utc().unix_timestamp();
+        let last = EXPIRED_AT.load(Ordering::Relaxed);
+        if now - last >= 3600
+            && EXPIRED_AT
+                .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
+            let cutoff = since(&state);
+            let done = async {
+                let mut db = state.pool.acquire().await?;
+                store::undo::expire(&mut db, cutoff).await
+            }
+            .await;
+            if let Err(e) = done {
+                tracing::warn!(error = %e, "expiring undo data failed");
+                EXPIRED_AT.store(last, Ordering::Relaxed);
+            }
+        }
+    }
+    next.run(req).await
+}

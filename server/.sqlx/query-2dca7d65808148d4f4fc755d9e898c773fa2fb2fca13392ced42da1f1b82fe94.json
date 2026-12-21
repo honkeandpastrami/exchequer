@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO undone_op (xact, undo_xact, token_id) VALUES ($1, txid_current(), $2)\n         ON CONFLICT (xact) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2dca7d65808148d4f4fc755d9e898c773fa2fb2fca13392ced42da1f1b82fe94"
+}

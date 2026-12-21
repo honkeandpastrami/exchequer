@@ -2311,6 +2311,134 @@
         ]
       }
     },
+    "/api/v1/history": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "The history: recent operations that deleted something or edited a\ntransaction, newest first, each with everything it changed and whether\nit can be undone. Operations older than the undo window aren't listed.",
+        "operationId": "history_list",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "query",
+            "description": "Only operations that changed this (a transaction, an account…).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page (default 50, max 200).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` from the previous page. Opaque.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/history/{id}/undo": {
+      "post": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Undo an operation: put back everything it deleted (with what went with\nit, such as a transaction's splits and bank rows) and every transaction\nit edited, as they were. All or nothing; refused if something changed\nsince in a way that would be lost, or if what it put back now breaks a\nrule (a closed month, something it refers to deleted since). The undo is\nrecorded like any change.",
+        "operationId": "history_undo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "No such operation in the undo window",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already undone, changed since, something took its place, or a closed month",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Can't be undone, or what it puts back breaks a rule now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/import-batches": {
       "get": {
         "tags": [
@@ -7646,6 +7774,50 @@
           }
         }
       },
+      "Change": {
+        "type": "object",
+        "description": "One thing an operation changed.",
+        "required": [
+          "action",
+          "entity",
+          "entity_id"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ChangeAction"
+          },
+          "after": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "As the API showed it after; absent for a delete."
+          },
+          "before": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "As the API showed it before; absent for a create."
+          },
+          "entity": {
+            "type": "string",
+            "description": "What was changed: `transaction`, `account`, `category`…"
+          },
+          "entity_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ChangeAction": {
+        "type": "string",
+        "enum": [
+          "create",
+          "update",
+          "delete"
+        ]
+      },
       "CheckStatus": {
         "type": "string",
         "description": "Where a check stands.",
@@ -9339,6 +9511,100 @@
           "last4": {
             "type": "string",
             "example": "6789"
+          }
+        }
+      },
+      "Operation": {
+        "type": "object",
+        "description": "Everything one request changed.",
+        "required": [
+          "id",
+          "at",
+          "changes",
+          "undoable"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The user whose token made it; absent for the server itself."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "description": "In the order they were made."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pass to `POST /history/{id}/undo`."
+          },
+          "not_undoable": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it can't be undone, when it can't."
+          },
+          "undoable": {
+            "type": "boolean",
+            "description": "Whether `undo` can put it back now."
+          },
+          "undoes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "It is the undo of this operation."
+          },
+          "undone": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UndoneBy",
+                "description": "It was undone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "OperationPage": {
+        "type": "object",
+        "description": "One page of the history, newest first.",
+        "required": [
+          "items",
+          "undo_days"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Operation"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` to get the next page; absent on the last page."
+          },
+          "undo_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many days an operation can be undone.",
+            "minimum": 0
           }
         }
       },
@@ -12288,6 +12554,25 @@
           "statement": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "UndoneBy": {
+        "type": "object",
+        "description": "An undo, done or of another operation.",
+        "required": [
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
