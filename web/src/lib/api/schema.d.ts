@@ -1350,7 +1350,11 @@ export interface paths {
 		 */
 		get: operations['transactions_list'];
 		put?: never;
-		/** Create a transaction with its splits. */
+		/**
+		 * Create a transaction with its splits. An adjustment (a split with
+		 *     *Opening balances* or *Reconciliation*) only joins a migration batch: a
+		 *     balance check's reconcile makes the rest.
+		 */
 		post: operations['transactions_create'];
 		delete?: never;
 		options?: never;
@@ -1367,10 +1371,16 @@ export interface paths {
 		};
 		/** Get one transaction. */
 		get: operations['transactions_get'];
-		/** Replace a transaction entirely, splits and tags included. */
+		/**
+		 * Replace a transaction entirely, splits and tags included. Adjustments
+		 *     change only in a migration batch.
+		 */
 		put: operations['transactions_replace'];
 		post?: never;
-		/** Delete a transaction. */
+		/**
+		 * Delete a transaction. Adjustments are deleted only in a migration
+		 *     batch.
+		 */
 		delete: operations['transactions_delete'];
 		options?: never;
 		head?: never;
@@ -7919,7 +7929,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Invalid, or breaks a ledger rule */
+			/** @description Invalid, breaks a ledger rule, or an adjustment outside a migration batch */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -8017,7 +8027,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Invalid, or breaks a ledger rule */
+			/** @description Invalid, breaks a ledger rule, or an adjustment outside a migration batch */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -8078,6 +8088,15 @@ export interface operations {
 			};
 			/** @description Precondition Failed */
 			412: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description An adjustment outside a migration batch */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

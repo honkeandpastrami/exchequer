@@ -6476,7 +6476,7 @@
         "tags": [
           "transactions"
         ],
-        "summary": "Create a transaction with its splits.",
+        "summary": "Create a transaction with its splits. An adjustment (a split with\n*Opening balances* or *Reconciliation*) only joins a migration batch: a\nbalance check's reconcile makes the rest.",
         "operationId": "transactions_create",
         "requestBody": {
           "content": {
@@ -6522,7 +6522,7 @@
             }
           },
           "422": {
-            "description": "Invalid, or breaks a ledger rule",
+            "description": "Invalid, breaks a ledger rule, or an adjustment outside a migration batch",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6596,7 +6596,7 @@
         "tags": [
           "transactions"
         ],
-        "summary": "Replace a transaction entirely, splits and tags included.",
+        "summary": "Replace a transaction entirely, splits and tags included. Adjustments\nchange only in a migration batch.",
         "operationId": "transactions_replace",
         "parameters": [
           {
@@ -6677,7 +6677,7 @@
             }
           },
           "422": {
-            "description": "Invalid, or breaks a ledger rule",
+            "description": "Invalid, breaks a ledger rule, or an adjustment outside a migration batch",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6707,7 +6707,7 @@
         "tags": [
           "transactions"
         ],
-        "summary": "Delete a transaction.",
+        "summary": "Delete a transaction. Adjustments are deleted only in a migration\nbatch.",
         "operationId": "transactions_delete",
         "parameters": [
           {
@@ -6755,6 +6755,16 @@
           },
           "412": {
             "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An adjustment outside a migration batch",
             "content": {
               "application/problem+json": {
                 "schema": {

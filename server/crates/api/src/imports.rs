@@ -40,7 +40,7 @@ use crate::common::{audit, nullable, write_error};
 use crate::conventions::{IfMatch, Page, PageParams, etag};
 use crate::problem::{Json, Path, Problem, Query};
 use crate::suggestions;
-use crate::transactions::{Leg, MAX_SPLITS, NewSplit, NewTransaction, create_in};
+use crate::transactions::{By, Leg, MAX_SPLITS, NewSplit, NewTransaction, create_in};
 
 /// Bank files bigger than this are refused.
 const MAX_FILE: usize = 10 * 1024 * 1024;
@@ -2962,7 +2962,7 @@ async fn carry_out(
                     )
                     .with_tags(tags);
                     let b = batch(tx).await?;
-                    let t = create_in(tx, principal, req, b)
+                    let t = create_in(tx, principal, By::Hand, req, b)
                         .await
                         .map_err(at_row(r))?
                         .id();
@@ -3009,7 +3009,9 @@ async fn carry_out(
                     .collect();
                 let req = NewTransaction::of(r.date, description, parts).with_tags(r.tags.clone());
                 let b = batch(tx).await?;
-                let t = create_in(tx, principal, req, b).await.map_err(at_row(r))?;
+                let t = create_in(tx, principal, By::Hand, req, b)
+                    .await
+                    .map_err(at_row(r))?;
                 out.added += 1;
                 // The row's suggestions didn't apply: no outcomes for them.
                 t.id()
@@ -3028,7 +3030,9 @@ async fn carry_out(
                     NewTransaction::single(r.date, description, from, to, l.purpose, l.category)
                         .with_tags(r.tags.clone());
                 let b = batch(tx).await?;
-                let t = create_in(tx, principal, req, b).await.map_err(at_row(r))?;
+                let t = create_in(tx, principal, By::Hand, req, b)
+                    .await
+                    .map_err(at_row(r))?;
                 out.added += 1;
                 for sg in suggestions
                     .iter()

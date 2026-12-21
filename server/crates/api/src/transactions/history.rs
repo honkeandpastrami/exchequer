@@ -9,8 +9,8 @@ use time::Date;
 use uuid::Uuid;
 
 use super::{
-    ExternalRef, Leg, NewSplit, NewTransaction, check_open, classify, duplicate_ref, from_one,
-    new_split_from_row, normalize, output, to_full,
+    By, ExternalRef, Leg, NewSplit, NewTransaction, adjusts, by_hand, check_open, classify,
+    duplicate_ref, from_one, new_split_from_row, normalize, output, to_full,
 };
 use crate::auth::Principal;
 use crate::common::{audit, write_error};
@@ -102,6 +102,8 @@ pub(crate) async fn put_back(
     check_open(&mut *db, &[current.transaction.date, req.date]).await?;
     let before = from_one(&mut *db, current).await?;
     let classified = classify(&mut *db, &req.splits).await?;
+    let changes = before.adjusts() || adjusts(classified.iter().map(|c| c.kind));
+    by_hand(&mut *db, By::Hand, batch, changes).await?;
     let version = store::transactions::upsert(&mut *db, &to_full(id, batch, &req))
         .await
         .map_err(|e| write_error(e, duplicate_ref))?;
@@ -131,7 +133,15 @@ pub(crate) async fn restored(
         .ok_or_else(Problem::internal)?;
     check_open(&mut *db, &[full.transaction.date]).await?;
     let splits: Vec<NewSplit> = full.splits.iter().map(new_split_from_row).collect();
-    classify(&mut *db, &splits).await?;
+    let classified = classify(&mut *db, &splits).await?;
+    let batch = full.transaction.import_batch_id;
+    by_hand(
+        &mut *db,
+        By::Hand,
+        batch,
+        adjusts(classified.iter().map(|c| c.kind)),
+    )
+    .await?;
     let t = from_one(&mut *db, full).await?;
     audit(
         db,

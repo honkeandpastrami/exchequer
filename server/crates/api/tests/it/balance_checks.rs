@@ -436,3 +436,140 @@ async fn cards_show_owed_as_positive(pool: PgPool) {
         );
     }
 }
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn adjustments_are_not_entered_by_hand(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let system = |name: &str| {
+        let (pool, name) = (&pool, name.to_owned());
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT id::text FROM counterparty WHERE system = $1")
+                .bind(name)
+                .fetch_one(pool)
+                .await
+                .unwrap()
+        }
+    };
+    let opening = system("opening_balances").await;
+    let reconciliation = system("reconciliation").await;
+    let refused = |r: &common::Response| {
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        assert!(
+            r.body["type"].as_str().unwrap().ends_with(":adjustment"),
+            "{}",
+            r.body
+        );
+    };
+
+    // Neither system counterparty takes a transaction by hand.
+    for c in [&opening, &reconciliation] {
+        let side = ("counterparty_id", c.as_str());
+        refused(
+            &h.tx(
+                &pool,
+                "2026-10-01",
+                side,
+                h.acct(&h.alex_checking),
+                "5.00",
+                json!({}),
+            )
+            .await,
+        );
+    }
+
+    // Reconciling makes one; it can't be edited or deleted as a transaction.
+    let c = check(
+        &h,
+        &pool,
+        json!({ "account_id": h.alex_checking, "date": "2026-10-10", "amount": "0.05" }),
+    )
+    .await;
+    let id = c["id"].as_str().unwrap();
+    let r = h
+        .send(
+            &pool,
+            "POST",
+            &format!("/api/v1/balance-checks/{id}/reconcile"),
+            Some(json!({ "difference": "-0.05" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let t = r.body["reconciled"][0]["transaction_id"].as_str().unwrap();
+    let url = format!("/api/v1/transactions/{t}");
+    let got = h.send(&pool, "GET", &url, None).await;
+    let mut edited = got.body.clone();
+    edited["description"] = json!("y");
+    for k in ["id", "import_batch_id"] {
+        edited.as_object_mut().unwrap().remove(k);
+    }
+    for s in edited["splits"].as_array_mut().unwrap() {
+        s.as_object_mut().unwrap().remove("kind");
+    }
+    let r = call(&pool, "PUT", &url)
+        .token(&h.t)
+        .if_match(&got.etag())
+        .json(edited)
+        .send()
+        .await;
+    refused(&r);
+    let r = call(&pool, "DELETE", &url)
+        .token(&h.t)
+        .if_match(&got.etag())
+        .send()
+        .await;
+    refused(&r);
+
+    // Undoing the reconcile removes it, and History can't put it back.
+    let r = h
+        .send(
+            &pool,
+            "DELETE",
+            &format!("/api/v1/balance-checks/{id}/reconcile"),
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let ops = h.send(&pool, "GET", "/api/v1/history", None).await.body["items"].clone();
+    assert_eq!(ops[0]["undoable"], false, "{ops}");
+    let r = h
+        .send(
+            &pool,
+            "POST",
+            &format!("/api/v1/history/{}/undo", ops[0]["id"]),
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    // A migration's batch takes an opening balance, and can remove it.
+    let batch = h
+        .send(
+            &pool,
+            "POST",
+            "/api/v1/import-batches",
+            Some(json!({ "kind": "migration" })),
+        )
+        .await
+        .id();
+    let side = ("counterparty_id", opening.as_str());
+    let split =
+        json!({ "from": h.leg(side, "5.00"), "to": h.leg(h.acct(&h.alex_checking), "5.00") });
+    let r = h
+        .send(
+            &pool,
+            "POST",
+            "/api/v1/transactions",
+            Some(
+                json!({ "date": "2026-10-01", "description": "Opening balance",
+                         "import_batch_id": batch, "splits": [split] }),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let r = call(&pool, "DELETE", format!("/api/v1/transactions/{}", r.id()))
+        .token(&h.t)
+        .if_match(&r.etag())
+        .send()
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+}

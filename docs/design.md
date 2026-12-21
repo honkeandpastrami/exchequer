@@ -124,7 +124,8 @@ side:
   one is income. Like any expense or income it has a category (*Invest*, *Divest*), and
   reports count it once, on the liquid side.
 - An **adjustment** sets or corrects a balance (an opening balance, a reconciliation). It's
-  neither income nor expense and takes no purpose or category.
+  neither income nor expense and takes no purpose or category. Only a balance check's
+  reconcile or a migration's batch writes one; nobody enters, edits or deletes one by hand.
 - Changing a split's account or counterparty changes its kind, and nothing else needs
   updating. The API returns the kind read-only, for filters and reports.
 

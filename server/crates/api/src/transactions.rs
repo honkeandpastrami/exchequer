@@ -302,6 +302,52 @@ fn classify_with(book: &Book, splits: Vec<LedgerSplit>) -> Result<Vec<Classified
     })
 }
 
+/// Who asks for a change to a transaction: a person, or the server doing
+/// what a person asked of something else (reconciling a balance check,
+/// undoing an import batch).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum By {
+    Hand,
+    Server,
+}
+
+fn adjusts(kinds: impl IntoIterator<Item = impl Into<Kind>>) -> bool {
+    kinds
+        .into_iter()
+        .any(|k| matches!(k.into(), Kind::Adjustment))
+}
+
+impl Transaction {
+    fn adjusts(&self) -> bool {
+        adjusts(self.splits.iter().map(|s| s.kind))
+    }
+}
+
+/// Refuses a change by hand to an adjustment (design §3.2): a balance
+/// check's reconcile makes and removes those, and a migration writes them
+/// in its own batches. `adjusts` is whether the transaction, before or after
+/// the change, has one.
+async fn by_hand(db: &mut PgConnection, by: By, batch: Uuid, adjusts: bool) -> Result<(), Problem> {
+    if by == By::Server || !adjusts {
+        return Ok(());
+    }
+    let batch = store::import_batches::get(&mut *db, batch)
+        .await?
+        .ok_or_else(Problem::internal)?;
+    if batch.kind == "migration" {
+        return Ok(());
+    }
+    Err(Problem::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "adjustment",
+        "Adjustments aren't entered by hand",
+    )
+    .detail(
+        "a split with Opening balances or Reconciliation is an adjustment: reconcile a balance \
+         check instead",
+    ))
+}
+
 /// Checks a request's splits against the database.
 async fn classify(db: &mut PgConnection, splits: &[NewSplit]) -> Result<Vec<Classified>, Problem> {
     check_count(splits)?;
@@ -656,12 +702,14 @@ async fn get(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Resp
     Ok(respond(StatusCode::OK, &from_one(&mut conn, full).await?))
 }
 
-/// Create a transaction with its splits.
+/// Create a transaction with its splits. An adjustment (a split with
+/// *Opening balances* or *Reconciliation*) only joins a migration batch: a
+/// balance check's reconcile makes the rest.
 #[utoipa::path(post, path = "/transactions", tag = "transactions", security(("bearer" = [])),
     request_body = NewTransaction,
     responses((status = CREATED, body = Transaction, headers(("ETag" = String), ("Location" = String))),
               (status = CONFLICT, description = "Dated in a closed month, or a duplicate external ref", body = Problem, content_type = "application/problem+json"),
-              (status = UNPROCESSABLE_ENTITY, description = "Invalid, or breaks a ledger rule", body = Problem, content_type = "application/problem+json")))]
+              (status = UNPROCESSABLE_ENTITY, description = "Invalid, breaks a ledger rule, or an adjustment outside a migration batch", body = Problem, content_type = "application/problem+json")))]
 async fn create(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
@@ -672,7 +720,7 @@ async fn create(
     check_open(&mut tx, &[req.date]).await?;
     classify(&mut tx, &req.splits).await?;
     let batch = batch_for(&mut tx, principal, req.import_batch_id).await?;
-    let created = create_in(&mut tx, principal, req, batch).await?;
+    let created = create_in(&mut tx, principal, By::Hand, req, batch).await?;
     let id = created.id;
     tx.commit().await?;
     let mut res = respond(StatusCode::CREATED, &created);
@@ -682,7 +730,8 @@ async fn create(
     Ok(res)
 }
 
-/// Replace a transaction entirely, splits and tags included.
+/// Replace a transaction entirely, splits and tags included. Adjustments
+/// change only in a migration batch.
 #[utoipa::path(put, path = "/transactions/{id}", tag = "transactions", security(("bearer" = [])),
     params(("id" = Uuid, Path), ("If-Match" = String, Header, description = "ETag from your last read")),
     request_body = NewTransaction,
@@ -691,7 +740,7 @@ async fn create(
               (status = CONFLICT, description = "Dated in a closed month, or a duplicate external ref", body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_REQUIRED, body = Problem, content_type = "application/problem+json"),
-              (status = UNPROCESSABLE_ENTITY, description = "Invalid, or breaks a ledger rule", body = Problem, content_type = "application/problem+json")))]
+              (status = UNPROCESSABLE_ENTITY, description = "Invalid, breaks a ledger rule, or an adjustment outside a migration batch", body = Problem, content_type = "application/problem+json")))]
 async fn replace(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
@@ -716,6 +765,8 @@ async fn replace(
     check_open(&mut tx, &[before.transaction.date, req.date]).await?;
     let before = from_one(&mut tx, before).await?;
     let classified = classify(&mut tx, &req.splits).await?;
+    let changes = before.adjusts() || adjusts(classified.iter().map(|c| c.kind));
+    by_hand(&mut tx, By::Hand, batch, changes).await?;
     let new_version = store::transactions::upsert(&mut tx, &to_full(id, batch, &req))
         .await
         .map_err(|e| write_error(e, duplicate_ref))?;
@@ -734,13 +785,15 @@ async fn replace(
     Ok(respond(StatusCode::OK, &after))
 }
 
-/// Delete a transaction.
+/// Delete a transaction. Adjustments are deleted only in a migration
+/// batch.
 #[utoipa::path(delete, path = "/transactions/{id}", tag = "transactions", security(("bearer" = [])),
     params(("id" = Uuid, Path), ("If-Match" = String, Header, description = "ETag from your last read")),
     responses((status = NO_CONTENT),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
               (status = CONFLICT, description = "Dated in a closed month", body = Problem, content_type = "application/problem+json"),
-              (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json")))]
+              (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json"),
+              (status = UNPROCESSABLE_ENTITY, description = "An adjustment outside a migration batch", body = Problem, content_type = "application/problem+json")))]
 async fn delete(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
@@ -754,7 +807,7 @@ async fn delete(
     if current.transaction.version != version {
         return Err(Problem::stale());
     }
-    delete_one(&mut tx, principal, id).await?;
+    delete_one(&mut tx, principal, By::Hand, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -763,13 +816,16 @@ async fn delete(
 pub(crate) async fn delete_one(
     db: &mut PgConnection,
     principal: Principal,
+    by: By,
     id: Uuid,
 ) -> Result<(), Problem> {
     let before = store::transactions::get(&mut *db, id, true)
         .await?
         .ok_or_else(Problem::not_found)?;
+    let batch = before.transaction.import_batch_id;
     check_open(&mut *db, &[before.transaction.date]).await?;
     let before = from_one(&mut *db, before).await?;
+    by_hand(&mut *db, by, batch, before.adjusts()).await?;
     store::transactions::delete(&mut *db, id)
         .await
         .map_err(delete_error)?;
@@ -873,6 +929,7 @@ impl NewTransaction {
 pub(crate) async fn create_in(
     db: &mut PgConnection,
     principal: Principal,
+    by: By,
     req: NewTransaction,
     batch: Uuid,
 ) -> Result<Transaction, Problem> {
@@ -880,6 +937,13 @@ pub(crate) async fn create_in(
     let id = Uuid::now_v7();
     check_open(&mut *db, &[req.date]).await?;
     let classified = classify(&mut *db, &req.splits).await?;
+    by_hand(
+        &mut *db,
+        by,
+        batch,
+        adjusts(classified.iter().map(|c| c.kind)),
+    )
+    .await?;
     let version = store::transactions::upsert(&mut *db, &to_full(id, batch, &req))
         .await
         .map_err(|e| write_error(e, duplicate_ref))?;

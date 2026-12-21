@@ -226,7 +226,8 @@ async fn undo(
             .ok_or_else(Problem::internal)?,
     )?;
     for t in store::import_batches::transaction_ids(&mut *tx, id).await? {
-        crate::transactions::delete_one(&mut tx, principal, t).await?;
+        crate::transactions::delete_one(&mut tx, principal, crate::transactions::By::Server, t)
+            .await?;
     }
     store::import_batches::delete(&mut *tx, id).await?;
     audit(

@@ -50,6 +50,11 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
 
         return response_412
 
+    if response.status_code == 422:
+        response_422 = Problem.from_dict(response.json())
+
+        return response_422
+
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
     else:
@@ -71,7 +76,8 @@ def sync_detailed(
     client: AuthenticatedClient,
     if_match: str,
 ) -> Response[Any | Problem]:
-    """Delete a transaction.
+    """Delete a transaction. Adjustments are deleted only in a migration
+    batch.
 
     Args:
         id (UUID):
@@ -103,7 +109,8 @@ def sync(
     client: AuthenticatedClient,
     if_match: str,
 ) -> Any | Problem | None:
-    """Delete a transaction.
+    """Delete a transaction. Adjustments are deleted only in a migration
+    batch.
 
     Args:
         id (UUID):
@@ -130,7 +137,8 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
     if_match: str,
 ) -> Response[Any | Problem]:
-    """Delete a transaction.
+    """Delete a transaction. Adjustments are deleted only in a migration
+    batch.
 
     Args:
         id (UUID):
@@ -160,7 +168,8 @@ async def asyncio(
     client: AuthenticatedClient,
     if_match: str,
 ) -> Any | Problem | None:
-    """Delete a transaction.
+    """Delete a transaction. Adjustments are deleted only in a migration
+    batch.
 
     Args:
         id (UUID):

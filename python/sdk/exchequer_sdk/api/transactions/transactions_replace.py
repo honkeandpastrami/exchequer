@@ -92,7 +92,8 @@ def sync_detailed(
     body: NewTransaction,
     if_match: str,
 ) -> Response[Problem | Transaction]:
-    """Replace a transaction entirely, splits and tags included.
+    """Replace a transaction entirely, splits and tags included. Adjustments
+    change only in a migration batch.
 
     Args:
         id (UUID):
@@ -127,7 +128,8 @@ def sync(
     body: NewTransaction,
     if_match: str,
 ) -> Problem | Transaction | None:
-    """Replace a transaction entirely, splits and tags included.
+    """Replace a transaction entirely, splits and tags included. Adjustments
+    change only in a migration batch.
 
     Args:
         id (UUID):
@@ -157,7 +159,8 @@ async def asyncio_detailed(
     body: NewTransaction,
     if_match: str,
 ) -> Response[Problem | Transaction]:
-    """Replace a transaction entirely, splits and tags included.
+    """Replace a transaction entirely, splits and tags included. Adjustments
+    change only in a migration batch.
 
     Args:
         id (UUID):
@@ -190,7 +193,8 @@ async def asyncio(
     body: NewTransaction,
     if_match: str,
 ) -> Problem | Transaction | None:
-    """Replace a transaction entirely, splits and tags included.
+    """Replace a transaction entirely, splits and tags included. Adjustments
+    change only in a migration batch.
 
     Args:
         id (UUID):

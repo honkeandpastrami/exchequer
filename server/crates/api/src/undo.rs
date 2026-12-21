@@ -149,7 +149,18 @@ fn blocker(entries: &[Entry], deleted: &[&str]) -> Option<String> {
         ("update", "account") => deleted.contains(&"account_number"),
         _ => false,
     };
-    if entries.iter().all(fine) {
+    // Adjustments are a balance check's to make and remove (design §3.2).
+    let adjusts = |e: &Entry| {
+        e.entity == "transaction"
+            && [&e.before, &e.after].into_iter().flatten().any(|t| {
+                t["splits"]
+                    .as_array()
+                    .is_some_and(|s| s.iter().any(|s| s["kind"] == "adjustment"))
+            })
+    };
+    if entries.iter().any(adjusts) {
+        Some("it changed an adjustment: reconcile or undo the balance check instead".to_owned())
+    } else if entries.iter().all(fine) {
         None
     } else {
         Some("it also changed things that can't be undone here".to_owned())
@@ -284,7 +295,13 @@ async fn undo(
             }
             "create" => {
                 unchanged(&mut tx, e).await?;
-                crate::transactions::delete_one(&mut tx, principal, e.entity_id).await?;
+                crate::transactions::delete_one(
+                    &mut tx,
+                    principal,
+                    crate::transactions::By::Hand,
+                    e.entity_id,
+                )
+                .await?;
             }
             _ => {}
         }
