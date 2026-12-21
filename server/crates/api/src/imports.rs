@@ -43,7 +43,7 @@ use crate::suggestions;
 use crate::transactions::{Leg, MAX_SPLITS, NewSplit, NewTransaction, create_in};
 
 /// Bank files bigger than this are refused.
-const MAX_FILE: usize = 10 * 1024 * 1024;
+pub(crate) const MAX_FILE: usize = 10 * 1024 * 1024;
 /// Longest bank ID a row may have (the fingerprint column's limit).
 const MAX_ID: usize = 200;
 /// Rows one confirm request may tick.

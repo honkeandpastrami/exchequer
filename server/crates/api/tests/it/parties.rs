@@ -195,3 +195,67 @@ async fn idempotency_keys(pool: PgPool) {
         .unwrap();
     assert_eq!(n, 2);
 }
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn idempotency_key_reused_while_running(pool: PgPool) {
+    let (_, t) = new_token(&pool).await;
+    let post = || {
+        call(&pool, "POST", "/api/v1/parties")
+            .token(&t)
+            .header("idempotency-key", "k-1")
+            .json(json!({ "name": "Sam", "kind": "person" }))
+            .send()
+    };
+    // Holds the first request inside its insert while the second arrives.
+    let mut lock = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE party IN EXCLUSIVE MODE")
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    let second = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        post().await
+    };
+    let unlock = async {
+        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        lock.commit().await.unwrap();
+    };
+    let (first, second, ()) = tokio::join!(post(), second, unlock);
+
+    // The second waited for the first and got its response.
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+    assert_eq!(second.status, StatusCode::CREATED, "{}", second.body);
+    assert_eq!(second.id(), first.id());
+    assert_eq!(second.headers["idempotency-replayed"], "true");
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM party")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn idempotency_claim_left_by_a_stopped_server(pool: PgPool) {
+    let (token_id, t) = new_token(&pool).await;
+    let post = || {
+        call(&pool, "POST", "/api/v1/parties")
+            .token(&t)
+            .header("idempotency-key", "k-1")
+            .json(json!({ "name": "Sam", "kind": "person" }))
+            .send()
+    };
+    // A claim with no response: its request never finished.
+    sqlx::query(
+        "INSERT INTO idempotency_key (token_id, key, request_hash, created_at)
+         VALUES ($1::uuid, 'k-1', 'whatever', now() - interval '1 hour')",
+    )
+    .bind(token_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let r = post().await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let retry = post().await;
+    assert_eq!(retry.id(), r.id());
+}

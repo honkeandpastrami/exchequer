@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE idempotency_key\n         SET response_status = $3, response_body = $4, created_at = now()\n         WHERE token_id = $1 AND key = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int2",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d1eecd03a1853bc48070cddf721df5432dcfcac6a6a6770c25406827cf765fbf"
+}

@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO idempotency_key (token_id, key, request_hash)\n           VALUES ($1, $2, $3)\n           ON CONFLICT (token_id, key) DO UPDATE\n               SET request_hash = excluded.request_hash,\n                   response_status = NULL,\n                   response_body = NULL,\n                   created_at = now()\n               WHERE idempotency_key.created_at <= now() - make_interval(hours => $4)\n                  OR (idempotency_key.response_status IS NULL\n                      AND idempotency_key.created_at <= now() - make_interval(mins => $5))\n           RETURNING 1 AS \"one!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "one!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ea080d2313d8fc417351c910b558e0a5194ef99105d452d92541b412c1f00178"
+}

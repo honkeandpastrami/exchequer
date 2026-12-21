@@ -4,8 +4,6 @@ each stands, and an adjustment that settles an open one."""
 
 from __future__ import annotations
 
-from uuid import uuid4
-
 from exchequer_cli.imports import Names, _all, ok
 from exchequer_cli.tokens import _columns, by_suffix, short_id
 from exchequer_sdk import AuthenticatedClient
@@ -63,18 +61,12 @@ def _said(client: AuthenticatedClient, b: BalanceCheck) -> tuple[str, str]:
     return account, f"{b.amount} {code}"
 
 
-def _once(client: AuthenticatedClient) -> AuthenticatedClient:
-    """The client with an idempotency key, so a retry gets the first answer
-    back (design §5)."""
-    return client.with_headers({"Idempotency-Key": str(uuid4())})
-
-
 def reconcile(client: AuthenticatedClient, which: str) -> str:
     """Books the adjustment that settles an open check; says what it did."""
     b = by_suffix(_list(client, everything=True), which, "check")
     done = ok(
         balance_checks_reconcile.sync_detailed(
-            client=_once(client), id=b.id, body=Reconcile(difference=b.difference)
+            client=client, id=b.id, body=Reconcile(difference=b.difference)
         ),
         "reconcile",
     )

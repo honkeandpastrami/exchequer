@@ -1,7 +1,11 @@
+import asyncio
 import os
+import re
 import socket
 import ssl
 import sys
+import time
+import uuid
 from typing import Any, Self
 
 import httpx
@@ -16,6 +20,67 @@ def identity() -> dict[str, str]:
         "User-Agent": program or "python",
         "Exchequer-Host": socket.gethostname().split(".")[0],
     }
+
+
+# POSTs that only read, or answer with a secret the server mustn't keep.
+_UNKEYED = re.compile(r"/api/v1/(query|rules/dry-run|tokens|auth/.*)$")
+# Proxy answers that mean the request may not have reached the server.
+_RETRY_STATUS = {502, 503, 504}
+_TRIES = 3
+
+
+def _keyed(request: httpx.Request) -> bool:
+    """Whether `request` is a POST that gets an `Idempotency-Key`, which it
+    then carries; a key already set is kept."""
+    path = request.url.path
+    if request.method != "POST" or "/api/v1/" not in path or _UNKEYED.search(path):
+        return False
+    request.headers.setdefault("Idempotency-Key", str(uuid.uuid4()))
+    return True
+
+
+def _pause(attempt: int) -> float:
+    return 0.5 * 2 ** (attempt - 1)
+
+
+class _Client(httpx.Client):
+    """Each POST that creates or changes something carries a key, and is sent
+    again with that same key when the network or a proxy fails it, so the
+    server never does the work twice."""
+
+    def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        if not _keyed(request):
+            return super().send(request, **kwargs)
+        for attempt in range(1, _TRIES + 1):
+            try:
+                response = super().send(request, **kwargs)
+                if attempt == _TRIES or response.status_code not in _RETRY_STATUS:
+                    return response
+                response.close()
+            except httpx.TransportError:
+                if attempt == _TRIES:
+                    raise
+            time.sleep(_pause(attempt))
+        raise AssertionError("unreachable")
+
+
+class _AsyncClient(httpx.AsyncClient):
+    """`_Client`, async."""
+
+    async def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        if not _keyed(request):
+            return await super().send(request, **kwargs)
+        for attempt in range(1, _TRIES + 1):
+            try:
+                response = await super().send(request, **kwargs)
+                if attempt == _TRIES or response.status_code not in _RETRY_STATUS:
+                    return response
+                await response.aclose()
+            except httpx.TransportError:
+                if attempt == _TRIES:
+                    raise
+            await asyncio.sleep(_pause(attempt))
+        raise AssertionError("unreachable")
 
 
 @define
@@ -93,7 +158,7 @@ class Client:
     def get_httpx_client(self) -> httpx.Client:
         """Get the underlying httpx.Client, constructing a new one if not previously set"""
         if self._client is None:
-            self._client = httpx.Client(
+            self._client = _Client(
                 base_url=self._base_url,
                 cookies=self._cookies,
                 headers={**identity(), **self._headers},
@@ -124,7 +189,7 @@ class Client:
     def get_async_httpx_client(self) -> httpx.AsyncClient:
         """Get the underlying httpx.AsyncClient, constructing a new one if not previously set"""
         if self._async_client is None:
-            self._async_client = httpx.AsyncClient(
+            self._async_client = _AsyncClient(
                 base_url=self._base_url,
                 cookies=self._cookies,
                 headers={**identity(), **self._headers},
@@ -228,7 +293,7 @@ class AuthenticatedClient:
         """Get the underlying httpx.Client, constructing a new one if not previously set"""
         if self._client is None:
             self._headers[self.auth_header_name] = f"{self.prefix} {self.token}" if self.prefix else self.token
-            self._client = httpx.Client(
+            self._client = _Client(
                 base_url=self._base_url,
                 cookies=self._cookies,
                 headers={**identity(), **self._headers},
@@ -260,7 +325,7 @@ class AuthenticatedClient:
         """Get the underlying httpx.AsyncClient, constructing a new one if not previously set"""
         if self._async_client is None:
             self._headers[self.auth_header_name] = f"{self.prefix} {self.token}" if self.prefix else self.token
-            self._async_client = httpx.AsyncClient(
+            self._async_client = _AsyncClient(
                 base_url=self._base_url,
                 cookies=self._cookies,
                 headers={**identity(), **self._headers},
