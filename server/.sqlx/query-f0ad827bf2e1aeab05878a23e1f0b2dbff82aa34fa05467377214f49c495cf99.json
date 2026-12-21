@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO deleted_fingerprint (audit_id, account_id, fingerprint)\n         SELECT $2, account_id, fingerprint FROM import_fingerprint WHERE transaction_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f0ad827bf2e1aeab05878a23e1f0b2dbff82aa34fa05467377214f49c495cf99"
+}

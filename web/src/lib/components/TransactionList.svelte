@@ -102,7 +102,10 @@
 
 <div class="heading">
 	<h1>Transactions</h1>
-	<button type="button" disabled={!!adding} onclick={() => (adding = {})}>Add transaction</button>
+	<span class="heading-actions">
+		<a href={resolve('/transactions/deleted')}>Deleted transactions</a>
+		<button type="button" disabled={!!adding} onclick={() => (adding = {})}>Add transaction</button>
+	</span>
 </div>
 
 {#await reference()}
@@ -249,6 +252,12 @@
 		align-items: baseline;
 		justify-content: space-between;
 		gap: var(--space-4);
+	}
+	.heading-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--space-3);
 	}
 	/* Wide, two rows: the search and the dates, then the four lists, each
 	   column as wide as a list needs. Narrow, one control per line. */

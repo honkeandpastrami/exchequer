@@ -2194,6 +2194,64 @@
         ]
       }
     },
+    "/api/v1/deleted-transactions": {
+      "get": {
+        "tags": [
+          "transactions"
+        ],
+        "summary": "The transactions that are deleted, most recently deleted first, each as\nit was. Restore one with `POST /transactions/{id}/restore`.",
+        "operationId": "transactions_deleted",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page (default 100, max 500).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` from the previous page. Opaque.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_DeletedTransaction"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/devices/{code}": {
       "get": {
         "tags": [
@@ -6643,6 +6701,56 @@
         ]
       }
     },
+    "/api/v1/transactions/{id}/history": {
+      "get": {
+        "tags": [
+          "transactions"
+        ],
+        "summary": "A transaction's history: every change to it, newest first, each with the\ntransaction before and after. A deleted transaction has one too.",
+        "operationId": "transactions_history",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TransactionChange"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such transaction, now or ever",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/transactions/{id}/imported-rows": {
       "get": {
         "tags": [
@@ -6677,6 +6785,144 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transactions/{id}/restore": {
+      "post": {
+        "tags": [
+          "transactions"
+        ],
+        "summary": "Put a transaction back as it was before one of its changes: undo an\nedit, or bring back a deleted transaction with its ID, import batch and\nbank rows. Nothing else in the ledger changes. Recorded like any edit, so\na restore can be undone too.",
+        "operationId": "transactions_restore",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag from your last read; required unless the transaction is deleted",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Restored over the current version",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "A deleted transaction, brought back",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Dated in a closed month, or a duplicate external ref",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a change to this transaction, nothing before it, or the version breaks a rule now (something it refers to is gone)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7646,6 +7892,14 @@
           }
         }
       },
+      "ChangeAction": {
+        "type": "string",
+        "enum": [
+          "create",
+          "update",
+          "delete"
+        ]
+      },
       "CheckStatus": {
         "type": "string",
         "description": "Where a check stands.",
@@ -7929,6 +8183,42 @@
           },
           "suggester": {
             "$ref": "#/components/schemas/Suggester"
+          }
+        }
+      },
+      "DeletedTransaction": {
+        "type": "object",
+        "description": "A transaction that's deleted, as it was when it was deleted.",
+        "required": [
+          "id",
+          "change_id",
+          "deleted_at",
+          "transaction"
+        ],
+        "properties": {
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The user whose token deleted it; absent for the server itself."
+          },
+          "change_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The delete: pass as `change_id` to restore the transaction as it was."
+          },
+          "deleted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The transaction's ID, which a restore keeps."
+          },
+          "transaction": {
+            "$ref": "#/components/schemas/TransactionVersion"
           }
         }
       },
@@ -9663,6 +9953,61 @@
           }
         }
       },
+      "Page_DeletedTransaction": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A transaction that's deleted, as it was when it was deleted.",
+              "required": [
+                "id",
+                "change_id",
+                "deleted_at",
+                "transaction"
+              ],
+              "properties": {
+                "by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The user whose token deleted it; absent for the server itself."
+                },
+                "change_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "The delete: pass as `change_id` to restore the transaction as it was."
+                },
+                "deleted_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "The transaction's ID, which a restore keeps."
+                },
+                "transaction": {
+                  "$ref": "#/components/schemas/TransactionVersion"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` to get the next page; absent on the last page."
+          }
+        }
+      },
       "Page_Import": {
         "type": "object",
         "description": "One page of results.",
@@ -10783,6 +11128,20 @@
             "minimum": 0
           }
         }
+      },
+      "RestoreRequest": {
+        "type": "object",
+        "required": [
+          "change_id"
+        ],
+        "properties": {
+          "change_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A change from the transaction's history: the transaction is put back\nas it was just before it."
+          }
+        },
+        "additionalProperties": false
       },
       "ReviewState": {
         "type": "string",
@@ -12100,6 +12459,58 @@
           }
         }
       },
+      "TransactionChange": {
+        "type": "object",
+        "description": "One change to a transaction.",
+        "required": [
+          "id",
+          "at",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ChangeAction"
+          },
+          "after": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransactionVersion",
+                "description": "The transaction after the change; absent for a delete."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransactionVersion",
+                "description": "The transaction before the change; absent for a create."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The user whose token made it; absent for the server itself."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Pass as `change_id` to restore the transaction as it was before this\nchange."
+          }
+        }
+      },
       "TransactionFilter": {
         "type": "object",
         "description": "Which transactions to list, and what of each counts. Filters combine with\nAND; repeat a key for alternatives (`kind=income&kind=expense`). `none`\ntakes splits with no value there (`category_id=none`: uncategorized).\n\nThe amounts that count are the postings that pass, as `/query` sums them;\nwith `settles`, the settlement lines of one party's statement instead.",
@@ -12244,6 +12655,55 @@
               "$ref": "#/components/schemas/CommodityAmount"
             },
             "description": "Every match's `matched` added up, on every page: the aggregate the\nfilter describes."
+          }
+        }
+      },
+      "TransactionVersion": {
+        "type": "object",
+        "description": "A transaction as it was at some point: what the audit log kept of it.\nVersions recorded before a field existed lack it.",
+        "required": [
+          "date",
+          "description",
+          "splits"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": "string"
+          },
+          "external_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalRef"
+            }
+          },
+          "import_batch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "splits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VersionSplit"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -12425,6 +12885,60 @@
           "version": {
             "type": "string",
             "description": "Server version."
+          }
+        }
+      },
+      "VersionSplit": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "$ref": "#/components/schemas/Leg"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Kind",
+                "description": "What it was then."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purpose_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "settles": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-06",
+            "pattern": "^[0-9]{4}-[0-9]{2}$"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Leg"
           }
         }
       },

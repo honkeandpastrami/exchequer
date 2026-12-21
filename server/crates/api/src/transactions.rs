@@ -23,17 +23,20 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::Principal;
-use crate::common::{audit, delete_error, write_error};
+use crate::common::{audit, audit_entry, delete_error, write_error};
 use crate::conventions::{IfMatch, etag};
 use crate::filter::{TransactionFilter, matching};
 use crate::ledger_from_store::book_for;
 use crate::problem::{Json, ListQuery, Path, Problem};
+
+mod history;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list, create))
         .routes(routes!(get, replace, delete))
         .routes(routes!(imported_rows))
+        .merge(history::routes())
 }
 
 pub(crate) const MAX_SPLITS: usize = 200;
@@ -73,7 +76,7 @@ pub struct NewSplit {
 }
 
 /// Derived from who is on each side; never stored or entered.
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Expense,
@@ -757,7 +760,8 @@ async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Deletes a transaction, if its month is open, and records it.
+/// Deletes a transaction, if its month is open, and records it, keeping
+/// what a restore needs (`history`).
 pub(crate) async fn delete_one(
     db: &mut PgConnection,
     principal: Principal,
@@ -768,10 +772,7 @@ pub(crate) async fn delete_one(
         .ok_or_else(Problem::not_found)?;
     check_open(&mut *db, &[before.transaction.date]).await?;
     let before = from_one(&mut *db, before).await?;
-    store::transactions::delete(&mut *db, id)
-        .await
-        .map_err(delete_error)?;
-    audit(
+    let entry = audit_entry(
         db,
         principal,
         Action::Delete,
@@ -780,7 +781,12 @@ pub(crate) async fn delete_one(
         Some(&before),
         None,
     )
-    .await
+    .await?;
+    store::transactions::keep_fingerprints(&mut *db, id, entry).await?;
+    store::transactions::delete(&mut *db, id)
+        .await
+        .map_err(delete_error)?;
+    Ok(())
 }
 
 impl Leg {
