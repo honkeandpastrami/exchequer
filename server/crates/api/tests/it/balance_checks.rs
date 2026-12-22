@@ -436,3 +436,30 @@ async fn cards_show_owed_as_positive(pool: PgPool) {
         );
     }
 }
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn history_leaves_adjustments_to_the_check(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let c = check(
+        &h,
+        &pool,
+        json!({ "account_id": h.alex_checking, "date": "2026-10-10", "amount": "0.05" }),
+    )
+    .await;
+    let url = format!(
+        "/api/v1/balance-checks/{}/reconcile",
+        c["id"].as_str().unwrap()
+    );
+    let body = json!({ "difference": "-0.05" });
+    let r = h.send(&pool, "POST", &url, Some(body)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = h.send(&pool, "DELETE", &url, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // Putting the adjustment back would skip the check's own rules.
+    let ops = h.send(&pool, "GET", "/api/v1/history", None).await.body["items"].clone();
+    assert_eq!(ops[0]["undoable"], false, "{ops}");
+    let undo = format!("/api/v1/history/{}/undo", ops[0]["id"]);
+    let r = h.send(&pool, "POST", &undo, None).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+}

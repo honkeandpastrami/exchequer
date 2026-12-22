@@ -4,7 +4,8 @@
 	// each amount is what the filter counted of the transaction (`matched`),
 	// the same amount the report or statement with that filter added up; the
 	// total is that figure. Given items, it only draws them. Edit opens the
-	// transaction's form under its row (§7), which holds Copy as new.
+	// transaction's form under its row (§7), which holds Copy as new. An
+	// adjustment has no Edit: only its balance check makes and removes it.
 	import { resolve } from '$app/paths';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { api, ok, type Schemas } from '../api/client';
@@ -189,6 +190,7 @@
 	after: ReturnType<typeof runningBalances>[number] | undefined
 )}
 	{@const categories = categoryNames(tx.splits, r)}
+	{@const adjusts = tx.splits.some((s) => s.kind === 'adjustment')}
 	{#snippet description()}
 		<div>{tx.description}</div>
 		{#each tx.tags as t (t)}<span class="tag">{t}</span>{/each}
@@ -260,8 +262,8 @@
 		{amount}
 		status={isAdded ? status : undefined}
 		{values}
-		{actions}
-		form={editing[tx.id] ? form : undefined}
+		actions={adjusts ? undefined : actions}
+		form={editing[tx.id] && !adjusts ? form : undefined}
 	/>
 {/snippet}
 
