@@ -9,7 +9,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::Response;
-pub use backups::Backups;
+pub use backups::{Backups, Waits};
 pub use sign_in::passkeys;
 use sqlx::PgPool;
 pub use suggestions::Suggestions;
@@ -248,6 +248,10 @@ fn build(state: AppState, web_dir: Option<&Path>) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             conventions::idempotency,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            backups::follow,
         ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),

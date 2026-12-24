@@ -25,16 +25,20 @@ struct Manager {
 }
 
 impl Manager {
-    /// With its newest backup `newest` ago (or none).
-    async fn new(newest: Option<time::Duration>) -> Self {
+    /// With its newest backup `newest` ago (or none), and a server that waits
+    /// this many milliseconds after an event or a change.
+    async fn new(newest: Option<time::Duration>, event: u64, change: u64) -> Self {
+        let waits = api::Waits {
+            event: Duration::from_millis(event),
+            change: Duration::from_millis(change),
+        };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let client =
             backup_client::Client::new(&format!("http://{}", listener.local_addr().unwrap()));
-        let pace = Duration::from_millis(50);
         let m = Self {
             status: Arc::new(Mutex::new(status(newest))),
             asked: Arc::default(),
-            backups: api::Backups::paced(client, pace, pace),
+            backups: api::Backups::new(client, waits),
         };
         let (said, heard) = (m.status.clone(), m.asked.clone());
         let app = axum::Router::new()
@@ -105,12 +109,17 @@ async fn status_says_what_needs_attention(pool: PgPool) {
     let off = read(&pool, &h.t, &api::Backups::default()).await;
     assert_eq!(off["state"], "off");
     let nobody = backup_client::Client::new("http://127.0.0.1:1");
-    let r = read(&pool, &h.t, &api::Backups::new(nobody)).await;
+    let r = read(
+        &pool,
+        &h.t,
+        &api::Backups::new(nobody, api::Waits::default()),
+    )
+    .await;
     assert_eq!(r["state"], "unreachable");
     assert!(r["last_failure"]["error"].is_string());
 
     // Changes waiting for a backup are fine for 2 days.
-    let m = Manager::new(Some(time::Duration::days(5))).await;
+    let m = Manager::new(Some(time::Duration::days(5)), 50, 50).await;
     changed(&pool, time::Duration::hours(47)).await;
     let r = read(&pool, &h.t, &m.backups).await;
     assert_eq!(r["state"], "ok", "{r}");
@@ -150,23 +159,46 @@ async fn status_says_what_needs_attention(pool: PgPool) {
     assert_eq!(read(&pool, &h.t, &m.backups).await["state"], "over_limit");
 }
 
+/// Adds a party, as any change to the ledger.
+async fn change(pool: &PgPool, t: &str, m: &Manager, name: &str) {
+    let r = call(pool, "POST", "/api/v1/parties")
+        .token(t)
+        .backups(&m.backups)
+        .json(json!({ "name": name, "kind": "person" }))
+        .send()
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+}
+
 #[sqlx::test(migrator = "store::MIGRATOR")]
-async fn asked_when_changes_wait_a_day(pool: PgPool) {
-    new_token(&pool).await;
+async fn asked_once_changes_stop(pool: PgPool) {
+    let (_, t) = new_token(&pool).await;
+    let m = Manager::new(None, 50, 600).await;
+    let run = tokio::spawn(m.backups.clone().run(pool.clone()));
+    for name in ["Ana", "Ben", "Cleo"] {
+        change(&pool, &t, &m, name).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(m.asked.lock().unwrap().is_empty(), "still changing");
+    }
+    // The stand-in fails: 3 tries, then nothing until something changes.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(m.asked(3).await, ["changes"; 3]);
+    change(&pool, &t, &m, "Dora").await;
+    assert_eq!(m.asked(4).await.len(), 4);
+    run.abort();
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn asked_after_a_start_only_if_something_changed(pool: PgPool) {
     H::new(&pool).await;
-    for (newest, want) in [(Some(23), 0), (Some(25), 1), (None, 1)] {
-        let m = Manager::new(newest.map(time::Duration::hours)).await;
+    changed(&pool, time::Duration::days(3)).await;
+    for (newest, wanted) in [(5, true), (2, false)] {
+        let m = Manager::new(Some(time::Duration::days(newest)), 50, 50).await;
         let run = tokio::spawn(m.backups.clone().run(pool.clone()));
-        // It failed, and isn't tried again at once.
-        assert_eq!(m.asked(want).await, vec!["changes"; want], "{newest:?}");
+        let asked = m.asked(usize::from(wanted)).await;
+        assert_eq!(!asked.is_empty(), wanted, "{newest}");
         run.abort();
     }
-    // Nothing changed.
-    changed(&pool, time::Duration::days(9)).await;
-    let m = Manager::new(Some(time::Duration::days(5))).await;
-    let run = tokio::spawn(m.backups.clone().run(pool.clone()));
-    assert!(m.asked(0).await.is_empty());
-    run.abort();
 }
 
 /// A statement with a balance and no transactions.
@@ -183,7 +215,7 @@ ENCODING:USASCII\r\nCHARSET:1252\r\nCOMPRESSION:NONE\r\nOLDFILEUID:NONE\r\nNEWFI
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn asked_after_imports_and_closed_settlements(pool: PgPool) {
     let h = H::new(&pool).await;
-    let m = Manager::new(Some(time::Duration::ZERO)).await;
+    let m = Manager::new(Some(time::Duration::ZERO), 50, 60_000).await;
     let run = tokio::spawn(m.backups.clone().run(pool.clone()));
     let send = async |method: &str, path: &str, etag: &str, body: Value| {
         let c = call(&pool, method, path).token(&h.t).backups(&m.backups);

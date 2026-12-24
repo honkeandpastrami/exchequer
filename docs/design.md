@@ -30,7 +30,6 @@ Sam, and the *Household* itself. Amounts are round and illustrative.
    from those two labels (§4). Where another choice conflicts with this flow, the flow wins.
 2. **The server is a pure REST service over a database.** It acts only when a request comes
    in: no cron jobs, timers or background workers, so it can sleep for days and lose nothing.
-   One exception: asking for backups (§14.2).
 3. **The server reaches the internet only because of a request** (§19.3). Clients do the
    local work: reading files and talking to people.
 4. **The API contract is the product.** The OpenAPI spec is the boundary; the CLI and the
@@ -516,8 +515,9 @@ commands are in `deploy/README.md`.
 
 ### 14.2 Backups
 
-- **The server decides when:** after a settlement is closed or files are imported, and when
-  changes have waited a day ([`backups.rs`](../server/crates/api/src/backups.rs)).
+- **The server decides when,** by what changed, never on a schedule: after a settlement is
+  closed or files are imported, and once other changes have stopped for an hour
+  ([`backups.rs`](../server/crates/api/src/backups.rs)).
 - **The backup manager,** its own container, makes, stores and expires them; the server
   can't delete one. A dump's name has its time and schema version.
 - **Limits:** an age and a total size

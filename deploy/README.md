@@ -154,7 +154,7 @@ Before the database holds anything real, rehearse a backup and a restore once:
 ## Backups
 
 The server asks the backup manager for one after a settlement is closed or files are
-imported, and when changes have waited a day. Each is one file,
+imported, and once other changes have stopped for an hour. Each is one file,
 `exchequer-<UTC time>-v<schema>.dump` (`pg_dump` custom format), with `-migration` before
 `.dump` if it was made before an upgrade's migrations.
 

@@ -1,17 +1,19 @@
-//! Backups (design §14.2). The server decides when: soon after a settlement
-//! is closed or bank files are imported, and when something changed and the
-//! last backup is over a day old. The backup manager makes, stores and
-//! expires them. `/api/v1/backups` says whether they work.
+//! Backups (design §14.2). They follow changes, never a schedule: soon after
+//! a settlement is closed or bank files are imported, and once other changes
+//! have stopped for an hour. The backup manager makes, stores and expires
+//! them. `/api/v1/backups` says whether they work.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::extract::State;
+use axum::extract::{Request, State};
+use axum::middleware::Next;
+use axum::response::Response;
 use backup_client::{Client, Reason};
 use serde::Serialize;
 use sqlx::PgPool;
 use time::OffsetDateTime;
-use tokio::time::Instant;
+use tokio::sync::Notify;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -19,16 +21,29 @@ use utoipa_axum::routes;
 use crate::AppState;
 use crate::problem::Problem;
 
-/// After an import or a closed settlement, the backup waits until there's
-/// been none for this long: a set of files gets one backup.
-const QUIET: Duration = Duration::from_secs(2 * 60);
-/// How often the server looks at the clock. A sleeping host doesn't tick, so
-/// this is how soon after waking an overdue check runs.
-const TICK: Duration = Duration::from_secs(30);
-/// How often it checks whether a backup is due, and tries a failed one again.
-const CHECK: time::Duration = time::Duration::hours(1);
-/// Changes wait at most this long for a backup.
-const DUE: time::Duration = time::Duration::days(1);
+/// How long after the last change its backup starts.
+#[derive(Debug, Clone, Copy)]
+pub struct Waits {
+    /// After an import or a closed settlement: a set of files gets one backup.
+    pub event: Duration,
+    /// After any other change, and after a failed backup.
+    pub change: Duration,
+}
+
+impl Default for Waits {
+    fn default() -> Self {
+        Self {
+            event: Duration::from_secs(2 * 60),
+            change: Duration::from_secs(60 * 60),
+        }
+    }
+}
+
+/// While a backup waits, how often the wall clock is looked at: it goes on
+/// while the host sleeps, but a sleeping task's timer doesn't.
+const LOOK: Duration = Duration::from_secs(30);
+/// How often a backup is tried; after that, the next change asks again.
+const TRIES: u32 = 3;
 /// Changes without a backup for longer than this are a warning.
 const OVERDUE: time::Duration = time::Duration::days(2);
 /// A change is dated when its transaction began, but a dump holds only those
@@ -41,103 +56,135 @@ pub struct Backups(Option<Arc<Inner>>);
 
 struct Inner {
     client: Client,
-    quiet: Duration,
-    tick: Duration,
-    /// The last event that wants a backup, and when.
-    asked: Mutex<Option<(Reason, Instant)>>,
+    waits: Waits,
+    waiting: Mutex<Option<Waiting>>,
+    /// Told when what's waiting changes.
+    asked: Notify,
+}
+
+/// A backup that will start.
+#[derive(Clone, Copy)]
+struct Waiting {
+    reason: Reason,
+    due: OffsetDateTime,
+    /// Tries that failed already.
+    failed: u32,
 }
 
 impl Backups {
     #[must_use]
-    pub fn new(client: Client) -> Self {
-        Self::paced(client, QUIET, TICK)
-    }
-
-    /// With other waits than [`QUIET`] and [`TICK`], for tests.
-    #[must_use]
-    pub fn paced(client: Client, quiet: Duration, tick: Duration) -> Self {
+    pub fn new(client: Client, waits: Waits) -> Self {
         Self(Some(Arc::new(Inner {
             client,
-            quiet,
-            tick,
-            asked: Mutex::new(None),
+            waits,
+            waiting: Mutex::new(None),
+            asked: Notify::new(),
         })))
     }
 
-    /// Asks for a backup soon, in the background.
+    /// Something happened that wants a backup: it starts once nothing more
+    /// has for a while.
     pub(crate) fn ask(&self, reason: Reason) {
         if let Some(inner) = &self.0 {
-            *inner.asked.lock().expect("not poisoned") = Some((reason, Instant::now()));
+            inner.wait(reason, 0);
         }
     }
 
-    /// Asks the manager for backups when they're due; never returns. Without
-    /// a manager, does nothing.
+    /// Starts the backups asked for; never returns. Changes from before the
+    /// server started may still need one. Without a manager, does nothing.
     pub async fn run(self, pool: PgPool) {
         let Some(inner) = self.0 else { return };
-        let mut checked: Option<OffsetDateTime> = None;
-        let mut failed = false;
+        inner.wait(Reason::Changes, 0);
         loop {
-            let now = OffsetDateTime::now_utc();
-            let mut reason = inner.quiet();
-            // By the wall clock, which goes on while the host sleeps; a clock
-            // set back counts as due.
-            let check = checked.is_none_or(|c| now - c >= CHECK || now < c);
-            if reason.is_none() && check {
-                checked = Some(now);
-                reason = if failed {
-                    Some(Reason::Changes)
-                } else {
-                    inner.due(&pool, now).await
-                };
-            }
-            if let Some(reason) = reason {
-                checked = Some(now);
-                match inner.client.backup(reason).await {
-                    Ok(b) => {
-                        tracing::info!(file = b.file, bytes = b.bytes, ?reason, "backed up");
-                        failed = false;
-                    }
-                    Err(e) => {
-                        tracing::error!(error = %e, ?reason, "backup failed; trying again in an hour");
-                        failed = true;
+            let w = inner.next().await;
+            let made = async {
+                if w.reason == Reason::Changes && !inner.unsaved(&pool).await? {
+                    return Ok(None);
+                }
+                let made = inner.client.backup(w.reason).await;
+                made.map(Some).map_err(|e| e.to_string())
+            };
+            match made.await {
+                Ok(None) => {}
+                Ok(Some(b)) => {
+                    tracing::info!(file = b.file, bytes = b.bytes, reason = ?w.reason, "backed up");
+                }
+                Err(error) => {
+                    let failed = w.failed + 1;
+                    tracing::error!(error, reason = ?w.reason, failed, "backup failed");
+                    if failed < TRIES {
+                        inner.wait(Reason::Changes, failed);
                     }
                 }
             }
-            tokio::time::sleep(inner.tick).await;
         }
     }
 }
 
+/// After each request that may have changed something, asks for a backup. If
+/// nothing did change, none is made.
+pub async fn follow(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    let reads = req.method().is_safe();
+    let res = next.run(req).await;
+    if !reads && res.status().is_success() {
+        state.backups.ask(Reason::Changes);
+    }
+    res
+}
+
 impl Inner {
-    /// Takes the backup asked for, once it's been quiet.
-    fn quiet(&self) -> Option<Reason> {
-        self.asked
-            .lock()
-            .expect("not poisoned")
-            .take_if(|(_, at)| at.elapsed() >= self.quiet)
-            .map(|(reason, _)| reason)
+    fn wait(&self, reason: Reason, failed: u32) {
+        let mut waiting = self.waiting.lock().expect("not poisoned");
+        let wait = match reason {
+            // An import's or a settlement's own backup covers these too; and
+            // a retry doesn't put off what was asked for since.
+            Reason::Changes
+                if waiting.is_some_and(|w| w.reason != Reason::Changes || failed > 0) =>
+            {
+                return;
+            }
+            Reason::Changes => self.waits.change,
+            _ => self.waits.event,
+        };
+        *waiting = Some(Waiting {
+            reason,
+            due: OffsetDateTime::now_utc() + wait,
+            failed,
+        });
+        drop(waiting);
+        self.asked.notify_one();
     }
 
-    /// Whether something changed since the last backup, over a day ago.
-    async fn due(&self, pool: &PgPool, now: OffsetDateTime) -> Option<Reason> {
-        let newest = match self.client.status().await {
-            Ok(s) => s.local.newest.map(|b| b.at),
-            Err(e) => {
-                tracing::error!(error = %e, "can't check the backups");
-                return None;
+    /// The next backup to make, once it's due. With none waiting, sleeps
+    /// until one is asked for.
+    async fn next(&self) -> Waiting {
+        loop {
+            let left = {
+                let mut waiting = self.waiting.lock().expect("not poisoned");
+                let now = OffsetDateTime::now_utc();
+                if let Some(w) = waiting.take_if(|w| w.due <= now) {
+                    return w;
+                }
+                waiting.map(|w| Duration::try_from(w.due - now).unwrap_or_default())
+            };
+            match left {
+                // Or until something asks for one sooner.
+                Some(left) => tokio::select! {
+                    () = tokio::time::sleep(left.min(LOOK)) => {}
+                    () = self.asked.notified() => {}
+                },
+                None => self.asked.notified().await,
             }
-        };
-        if newest.is_some_and(|at| now - at < DUE) {
-            return None;
         }
-        match unsaved_since(pool, newest).await {
-            Ok(changed) => changed.map(|_| Reason::Changes),
-            Err(e) => {
-                tracing::error!(error = %e, "can't check for changes to back up");
-                None
-            }
-        }
+    }
+
+    /// Whether anything changed since the newest backup.
+    async fn unsaved(&self, pool: &PgPool) -> Result<bool, String> {
+        let status = self.client.status().await.map_err(|e| e.to_string())?;
+        unsaved_since(pool, status.local.newest.map(|b| b.at))
+            .await
+            .map(|at| at.is_some())
+            .map_err(|e| e.to_string())
     }
 }
 

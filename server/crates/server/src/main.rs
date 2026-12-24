@@ -218,7 +218,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let backups = match &config.backup_manager {
         Some(url) => {
             tracing::info!(url, "backup manager");
-            api::Backups::new(backup_client::Client::new(url))
+            api::Backups::new(backup_client::Client::new(url), api::Waits::default())
         }
         None => {
             tracing::warn!("no EXCHEQUER_BACKUP_MANAGER: the server asks for no backups");

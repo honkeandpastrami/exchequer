@@ -22,7 +22,7 @@ pub enum Reason {
     Settlement,
     /// Bank files were imported.
     Import,
-    /// The ledger changed since the last backup, over a day ago.
+    /// The ledger changed since the last backup.
     Changes,
     /// Migrations are about to run. These backups are kept longer.
     Migration,
