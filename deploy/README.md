@@ -204,7 +204,8 @@ one a week stays. To keep them all, copy the directory first.
       ~/.config/containers/systemd/exchequer-backup.container ~/exchequer-backup-old/
    ```
 
-3. Copy the manager's unit, then edit it as in the table:
+3. From an up-to-date clone of this repo, copy the manager's unit, then edit it as in the
+   table:
 
    ```sh
    cp deploy/examples/exchequer-backup-manager.container ~/.config/containers/systemd/
