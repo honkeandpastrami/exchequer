@@ -174,26 +174,84 @@ podman exec exchequer-backup-manager exchequer-backup-manager backup
 
 ### Moving from the backup timer
 
-Releases before the backup manager ran `exchequer-backup` from a timer. That keeps working,
-on its last release, until you switch:
+Up to 3.7, a timer ran `exchequer-backup` every night. Updating the server doesn't touch it:
+it keeps running, on its last release, and Setup → Backups says *Not set up*. Switch by hand,
+once; it takes a few minutes. Later releases won't migrate the database without the manager:
+until you switch, podman goes back to the release you had.
 
-1. Copy `exchequer-backup-manager.container` to `~/.config/containers/systemd/`, with your
-   backup directory as its `Volume=` and the limits you want: they apply to the backups
-   already there too.
-2. In your `exchequer-server.container`, add what the example has: `Wants=` and `After=`
-   the manager, `EXCHEQUER_BACKUP_MANAGER`, `HealthStartPeriod=35m` and
-   `TimeoutStartSec=35min`.
-3. Swap them:
+| Old | New |
+|---|---|
+| `Volume=` in `exchequer-backup.container` | The same line in `exchequer-backup-manager.container`: the backups you have stay in use |
+| `PG…` settings and the secret | The same; copy them only if you changed them |
+| `30` in `Exec=` (backups kept) | `EXCHEQUER_BACKUP_MAX_AGE_DAYS` and `EXCHEQUER_BACKUP_MAX_SIZE_GB` ([above](#backups)) |
+| `exchequer-backup.timer` | Nothing: the server decides when |
+
+The first new backup applies the new limits to the old ones too: of those over a week old,
+one a week stays. To keep them all, copy the directory first.
+
+1. Pull the manager's image. If this fails, stop here: nothing has changed yet.
+
+   ```sh
+   podman pull ghcr.io/honkeandpastrami/exchequer-backup-manager:latest
+   ```
+
+2. Turn the timer off, and set its files aside:
 
    ```sh
    systemctl --user disable --now exchequer-backup.timer
-   rm ~/.config/systemd/user/exchequer-backup.timer \
-      ~/.config/containers/systemd/exchequer-backup.container
-   systemctl --user daemon-reload
-   systemctl --user restart exchequer-server.service    # starts the manager too
+   mkdir -p ~/exchequer-backup-old
+   mv ~/.config/systemd/user/exchequer-backup.timer \
+      ~/.config/containers/systemd/exchequer-backup.container ~/exchequer-backup-old/
    ```
 
-4. Check Setup → Backups says *Working*.
+3. Copy the manager's unit, then edit it as in the table:
+
+   ```sh
+   cp deploy/examples/exchequer-backup-manager.container ~/.config/containers/systemd/
+   ```
+
+4. In `~/.config/containers/systemd/exchequer-server.container`, add these lines to the
+   sections it has; `HealthStartPeriod=` replaces the one there:
+
+   ```ini
+   [Unit]
+   Wants=exchequer-backup-manager.service
+   After=exchequer-backup-manager.service
+
+   [Container]
+   Environment=EXCHEQUER_BACKUP_MANAGER=http://exchequer-backup-manager:7439
+   HealthStartPeriod=35m
+
+   [Service]
+   TimeoutStartSec=35min
+   ```
+
+5. Start both, and take a backup:
+
+   ```sh
+   systemctl --user daemon-reload
+   systemctl --user restart exchequer-server.service    # starts the manager too
+   podman exec exchequer-backup-manager exchequer-backup-manager backup
+   ```
+
+It worked if the last command prints `wrote exchequer-….dump` and Setup → Backups says
+*Working*, with today's backup and your old ones on the timeline.
+
+**Never run both.** The database is safe, but the old job deletes all but the newest 30 files,
+the manager's included, and with SELinux it can lock the manager out of the directory.
+
+**Going back to the timer:** take the `EXCHEQUER_BACKUP_MANAGER` line out of
+`exchequer-server.container`, then:
+
+```sh
+systemctl --user stop exchequer-backup-manager.service
+rm ~/.config/containers/systemd/exchequer-backup-manager.container
+mv ~/exchequer-backup-old/exchequer-backup.container ~/.config/containers/systemd/
+mv ~/exchequer-backup-old/exchequer-backup.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now exchequer-backup.timer
+systemctl --user restart exchequer-server.service
+```
 
 ## Restore
 
@@ -210,7 +268,7 @@ refuses a file not named like a backup or a dump newer than the server image (an
 is fine: the server migrates it at startup), and checks both before dropping anything. It
 also refuses while anything is still connected to the database. If a step fails, the API is left stopped; fix the problem and run it again.
 
-If the current database is too damaged to dump, or the manager isn't running, the safety
-dump fails and nothing is restored; then run `deploy/restore --no-safety-dump FILE`.
+If the current database is too damaged to dump, or the manager isn't running, nothing is
+restored; then run `deploy/restore --no-safety-dump FILE`.
 
 The same restore runs in the test suite (`just backup-test`).
