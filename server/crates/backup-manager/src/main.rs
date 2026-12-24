@@ -54,6 +54,8 @@ enum Command {
         file: PathBuf,
         /// What `exchequer-server schema-version` prints: a newer dump is refused.
         server_schema: Option<i64>,
+        /// What `exchequer-server release` prints, for the messages.
+        server_release: Option<String>,
     },
     /// Exit 0 if the running manager answers; the container's health check.
     Healthcheck,
@@ -83,7 +85,14 @@ async fn main() -> ExitCode {
             replace,
             file,
             server_schema,
-        } => restore(&file, server_schema, replace).await,
+            server_release,
+        } => {
+            let server = server_schema.map(|schema| restore::Server {
+                schema,
+                release: server_release,
+            });
+            restore(&file, server, replace).await
+        }
         Command::Healthcheck => here().healthy().await.map_err(|e| e.to_string()),
     };
     match done {
@@ -95,11 +104,15 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn restore(file: &Path, server_schema: Option<i64>, replace: bool) -> Result<(), String> {
+async fn restore(
+    file: &Path,
+    server: Option<restore::Server>,
+    replace: bool,
+) -> Result<(), String> {
     let postgres = Postgres {
         passfile: dump::passfile()?,
     };
-    let done = restore::restore(&postgres, file, server_schema, replace).await;
+    let done = restore::restore(&postgres, file, server, replace).await;
     if let Some(p) = &postgres.passfile {
         let _ = std::fs::remove_file(p);
     }
@@ -268,10 +281,11 @@ impl Manager {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
         let schema = self.postgres.schema().await?;
+        let release = self.postgres.release().await?;
         let at = OffsetDateTime::now_utc();
         let partial = Partial(
             self.local
-                .start(at, schema, reason)
+                .start(at, schema, release.as_deref(), reason)
                 .map_err(|e| format!("can't write to the backup directory: {e}"))?,
         );
         self.postgres.dump(&partial.0).await?;

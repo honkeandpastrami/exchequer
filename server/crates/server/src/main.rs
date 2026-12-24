@@ -1,17 +1,21 @@
-//! `exchequer-server`: runs the API, prints its OpenAPI document or schema
-//! version, checks a running server's health, or invites someone.
+//! `exchequer-server`: runs the API, prints its OpenAPI document, release or
+//! schema version, checks a running server's health, or invites someone.
 
 use std::io::IsTerminal;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use backup_client::versions::Versions;
 use clap::{Parser, Subcommand};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
 mod config;
+mod gate;
+mod upgrade;
 
 use config::Config;
+use gate::Gate;
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -29,8 +33,10 @@ enum Command {
     /// Print the newest schema migration this binary knows. A restore checks a
     /// dump against it (deploy/restore).
     SchemaVersion,
-    /// Exit 0 if the server at `EXCHEQUER_BIND` answers `/healthz` with 200
-    /// (up, and reaching its database); 1 otherwise. The container's health
+    /// Print this release, such as `4.0.0`.
+    Release,
+    /// Exit 0 if the server at `EXCHEQUER_BIND` answers `/healthz` with 200;
+    /// 1 otherwise. The container's health
     /// check: the image has no shell or curl.
     Healthcheck,
     /// Invite someone: print a one-time link, good for 3 hours, that
@@ -63,6 +69,10 @@ async fn main() -> ExitCode {
             println!("{}", store::schema_version());
             ExitCode::SUCCESS
         }
+        Command::Release => {
+            println!("{}", api::release());
+            ExitCode::SUCCESS
+        }
         Command::Healthcheck => match healthcheck().await {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
@@ -86,7 +96,9 @@ async fn main() -> ExitCode {
                 .with_ansi(std::io::stdout().is_terminal())
                 .init();
             match serve().await {
-                Ok(()) => ExitCode::SUCCESS,
+                // Now: returning would wait for a backup it asked for, which
+                // can take half an hour.
+                Ok(()) => std::process::exit(0),
                 Err(err) => {
                     tracing::error!("{err}");
                     ExitCode::FAILURE
@@ -133,14 +145,10 @@ async fn invite(name: &str) -> Result<(), Box<dyn std::error::Error>> {
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::from_env()?;
 
-    // The database container may still be starting: retry for a while.
+    // The database may still be starting: the first use waits for it.
     let pool = PgPoolOptions::new()
         .acquire_timeout(Duration::from_secs(30))
-        .connect_with(config.db.connect_options())
-        .await?;
-    store::MIGRATOR.run(&pool).await?;
-    tracing::info!(schema = store::schema_version(), "database ready");
-
+        .connect_lazy_with(config.db.connect_options());
     match config.zone.iana_name() {
         Some(zone) if zone != "UTC" => tracing::info!(zone, "time zone"),
         _ => tracing::warn!("no time zone (set TZ): dates are UTC"),
@@ -198,7 +206,6 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     }
     tracing::info!(sources = pricing.names().join(","), "price sources");
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
-    tracing::info!(bind = %config.bind, "listening");
     let passkeys = match &config.origin {
         Some(origin) => {
             tracing::info!(origin, "passkey sign-in");
@@ -215,19 +222,21 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
              `exchequer-server invite` makes invites"
         );
     }
-    let backups = match &config.backup_manager {
-        Some(url) => {
-            tracing::info!(url, "backup manager");
-            api::Backups::new(backup_client::Client::new(url), api::Waits::default())
-        }
-        None => {
-            tracing::warn!("no EXCHEQUER_BACKUP_MANAGER: the server asks for no backups");
-            api::Backups::default()
-        }
-    };
-    tokio::spawn(backups.clone().run(pool.clone()));
+    let manager = config
+        .backup_manager
+        .as_deref()
+        .map(backup_client::Client::new);
+    match &config.backup_manager {
+        Some(url) => tracing::info!(url, "backup manager"),
+        None => tracing::warn!("no EXCHEQUER_BACKUP_MANAGER: the server asks for no backups"),
+    }
+    let backups = manager
+        .clone()
+        .map_or_else(api::Backups::default, |client| {
+            api::Backups::new(client, api::Waits::default())
+        });
     let state = api::AppState {
-        pool,
+        pool: pool.clone(),
         passkeys,
         zone: config.zone,
         suggestions: api::Suggestions::new(
@@ -239,15 +248,34 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         .with_remote(remote),
         pricing,
         undo_days: config.undo_days,
-        backups,
+        backups: backups.clone(),
     };
     let app = match &config.web_dir {
         Some(dir) => api::app_with_web(state, dir),
         None => api::app(state),
     };
+    let gate = Gate::new(api::release());
+    let upgrade = std::sync::Arc::new(upgrade::Upgrade {
+        pool: pool.clone(),
+        migrator: &store::MIGRATOR,
+        release: api::release().to_owned(),
+        manager,
+        versions: Versions::from_env(),
+        gate: gate.clone(),
+    });
+    let ready = gate.clone();
+    tokio::spawn(async move {
+        upgrade.finish().await;
+        tracing::info!(schema = store::schema_version(), "database ready");
+        ready.open(app);
+        tokio::spawn(backups.run(pool));
+    });
     // The peer's address is a session's when no reverse proxy forwards one.
-    let app = app.into_make_service_with_connect_info::<std::net::SocketAddr>();
-    axum::serve(listener, app)
+    let service = gate
+        .router()
+        .into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tracing::info!(bind = %config.bind, "listening");
+    axum::serve(listener, service)
         .with_graceful_shutdown(shutdown())
         .await?;
     tracing::info!("stopped");

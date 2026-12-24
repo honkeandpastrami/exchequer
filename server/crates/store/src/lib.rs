@@ -3,7 +3,8 @@
 
 pub use sqlx::PgPool;
 
-/// Every schema migration, embedded at compile time. Applied once at startup.
+/// Every schema migration, embedded at compile time. The server applies them
+/// at startup, with [`upgrade::run`].
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 /// Version of the newest migration built into this binary.
@@ -23,6 +24,7 @@ pub mod history;
 pub mod idempotency;
 pub mod import_batches;
 pub mod imports;
+pub mod installation;
 pub mod parties;
 pub mod prices;
 pub mod rules;
@@ -32,4 +34,5 @@ pub mod tags;
 pub mod tokens;
 pub mod transactions;
 pub mod undo;
+pub mod upgrade;
 pub mod users;

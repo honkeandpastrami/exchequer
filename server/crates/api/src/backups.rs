@@ -250,6 +250,9 @@ pub struct AvailableBackup {
     #[serde(with = "time::serde::rfc3339")]
     at: OffsetDateTime,
     bytes: u64,
+    /// The version that last ran on the database it holds; `None` if it's not
+    /// known.
+    release: Option<String>,
     /// `local`, or the cloud storage it's in.
     location: String,
 }
@@ -339,6 +342,7 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
                 file: b.file,
                 at: b.at,
                 bytes: b.bytes,
+                release: b.release,
                 location: b.location,
             })
             .collect(),

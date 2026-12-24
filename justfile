@@ -56,10 +56,11 @@ check: sweep
     cd server && cargo sqlx prepare --workspace --check -- --all-targets
     cd server && cargo clippy --all-targets -- -D warnings
     cd server && cargo deny check licenses bans sources
-    shellcheck deploy/build-images deploy/restore deploy/tests/backup.sh deploy/tests/image-smoke.sh deploy/version deploy/release-version deploy/tests/release-version.sh
+    shellcheck deploy/build-images deploy/restore deploy/tests/backup.sh deploy/tests/image-smoke.sh deploy/version deploy/release-version deploy/versions deploy/tests/release-version.sh deploy/tests/versions.sh
     cd server && cargo test
     just backup-test
     deploy/tests/release-version.sh
+    deploy/tests/versions.sh
 
 # Trim server/target: incremental data untouched for 3 days (rustc never
 # removes it), then cap the rest at 20GB if cargo-sweep is installed.

@@ -3,3 +3,4 @@
 
 mod migrations;
 mod schema;
+mod upgrade;

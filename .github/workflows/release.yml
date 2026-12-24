@@ -104,10 +104,12 @@ jobs:
           cache-from: type=gha,scope=exchequer-server
       - name: Stamp the images with their version
         run: |
+          versions=$(deploy/versions | paste -sd, -)
           # The default builder: it sees the images loaded above.
           for image in exchequer-server exchequer-backup-manager; do
               docker buildx build --builder default -f deploy/version.Containerfile \
                   --build-arg IMAGE="$image-built" --build-arg EXCHEQUER_VERSION="$VERSION" \
+                  --build-arg EXCHEQUER_VERSIONS="$versions" \
                   --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
                   --label "org.opencontainers.image.version=$VERSION" \
                   --label "org.opencontainers.image.revision=$GITHUB_SHA" \

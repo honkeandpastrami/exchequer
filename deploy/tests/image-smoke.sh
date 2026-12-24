@@ -15,6 +15,7 @@ version=${3:-}
 run=${CONTAINER:-docker}
 
 $run run --rm "$server" schema-version
+$run run --rm "$server" release
 $run run -d --name exchequer-smoke --network host \
     -e DB_HOST=localhost -e DB_USER=exchequer -e DB_NAME=exchequer \
     -e EXCHEQUER_BIND=127.0.0.1:7438 "$server" > /dev/null
@@ -22,7 +23,8 @@ dumps=$(mktemp -d)
 trap '$run logs exchequer-smoke; $run logs exchequer-smoke-backups; $run rm -f exchequer-smoke exchequer-smoke-backups > /dev/null' EXIT
 
 for _ in $(seq 30); do
-    curl -sf http://127.0.0.1:7438/healthz > /dev/null && break
+    # It answers while it sets the database up, too.
+    curl -sf http://127.0.0.1:7438/healthz | grep -q '"status":"ok"' && break
     sleep 1
 done
 reported=$(curl -sf http://127.0.0.1:7438/version)

@@ -49,6 +49,8 @@ trap 'rm -rf "$copy"' EXIT
 cp "$1" "$copy/$name"
 
 max=$(podman run --rm "$registry/exchequer-server:latest" schema-version)
+# Only for the messages; servers before 4.0.0 can't tell.
+release=$(podman run --rm "$registry/exchequer-server:latest" release 2>/dev/null) || release=""
 
 systemctl --user stop exchequer-server.service
 stopped="the API is stopped (systemctl --user start exchequer-server.service)"
@@ -65,7 +67,7 @@ podman run --rm --network exchequer --secret exchequer_db_password \
     -e PGPASSWORD_FILE=/run/secrets/exchequer_db_password \
     -v "$copy:/backups:ro,Z" \
     "$registry/exchequer-backup-manager:latest" \
-    exchequer-backup-manager restore --replace "/backups/$name" "$max" ||
+    exchequer-backup-manager restore --replace "/backups/$name" "$max" ${release:+"$release"} ||
     die "the restore failed; $stopped"
 
 systemctl --user start exchequer-server.service

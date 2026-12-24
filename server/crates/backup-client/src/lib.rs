@@ -8,6 +8,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+pub mod versions;
+
 /// The longest a dump may take: the manager stops it then.
 pub const DUMP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// How long a manager that doesn't answer is tried again: an update restarts
@@ -48,6 +50,9 @@ pub struct Backup {
     pub bytes: u64,
     /// The newest migration in it.
     pub schema: i64,
+    /// The release that last ran on the database; `None` in older ones.
+    #[serde(default)]
+    pub release: Option<String>,
     /// Where it is: [`LOCAL`]; for a cloud copy (#38), its vendor and bucket.
     pub location: String,
 }

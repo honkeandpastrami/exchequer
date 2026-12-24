@@ -23,4 +23,5 @@ mod settlements;
 mod transactions;
 mod transfers;
 mod undo;
+mod upgrades;
 mod web;

@@ -57,6 +57,21 @@ impl Postgres {
         }
     }
 
+    /// The release that last ran on the database; `None` if none said so.
+    pub async fn release(&self) -> Result<Option<String>, String> {
+        // Its own query: one that names a missing table fails.
+        let there = self
+            .query("SELECT to_regclass('public.installation') IS NOT NULL")
+            .await?;
+        if there.trim() != "t" {
+            return Ok(None);
+        }
+        let ran = self
+            .query("SELECT coalesce(ran, '') FROM installation")
+            .await?;
+        Ok(Some(ran.trim().to_owned()).filter(|r| !r.is_empty()))
+    }
+
     /// Dumps the database into `file`, and checks that the dump can be read.
     pub async fn dump(&self, file: &Path) -> Result<(), String> {
         let file = file.to_str().ok_or("the backup directory isn't UTF-8")?;

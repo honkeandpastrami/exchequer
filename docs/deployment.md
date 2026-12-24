@@ -74,8 +74,8 @@ check the repository rule requires, so a pull request merges only when all of th
    all.
 2. **Tag the merge commit** `vX.Y.Z`, locally.
 3. **Stamp** the server image (the web app's static build inside it) and the backup
-   manager's, which the merge queue built from the merge commit, with the version, building
-   them only if the queue has none, and **smoke-test** both (`deploy/tests/image-smoke.sh`).
+   manager's, which the merge queue built from the merge commit, with the version and the
+   table of `deploy/versions`, building them only if the queue has none, and **smoke-test** both (`deploy/tests/image-smoke.sh`).
 4. **Build the Python packages** (SDK, CLI, migration tool) at that version, and the CLI's
    **Debian package** (`deploy/build-cli-deb`), installed on Debian 13 to check it runs
    (`deploy/tests/cli-deb-smoke.sh`), and the Python workspace's source tarball, which the
@@ -111,17 +111,36 @@ The server runs the newest release; nothing is built on it (design §14).
   ```
 
   The backup manager's quadlet has it too.
-- **Schema migrations run at startup,** each in its own transaction. A migration that
-  checks existing data (e.g. that every income and expense has a category) refuses to run
-  while the data fails it; the server then doesn't start, the database is left as it was,
-  and `podman auto-update` rolls back to the previous image, since the new one never
-  became healthy. Fix the data through the API on the running version first, then update.
+- **Schema migrations run at startup,** after a backup, all or nothing (design
+  [§14.3](design.md#143-upgrading-the-database)). If one fails, the database is left as it
+  was, and the server shows a page with *Try again* instead of the app.
+  `journalctl --user -u exchequer-server` says why. If it's the data (e.g. an expense without
+  a category), go back a release, fix it in the web app, then update again.
 - **Check it** after an update: `curl -s http://127.0.0.1:7438/version` names the release
   and the schema version, and `journalctl --user -u exchequer-server` has the startup.
 - **Going back.** Set the quadlet's `Image=` to the release's version tag
-  (`…/exchequer-server:0.27.0`) and restart. A server refuses a database migrated past its
-  own schema, so going back across a migration also means restoring the backup taken
-  before it (`deploy/restore`, [`deploy/README.md`](../deploy/README.md#restore)); backup
-  file names carry the schema version for that.
+  (`…/exchequer-server:0.27.0`) and restart. Each database version works with a range of
+  releases: `deploy/versions` lists them, from the git tags. Going back to an earlier range
+  also means restoring a backup from it (`deploy/restore`,
+  [`deploy/README.md`](../deploy/README.md#restore)); backup file names have both versions.
 - If a release can't be pulled, `deploy/build-images` builds both images from a checkout
   under the same names; the next release replaces them.
+
+## Migrations
+
+A migration that touches existing data declares it, before doing it, with functions from
+[`0034_migration_audit.sql`](../server/migrations/0034_migration_audit.sql):
+
+```sql
+SELECT migration_changes('split', '{category_id}');       -- changes this column
+SELECT migration_changes('balance_check', adds => true);  -- adds rows (or deletes => true)
+SELECT migration_drops('party', 'note');                  -- before dropping or retyping it
+SELECT migration_expects('balances', 'why they change');  -- skips that check
+```
+
+- What goes along counts too: cascades, and the `deleted_row` a delete leaves.
+- Tables it creates need no declaration.
+- Checks of its own `RAISE EXCEPTION`, which cancels the upgrade.
+- Test it on made-up data through `store::upgrade::run`, as the server runs it
+  ([`tests/it/upgrade.rs`](../server/crates/store/tests/it/upgrade.rs)): other ways skip
+  the record and the checks.

@@ -10,6 +10,7 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::http::Response;
 pub use backups::{Backups, Waits};
+pub use health::{release, version};
 pub use sign_in::passkeys;
 use sqlx::PgPool;
 pub use suggestions::Suggestions;
@@ -51,6 +52,7 @@ mod tags;
 mod tokens;
 mod transactions;
 mod undo;
+mod upgrades;
 mod users;
 mod valuation_prices;
 mod web;
@@ -142,6 +144,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(suggesters::routes())
         .merge(rules::routes())
         .merge(undo::routes())
+        .merge(upgrades::routes())
         .merge(backups::routes())
 }
 

@@ -186,7 +186,8 @@ pub async fn deleted_tables(
 
 /// Erases what was kept to undo changes made before `cutoff`: the deleted
 /// rows, the audit log's copies of each entity before and after (who changed
-/// what, and when, stays), and the record of what was undone.
+/// what, and when, stays), the record of what was undone, and the rows
+/// upgrades changed (which migrations ran, and how much each changed, stays).
 pub async fn expire(db: &mut PgConnection, cutoff: OffsetDateTime) -> Result<(), sqlx::Error> {
     sqlx::query!("DELETE FROM deleted_row WHERE at < $1", cutoff)
         .execute(&mut *db)
@@ -201,5 +202,18 @@ pub async fn expire(db: &mut PgConnection, cutoff: OffsetDateTime) -> Result<(),
     sqlx::query!("DELETE FROM undone_op WHERE at < $1", cutoff)
         .execute(&mut *db)
         .await?;
+    sqlx::query!(
+        "DELETE FROM upgrade_row r USING upgrade_migration m, upgrade u
+         WHERE m.version = r.version AND u.id = m.upgrade_id AND u.at < $1",
+        cutoff
+    )
+    .execute(&mut *db)
+    .await?;
+    sqlx::query!(
+        "UPDATE upgrade SET error = NULL WHERE at < $1 AND error IS NOT NULL",
+        cutoff
+    )
+    .execute(&mut *db)
+    .await?;
     Ok(())
 }

@@ -99,7 +99,9 @@ Run these as the (non-root) user that will own the service, from a clone of this
    Lost every passkey? Run the same command for a new one, then delete the lost one and
    sign out its sessions in Setup → Security.
 
-The API applies schema migrations at startup. `GET /healthz` and `GET /version` need no
+The API updates the database at startup, after a backup, and shows a page meanwhile. If that
+fails, the page says so and has a *Try again* button; the data is unchanged
+([Going back](../docs/deployment.md#deployment)). `GET /healthz` and `GET /version` need no
 token.
 
 Podman checks the API's health every 30 seconds (`exchequer-server healthcheck`, which asks
@@ -153,16 +155,18 @@ Before the database holds anything real, rehearse a backup and a restore once:
 
 ## Backups
 
-The server asks the backup manager for one after a settlement is closed or files are
-imported, and once other changes have stopped for an hour. Each is one file,
-`exchequer-<UTC time>-v<schema>.dump` (`pg_dump` custom format).
+The server asks the backup manager for one before an upgrade's migrations, after a
+settlement is closed or files are imported, and once other changes have stopped for an hour.
+Each is one file, `exchequer-<UTC time>-v<database version>-<release>.dump` (`pg_dump` custom
+format), with the release that last ran on the database, and `-migration` before `.dump` if it
+was made before migrations. Older ones have no release.
 
 Two settings in `exchequer-backup-manager.container` limit what's kept; the newest backup
 always stays:
 
 | Setting | Default | |
 |---|---|---|
-| `EXCHEQUER_BACKUP_MAX_AGE_DAYS` | 365 | Older ones are deleted. Younger ones thin out: all for 7 days, one a week for 90, then one a month |
+| `EXCHEQUER_BACKUP_MAX_AGE_DAYS` | 365 | Older ones are deleted. Younger ones thin out: all for 7 days, one a week for 90, then one a month; those before migrations, all for 90 |
 | `EXCHEQUER_BACKUP_MAX_SIZE_GB` | 10 | Over this in total, the oldest are deleted |
 
 The web app warns on every page when backups fail; Setup → Backups says why, and so does
@@ -239,32 +243,20 @@ the manager's included, and with SELinux it can lock the manager out of the dire
 Setup → Backups says *Old backup container still running* once it has run next to the
 manager; do step 2, then `systemctl --user restart exchequer-backup-manager.service`.
 
-**Going back to the timer:** take the `EXCHEQUER_BACKUP_MANAGER` line out of
-`exchequer-server.container`, then:
-
-```sh
-systemctl --user stop exchequer-backup-manager.service
-rm ~/.config/containers/systemd/exchequer-backup-manager.container
-mv ~/exchequer-backup-old/exchequer-backup.container ~/.config/containers/systemd/
-mv ~/exchequer-backup-old/exchequer-backup.timer ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now exchequer-backup.timer
-systemctl --user restart exchequer-server.service
-```
-
 ## Restore
 
 Restoring replaces the whole database. It's a command run by hand, never an API endpoint.
 
 ```sh
-deploy/restore /mnt/backup/exchequer/exchequer-20260101T033000Z-v0002.dump
+deploy/restore /mnt/backup/exchequer/exchequer-20260101T033000Z-v0034-4.0.0.dump
 ```
 
 It stops the API and has the backup manager take a safety dump of the current database, so
 restoring the wrong file can be undone by restoring that dump. Then it replaces the database
-and starts the API again. It refuses a file not named like a backup or a dump newer than the
-server image (an older one is fine: the server migrates it at startup), and checks both before
-dropping anything. It also refuses while anything is still connected to the database. If a
+and starts the API again. It says which release the dump is from, and whether this server can
+use it: an older one is upgraded at startup, a newer one is refused, as is a file not named like
+a backup, before anything is dropped. `deploy/versions` lists which releases work with each
+database version. It also refuses while anything is still connected to the database. If a
 step fails, the API is left stopped; fix the problem and run it again.
 
 If the current database is too damaged to dump, or the manager isn't running, nothing is

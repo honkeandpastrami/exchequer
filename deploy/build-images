@@ -15,8 +15,10 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 owner=$(git -C "$root" remote get-url origin | sed -E 's#.*[:/]([^/]+)/[^/]+$#\1#' | tr '[:upper:]' '[:lower:]')
 registry=${EXCHEQUER_REGISTRY:-ghcr.io/$owner}
 
+versions=$("$root/deploy/versions" | paste -sd, -)
 # Docker format: OCI images drop HEALTHCHECK.
 podman build --format docker --build-arg EXCHEQUER_VERSION="$("$root/deploy/version")" \
-    -t "$registry/exchequer-server:latest" "$root"
-podman build --format docker --target backup-manager -t "$registry/exchequer-backup-manager:latest" "$root"
+    --build-arg EXCHEQUER_VERSIONS="$versions" -t "$registry/exchequer-server:latest" "$root"
+podman build --format docker --target backup-manager --build-arg EXCHEQUER_VERSIONS="$versions" \
+    -t "$registry/exchequer-backup-manager:latest" "$root"
 echo "built exchequer-server (schema v$(podman run --rm "$registry/exchequer-server:latest" schema-version)) and exchequer-backup-manager"

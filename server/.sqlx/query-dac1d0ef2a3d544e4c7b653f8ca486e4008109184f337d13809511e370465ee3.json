@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM upgrade_row r USING upgrade_migration m, upgrade u\n         WHERE m.version = r.version AND u.id = m.upgrade_id AND u.at < $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dac1d0ef2a3d544e4c7b653f8ca486e4008109184f337d13809511e370465ee3"
+}

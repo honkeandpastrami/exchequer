@@ -1,0 +1,23 @@
+#!/bin/sh
+# versions: which releases work with each version of the database, from the git
+# tags (docs/deployment.md, "Going back"). Kept nowhere: a release puts it in
+# its images, for the messages of a failed update and of a restore.
+#
+#   deploy/versions
+#
+# One line per database version, newest first: DATABASE FIRST LAST, where
+# FIRST and LAST are releases (X.Y.Z).
+
+set -eu
+
+cd "$(dirname "$0")/.."
+git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=version:refname |
+    while read -r tag; do
+        newest=$(git ls-tree --name-only "$tag" server/migrations/ |
+            sed -n 's#.*/0*\([1-9][0-9]*\)_[^/]*\.sql$#\1#p' | sort -n | tail -n 1)
+        [ -z "$newest" ] || echo "$newest ${tag#v}"
+    done |
+    awk '
+        !($1 in first) { first[$1] = $2; order[++n] = $1 }
+        { last[$1] = $2 }
+        END { for (i = n; i > 0; i--) print order[i], first[order[i]], last[order[i]] }'

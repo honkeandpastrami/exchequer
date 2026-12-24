@@ -15,16 +15,18 @@ use crate::AppState;
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(healthz))
-        .routes(routes!(version))
+        .routes(routes!(get_version))
 }
 
 #[derive(Serialize, ToSchema)]
 pub struct Health {
-    /// `ok`, or `database unavailable`.
+    /// `ok`, or `database unavailable`. Until the database is ready for this
+    /// version: `updating`, `update failed` or `version too old`.
     status: &'static str,
 }
 
-/// Whether the server is up and can reach its database.
+/// Whether the server is up and can reach its database. Also healthy while it
+/// updates the database, and if that fails: restarting it wouldn't help.
 #[utoipa::path(
     get,
     path = "/healthz",
@@ -59,7 +61,7 @@ pub struct Version {
 /// the image's `EXCHEQUER_VERSION`, read when the server starts, so a release
 /// stamps an image already built instead of compiling it again. Elsewhere,
 /// `0.0.0-dev`.
-fn version_string() -> &'static str {
+pub fn release() -> &'static str {
     static VERSION: LazyLock<String> = LazyLock::new(|| {
         std::env::var("EXCHEQUER_VERSION")
             .ok()
@@ -73,12 +75,18 @@ fn version_string() -> &'static str {
 #[utoipa::path(
     get,
     path = "/version",
+    operation_id = "version",
     tag = "operations",
     responses((status = OK, body = Version)),
 )]
-async fn version() -> Json<Version> {
+async fn get_version() -> Json<Version> {
+    version()
+}
+
+/// Also while the database isn't ready.
+pub fn version() -> Json<Version> {
     Json(Version {
-        version: version_string(),
+        version: release(),
         schema: store::schema_version(),
     })
 }

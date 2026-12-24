@@ -3042,6 +3042,7 @@ dependencies = [
  "backup-client",
  "clap",
  "external-calls",
+ "fastrand",
  "jiff 1.1.1",
  "serde_json",
  "sqlx",
@@ -3049,7 +3050,9 @@ dependencies = [
  "suggest-local-ai",
  "suggest-remote-ai",
  "thiserror 2.0.21",
+ "time",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
 ]

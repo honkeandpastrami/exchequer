@@ -1,7 +1,8 @@
 <script lang="ts">
 	// History (design §3.1): recent deletes of any kind and edits of
 	// transactions, newest first, each with Undo. What's older than the undo
-	// window is gone. `?entity=<id>` shows only what changed one thing.
+	// window is gone. `?entity=<id>` shows only what changed one thing. Upgrades
+	// (§14.3) are in it too, for good; `?upgrade=<id>` shows what one changed.
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -15,11 +16,19 @@
 	import Values from '#lib/components/Values.svelte';
 	import { hashQuery } from '#lib/query.ts';
 	import { reference, type Reference } from '#lib/reference.ts';
-	import { rowOf } from '#lib/views/history.ts';
+	import { rowOf, type Value } from '#lib/views/history.ts';
+	import { changedRow, upgradeRow, upgradesSince } from '#lib/views/upgrades.ts';
 
 	type Operation = Schemas['Operation'];
+	type Upgrade = Schemas['Upgrade'];
+	type UpgradeRow = Schemas['UpgradeRow'];
 
 	let entity = $derived(hashQuery(page.url).get('entity') ?? undefined);
+	let upgradeId = $derived(hashQuery(page.url).get('upgrade') ?? undefined);
+	let upgrades: Upgrade[] = $state([]);
+	let one = $derived(upgrades.find((u) => `${u.id}` === upgradeId));
+	/** What the upgrade shown changed. */
+	let changed: UpgradeRow[] = $state([]);
 	let ref: Reference | null = $state(null);
 	let items: Operation[] = $state([]);
 	let days: number | null = $state(null);
@@ -30,18 +39,44 @@
 	let busy: Record<number, boolean> = $state({});
 	let failed: Record<number, unknown> = $state({});
 
-	async function load(cursor: string | null, only: string | undefined) {
+	/** The operations and the upgrades among them, newest first. */
+	let feed = $derived(
+		[
+			...items.map((op) => ({ at: op.at, op, upgrade: undefined })),
+			...(entity ? [] : upgradesSince(upgrades, next ? (items.at(-1)?.at ?? null) : null)).map(
+				(upgrade) => ({ at: upgrade.at, op: undefined, upgrade })
+			)
+		].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+	);
+
+	async function load(
+		cursor: string | null,
+		only: string | undefined,
+		upgrade: string | undefined
+	) {
 		loading = true;
 		failure = null;
 		try {
-			const [r, res] = await Promise.all([
-				reference(),
-				api.GET('/api/v1/history', {
+			const [r, all] = await Promise.all([reference(), api.GET('/api/v1/upgrades')]);
+			ref = r;
+			upgrades = ok(all);
+			if (upgrade) {
+				const id = upgrades.find((u) => `${u.id}` === upgrade)?.id;
+				if (id === undefined) return;
+				const p = ok(
+					await api.GET('/api/v1/upgrades/{id}/rows', {
+						params: { path: { id }, query: { cursor: cursor ?? undefined } }
+					})
+				);
+				changed = cursor ? [...changed, ...p.items] : p.items;
+				next = p.next_cursor ?? null;
+				return;
+			}
+			const p = ok(
+				await api.GET('/api/v1/history', {
 					params: { query: { entity_id: only, cursor: cursor ?? undefined } }
 				})
-			]);
-			ref = r;
-			const p = ok(res);
+			);
 			items = cursor ? [...items, ...p.items] : p.items;
 			days = p.undo_days;
 			next = p.next_cursor ?? null;
@@ -52,7 +87,7 @@
 		}
 	}
 	$effect(() => {
-		load(null, entity);
+		load(null, entity, upgradeId);
 	});
 
 	async function undo(op: Operation) {
@@ -63,7 +98,7 @@
 				params: { path: { id: op.id } }
 			});
 			if (r.error) ok(r);
-			await load(null, entity);
+			await load(null, entity, upgradeId);
 		} catch (e) {
 			failed[op.id] = e;
 		} finally {
@@ -82,17 +117,30 @@
 		One transaction’s history
 		<button type="button" class="quiet" onclick={() => goto(resolve('/history'))}>Show all</button>
 	</p>
+{:else if upgradeId}
+	<p class="showing">
+		What the upgrade{one ? ` to ${one.release}` : ''} changed
+		<button type="button" class="quiet" onclick={() => goto(resolve('/history'))}>Show all</button>
+	</p>
 {/if}
 
 <Section label="History" tag="section">
 	<div class="table">
 		{#if ref}
 			{@const r = ref}
-			{#each items as op (op.id)}
-				{@render entry(op, r)}
+			{#if upgradeId}
+				{#each one ? changed : [] as row (row.id)}
+					{@render upgraded(row, one!.at, r)}
+				{:else}
+					{#if !loading && !failure}<p class="muted none">Its changes aren’t kept anymore.</p>{/if}
+				{/each}
 			{:else}
-				{#if !loading && !failure}<p class="muted none">Nothing to undo.</p>{/if}
-			{/each}
+				{#each feed as f (f.op ? `op ${f.op.id}` : `upgrade ${f.upgrade?.id}`)}
+					{#if f.op}{@render entry(f.op, r)}{:else if f.upgrade}{@render upgrade(f.upgrade)}{/if}
+				{:else}
+					{#if !loading && !failure}<p class="muted none">Nothing to undo.</p>{/if}
+				{/each}
+			{/if}
 		{/if}
 		{#if failure}
 			<div class="foot"><Failure error={failure} /></div>
@@ -101,11 +149,70 @@
 		{:else if next}
 			{@const cursor = next}
 			<p class="foot">
-				<button class="quiet" onclick={() => load(cursor, entity)}>Load more</button>
+				<button class="quiet" onclick={() => load(cursor, entity, upgradeId)}>Load more</button>
 			</p>
 		{/if}
 	</div>
 </Section>
+
+{#snippet list(values: Value[])}
+	<Values>
+		{#each values as v, i (i)}
+			<dt>{v.name}</dt>
+			<dd>
+				{#if v.from !== undefined}<span><s class="muted">{v.from}</s> →</span>{/if}
+				{v.value}
+			</dd>
+			<dd class="aside"></dd>
+		{/each}
+	</Values>
+{/snippet}
+
+{#snippet nothing()}{/snippet}
+
+{#snippet upgrade(u: Upgrade)}
+	{@const row = upgradeRow(u)}
+	{#snippet description()}{row.title}{/snippet}
+	{#snippet status()}
+		<RowStatus tone={row.tone} state={row.words} words={row.words}>{row.when}</RowStatus>
+	{/snippet}
+	{#snippet values()}{@render list(row.values)}{/snippet}
+	{#snippet actions()}
+		<div class="tools">
+			{#if u.has_rows}
+				<a class="box" href={resolve(`/history?upgrade=${u.id}`)}>Changes</a>
+			{/if}
+		</div>
+	{/snippet}
+	<TransactionRow
+		label="{row.title}: {row.words}, {row.when}"
+		date={row.date}
+		tone={row.tone}
+		{description}
+		amount={nothing}
+		{status}
+		values={row.values.length ? values : undefined}
+		{actions}
+	/>
+{/snippet}
+
+{#snippet upgraded(change: UpgradeRow, at: string, r: Reference)}
+	{@const row = changedRow(change, at, r)}
+	{#snippet description()}<span class="tag">{row.noun}</span>{row.title}{/snippet}
+	{#snippet status()}
+		<RowStatus tone={row.tone} state={row.words} words={row.words} />
+	{/snippet}
+	{#snippet values()}{@render list(row.values)}{/snippet}
+	<TransactionRow
+		label="{row.words}: {row.noun} {row.title}"
+		date={row.date}
+		tone={row.tone}
+		{description}
+		amount={nothing}
+		{status}
+		values={row.values.length ? values : undefined}
+	/>
+{/snippet}
 
 {#snippet entry(op: Operation, r: Reference)}
 	{@const row = rowOf(op, r)}
@@ -119,18 +226,7 @@
 			<p class="muted why">Can’t be undone: {op.not_undoable}</p>
 		{/if}
 	{/snippet}
-	{#snippet values()}
-		<Values>
-			{#each row.values as v, i (i)}
-				<dt>{v.name}</dt>
-				<dd>
-					{#if v.from !== undefined}<span><s class="muted">{v.from}</s> →</span>{/if}
-					{v.value}
-				</dd>
-				<dd class="aside"></dd>
-			{/each}
-		</Values>
-	{/snippet}
+	{#snippet values()}{@render list(row.values)}{/snippet}
 	{#snippet actions()}
 		<div class="tools">
 			{#if op.undoable}

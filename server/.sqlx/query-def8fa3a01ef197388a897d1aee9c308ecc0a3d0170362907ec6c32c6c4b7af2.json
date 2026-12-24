@@ -1,0 +1,105 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id, u.at, u.release, u.backup, u.failed, u.error, u.attempts,\n                  EXISTS (SELECT 1 FROM upgrade_row r JOIN upgrade_migration m USING (version)\n                          WHERE m.upgrade_id = u.id) AS \"has_rows!\"\n           FROM upgrade u ORDER BY u.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "upgrade",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "upgrade",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "release",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upgrade",
+            "name": "release"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "backup",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upgrade",
+            "name": "backup"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "failed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "upgrade",
+            "name": "failed"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upgrade",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "upgrade",
+            "name": "attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "has_rows!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "def8fa3a01ef197388a897d1aee9c308ecc0a3d0170362907ec6c32c6c4b7af2"
+}
