@@ -73,6 +73,10 @@ pub struct Config {
     /// `EXCHEQUER_UNDO_DAYS`: how long a delete or a transaction's edit can
     /// be undone, 1-3650 days, default 90; then what it removed is erased.
     pub undo_days: u32,
+    /// `EXCHEQUER_BACKUP_MANAGER`: where the backup manager listens (design
+    /// §14.2), `http://exchequer-backup-manager:7439`; unset, the server
+    /// asks for no backups.
+    pub backup_manager: Option<String>,
 }
 
 /// Price sources (design §3.4).
@@ -314,6 +318,15 @@ impl Config {
             remote_ai,
             prices,
             undo_days,
+            backup_manager: match env("EXCHEQUER_BACKUP_MANAGER") {
+                Some(url) if !url.starts_with("http://") => {
+                    return Err(ConfigError::Invalid {
+                        name: "EXCHEQUER_BACKUP_MANAGER",
+                        value: url,
+                    });
+                }
+                url => url,
+            },
         })
     }
 }

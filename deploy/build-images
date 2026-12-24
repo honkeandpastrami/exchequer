@@ -1,5 +1,5 @@
 #!/bin/sh
-# build-images: build the server and backup images from this checkout, as a
+# build-images: build the server and backup manager images from this checkout, as a
 # fallback to the released ones (deploy/README.md, "Updating").
 #
 #   deploy/build-images
@@ -18,5 +18,5 @@ registry=${EXCHEQUER_REGISTRY:-ghcr.io/$owner}
 # Docker format: OCI images drop HEALTHCHECK.
 podman build --format docker --build-arg EXCHEQUER_VERSION="$("$root/deploy/version")" \
     -t "$registry/exchequer-server:latest" "$root"
-podman build -t "$registry/exchequer-backup:latest" -f "$root/deploy/backup.Containerfile" "$root/deploy"
-echo "built exchequer-server (schema v$(podman run --rm "$registry/exchequer-server:latest" schema-version)) and exchequer-backup"
+podman build --format docker --target backup-manager -t "$registry/exchequer-backup-manager:latest" "$root"
+echo "built exchequer-server (schema v$(podman run --rm "$registry/exchequer-server:latest" schema-version)) and exchequer-backup-manager"

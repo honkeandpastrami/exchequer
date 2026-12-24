@@ -11,6 +11,9 @@ from .backtest_level import BacktestLevel
 from .backtest_level_details import BacktestLevelDetails
 from .backtest_month import BacktestMonth
 from .backtest_total import BacktestTotal
+from .backup_failure import BackupFailure
+from .backup_state import BackupState
+from .backup_status import BackupStatus
 from .balance_check import BalanceCheck
 from .balances import Balances
 from .batch_kind import BatchKind
@@ -70,6 +73,7 @@ from .kind_name import KindName
 from .label import Label
 from .label_score import LabelScore
 from .label_suggestion import LabelSuggestion
+from .last_backup import LastBackup
 from .ledger_balance import LedgerBalance
 from .leg import Leg
 from .line import Line
@@ -169,6 +173,7 @@ from .statement import Statement
 from .statement_kind import StatementKind
 from .statement_update import StatementUpdate
 from .stipend import Stipend
+from .stored_backups import StoredBackups
 from .suggester import Suggester
 from .suggester_details import SuggesterDetails
 from .suggester_kind import SuggesterKind
@@ -199,6 +204,9 @@ __all__ = (
     "BacktestLevelDetails",
     "BacktestMonth",
     "BacktestTotal",
+    "BackupFailure",
+    "BackupState",
+    "BackupStatus",
     "BalanceCheck",
     "Balances",
     "BatchKind",
@@ -258,6 +266,7 @@ __all__ = (
     "Label",
     "LabelScore",
     "LabelSuggestion",
+    "LastBackup",
     "LedgerBalance",
     "Leg",
     "Line",
@@ -357,6 +366,7 @@ __all__ = (
     "StatementKind",
     "StatementUpdate",
     "Stipend",
+    "StoredBackups",
     "Suggester",
     "SuggesterDetails",
     "SuggesterKind",

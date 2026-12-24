@@ -3,11 +3,17 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api } from '../api/client';
+	import { backups, watch } from '../backups.svelte';
 	import { signOut } from '../session.svelte';
 	import { version } from '../version';
+	import { alarming, said } from '../views/backups';
 	import Brand from './Brand.svelte';
+	import Mark from './Mark.svelte';
 
 	let { children }: { children: Snippet } = $props();
+
+	$effect(watch);
+	const alarm = $derived(alarming(backups.status) ? said(backups.status!) : null);
 
 	const current = (route: string) =>
 		route === '/' ? page.route.id === '/' : !!page.route.id?.startsWith(route);
@@ -38,6 +44,11 @@
 			<a href={s.href} aria-current={current(s.route) ? 'page' : undefined}>{s.label}</a>
 		{/each}
 	</nav>
+	{#if alarm}
+		<a class="alarm" href={resolve('/setup/backups')} title={alarm.words}>
+			<Mark tone={alarm.tone} label="Backups" />
+		</a>
+	{/if}
 	<button class="quiet" onclick={leave}>Sign out</button>
 </header>
 <main>
@@ -93,6 +104,9 @@
 	nav a[aria-current='page'] {
 		color: var(--color-text);
 		border-bottom-color: var(--color-accent);
+	}
+	.alarm {
+		text-decoration: none;
 	}
 	main {
 		max-width: var(--layout-max);

@@ -1,0 +1,19 @@
+[package]
+name = "backup-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Talking to the backup manager (design §14.2): its messages, and a client"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "serde-human-readable"] }
+tokio = { version = "1.53.2", features = ["rt", "time"] }
+# Plain HTTP: the manager is only on the containers' private network.
+ureq = { version = "3.4.2", default-features = false }

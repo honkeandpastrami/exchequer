@@ -9,6 +9,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::Response;
+pub use backups::Backups;
 pub use sign_in::passkeys;
 use sqlx::PgPool;
 pub use suggestions::Suggestions;
@@ -21,6 +22,7 @@ pub use valuation_prices::Pricing;
 
 mod accounts;
 pub mod auth;
+mod backups;
 mod balance_checks;
 mod categories;
 mod commodities;
@@ -68,6 +70,8 @@ pub struct AppState {
     /// How many days a delete or a transaction's edit can be undone (design
     /// §3.1); then what it removed is erased.
     pub undo_days: u32,
+    /// The backup manager (design §14.2).
+    pub backups: Backups,
 }
 
 impl AppState {
@@ -138,6 +142,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(suggesters::routes())
         .merge(rules::routes())
         .merge(undo::routes())
+        .merge(backups::routes())
 }
 
 fn routes() -> OpenApiRouter<AppState> {

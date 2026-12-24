@@ -2,6 +2,7 @@
 
 use ledger::TokenId;
 use sqlx::PgExecutor;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy)]
@@ -48,4 +49,18 @@ pub async fn record(db: impl PgExecutor<'_>, e: Entry<'_>) -> Result<(), sqlx::E
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// When the first change after `since` was made (the first ever, without
+/// one); `None` if there's none.
+pub async fn first_change(
+    db: impl PgExecutor<'_>,
+    since: Option<OffsetDateTime>,
+) -> Result<Option<OffsetDateTime>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT min(at) FROM audit_log WHERE $1::timestamptz IS NULL OR at > $1",
+        since,
+    )
+    .fetch_one(db)
+    .await
 }

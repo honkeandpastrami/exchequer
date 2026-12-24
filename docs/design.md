@@ -30,6 +30,7 @@ Sam, and the *Household* itself. Amounts are round and illustrative.
    from those two labels (§4). Where another choice conflicts with this flow, the flow wins.
 2. **The server is a pure REST service over a database.** It acts only when a request comes
    in: no cron jobs, timers or background workers, so it can sleep for days and lose nothing.
+   One exception: asking for backups (§14.2).
 3. **The server reaches the internet only because of a request** (§19.3). Clients do the
    local work: reading files and talking to people.
 4. **The API contract is the product.** The OpenAPI spec is the boundary; the CLI and the
@@ -498,8 +499,8 @@ operating it is in [`deploy/README.md`](../deploy/README.md); releasing in
 [`deployment.md`](deployment.md).
 
 - Rootless podman quadlets on a private network: the server (API and web app), PostgreSQL
-  (no published port) and a backup job. The API listens on localhost, behind the operator's
-  reverse proxy.
+  (no published port) and the backup manager. The API listens on localhost, behind the
+  operator's reverse proxy.
 - Schema migrations run at startup; `/healthz` backs the container's health check;
   `/version` reports the release and schema version. Logs go to journald.
 - The server runs released images and updates through `podman auto-update`; nothing is
@@ -515,11 +516,16 @@ commands are in `deploy/README.md`.
 
 ### 14.2 Backups
 
-A host systemd timer runs a `pg_dump` container to local storage: a scheduled job, but the
-host's, not the app's. A missed run fires on wake; each dump names its schema version, so a
-restore can check compatibility. Restore is an admin command, never an endpoint, and is
-tested in CI. It's for losing the database; a wrong edit or delete is undone from History
-(§3.1). No offsite copy yet: #38.
+- **The server decides when:** after a settlement is closed or files are imported, and when
+  changes have waited a day ([`backups.rs`](../server/crates/api/src/backups.rs)).
+- **The backup manager,** its own container, makes, stores and expires them; the server
+  can't delete one. A dump's name has its time and schema version.
+- **Limits:** an age and a total size
+  ([`retention.rs`](../server/crates/backup-manager/src/retention.rs)).
+- **Failing backups** show on every page of the web app; Setup → Backups has the details.
+
+Restore is an admin command, never an endpoint, and is tested in CI. It's for losing the
+database; a wrong edit or delete is undone from History (§3.1). No offsite copy yet: #38.
 
 ## 15. Stack
 
@@ -536,6 +542,8 @@ spec.
 | `suggest-local-ai` | Local AI methods, normalization, calibration; the one crate allowed floats | `suggest` |
 | `suggest-remote-ai` | The decision model as a suggester: its questions and what it's shown | `suggest`, `suggest-local-ai` (normalization), `external-calls` |
 | `external-calls` | Every outbound client (the decision model, price sources): the only place data leaves the server | — |
+| `backup-client` | The backup manager's messages, and a client for it | — |
+| `backup-manager` | A second binary: makes, stores and expires backups | `backup-client` |
 | `api` | HTTP handlers, auth, price fetching, the OpenAPI spec | all of the above |
 | `server` | The binary: configuration, wiring, startup migrations | `api` and the crates it configures |
 
@@ -558,7 +566,7 @@ updates land in one commit, and CI checks they agree.
 
 One top-level directory per toolchain, each with its own manifest and lockfile: `server/`
 (Cargo workspace), `python/` (uv workspace: SDK, CLI, Firefly migration), `web/` (npm),
-plus `api/` (the committed spec), `deploy/` (backup image, examples), `docs/`.
+plus `api/` (the committed spec), `deploy/` (restore, examples), `docs/`.
 
 ### 16.3 Conventions
 

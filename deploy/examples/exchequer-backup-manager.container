@@ -1,0 +1,32 @@
+# The backup manager: backs the database up when the server asks, and deletes
+# old backups. Reachable only on the private network: no PublishPort.
+[Unit]
+Description=Exchequer backup manager
+Wants=exchequer-db.service
+After=exchequer-db.service
+
+[Container]
+ContainerName=exchequer-backup-manager
+Image=ghcr.io/honkeandpastrami/exchequer-backup-manager:latest
+# Updated along with the server (podman-auto-update.timer).
+AutoUpdate=registry
+Network=exchequer.network
+Secret=exchequer_db_password
+Environment=PGHOST=exchequer-db PGUSER=exchequer PGDATABASE=exchequer
+Environment=PGPASSWORD_FILE=/run/secrets/exchequer_db_password
+# Example path: the backup drive.
+Volume=/mnt/backup/exchequer:/backups:Z
+# Backups are deleted when they're older than this, and the oldest first when
+# all of them together are bigger than this (GB). The newest always stays.
+Environment=EXCHEQUER_BACKUP_MAX_AGE_DAYS=365
+Environment=EXCHEQUER_BACKUP_MAX_SIZE_GB=10
+HealthCmd=["exchequer-backup-manager", "healthcheck"]
+HealthInterval=30s
+HealthOnFailure=kill
+Notify=healthy
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

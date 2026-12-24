@@ -8,6 +8,7 @@ server/.env
 # clippy and rustfmt during the build.
 server/rust-toolchain.toml
 !web/
+!deploy/exchequer-restore
 web/node_modules/
 web/build/
 web/.svelte-kit/

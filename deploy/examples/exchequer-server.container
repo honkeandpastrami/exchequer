@@ -3,7 +3,8 @@
 [Unit]
 Description=Exchequer API
 Requires=exchequer-db.service
-After=exchequer-db.service
+Wants=exchequer-backup-manager.service
+After=exchequer-db.service exchequer-backup-manager.service
 
 [Container]
 ContainerName=exchequer-server
@@ -19,7 +20,9 @@ PublishPort=127.0.0.1:7438:7438
 # Exec form: a plain string runs under /bin/sh, which the image doesn't have.
 HealthCmd=["/exchequer-server", "healthcheck"]
 HealthInterval=30s
-HealthStartPeriod=60s
+# Before migrating, the server may wait up to 30 minutes for a backup, and
+# doesn't answer yet; TimeoutStartSec, below, allows for it too.
+HealthStartPeriod=35m
 HealthOnFailure=kill
 Notify=healthy
 Secret=exchequer_db_password
@@ -32,6 +35,8 @@ Environment=DB_PASSWORD_FILE=/run/secrets/exchequer_db_password
 # Set this: where people open the web app, through the reverse proxy (HTTPS).
 # Passkeys are bound to its host (design §10); unset, nobody can sign in.
 Environment=EXCHEQUER_ORIGIN=https://books.example.org/exchequer/
+# Where the server asks for backups (exchequer-backup-manager.container).
+Environment=EXCHEQUER_BACKUP_MANAGER=http://exchequer-backup-manager:7439
 # Optional: remote AI (docs/ai.md), a decision model on Azure AI Foundry. All
 # three or none; the key is a podman secret.
 #Secret=exchequer_remote_ai_key
@@ -45,6 +50,7 @@ Environment=EXCHEQUER_ORIGIN=https://books.example.org/exchequer/
 
 [Service]
 Restart=on-failure
+TimeoutStartSec=35min
 
 [Install]
 WantedBy=default.target

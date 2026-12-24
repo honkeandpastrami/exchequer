@@ -1,0 +1,273 @@
+//! `exchequer-backup-manager` (design §14.2): makes a backup when asked,
+//! stores it, and deletes old ones. It has no schedule: the server decides
+//! when. It's reachable only on the containers' private network, and nothing
+//! it answers can delete a backup.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use backup_client::{Backup, Client, DUMP_TIMEOUT, Failed, Reason, Request, Status, Stored};
+use clap::{Parser, Subcommand};
+use time::OffsetDateTime;
+use tokio::sync::Mutex;
+use tracing_subscriber::EnvFilter;
+
+use dump::Postgres;
+use local::Local;
+use retention::Limits;
+
+mod dump;
+mod local;
+mod retention;
+
+const PORT: u16 = 7439;
+/// The last failure, kept next to the backups so a restart remembers it.
+const FAILURE_FILE: &str = ".last-failure.json";
+
+#[derive(Parser)]
+#[command(about)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Wait for requests (the default).
+    Serve,
+    /// Ask the running manager for a backup, and wait for it:
+    /// `podman exec exchequer-backup-manager exchequer-backup-manager backup`.
+    Backup,
+    /// Exit 0 if the running manager answers; the container's health check.
+    Healthcheck,
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let here = || Client::new(&format!("http://127.0.0.1:{}", port()));
+    let done = match Cli::parse().command.unwrap_or(Command::Serve) {
+        Command::Serve => {
+            tracing_subscriber::fmt()
+                .with_env_filter(
+                    EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+                )
+                .with_ansi(false)
+                .init();
+            serve().await
+        }
+        Command::Backup => match here().backup(Reason::Manual).await {
+            Ok(b) => {
+                println!("wrote {}", b.file);
+                Ok(())
+            }
+            Err(e) => Err(e.to_string()),
+        },
+        Command::Healthcheck => here().healthy().await.map_err(|e| e.to_string()),
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("exchequer-backup-manager: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn port() -> u16 {
+    std::env::var("EXCHEQUER_BACKUP_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(PORT)
+}
+
+struct Manager {
+    postgres: Postgres,
+    local: Local,
+    failure_file: PathBuf,
+    last_failure: std::sync::Mutex<Option<Failed>>,
+    /// Held while dumping: one at a time.
+    dumping: Mutex<()>,
+}
+
+async fn serve() -> Result<(), String> {
+    let dir = PathBuf::from(
+        std::env::var_os("EXCHEQUER_BACKUP_DIR").unwrap_or_else(|| "/backups".into()),
+    );
+    if !dir.is_dir() {
+        return Err(format!("{} is not a directory", dir.display()));
+    }
+    let limits = Limits {
+        max_age_days: setting("EXCHEQUER_BACKUP_MAX_AGE_DAYS", 365)?,
+        max_bytes: u64::from(setting("EXCHEQUER_BACKUP_MAX_SIZE_GB", 10)?) * 1_000_000_000,
+    };
+    let failure_file = dir.join(FAILURE_FILE);
+    let last_failure = std::fs::read(&failure_file)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    let manager = Arc::new(Manager {
+        postgres: Postgres {
+            passfile: dump::passfile()?,
+        },
+        local: Local::new(dir, limits),
+        failure_file,
+        last_failure: std::sync::Mutex::new(last_failure),
+        dumping: Mutex::new(()),
+    });
+    if let Err(e) = manager.local.tidy() {
+        tracing::error!(error = %e, "can't tidy the backup directory");
+    }
+    let app = Router::new()
+        .route("/backups", post(backup))
+        .route("/status", get(status))
+        .route("/healthz", get(async || Json(true)))
+        .with_state(manager);
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port()))
+        .await
+        .map_err(|e| format!("can't listen: {e}"))?;
+    tracing::info!(
+        port = port(),
+        max_age_days = limits.max_age_days,
+        max_bytes = limits.max_bytes,
+        "ready"
+    );
+    // Stopping doesn't wait for a dump: its unfinished file isn't a backup.
+    tokio::select! {
+        r = axum::serve(listener, app) => r.map_err(|e| e.to_string()),
+        () = stopped() => Ok(()),
+    }
+}
+
+/// A whole number, at least 1.
+fn setting(name: &str, default: u32) -> Result<u32, String> {
+    match std::env::var(name) {
+        Ok(v) => match v.parse() {
+            Ok(n) if n >= 1 => Ok(n),
+            _ => Err(format!("{name} must be a whole number, at least 1: {v:?}")),
+        },
+        Err(_) => Ok(default),
+    }
+}
+
+async fn backup(State(m): State<Arc<Manager>>, Json(r): Json<Request>) -> Response {
+    // On its own task: it finishes even if whoever asked stops waiting.
+    let done = tokio::spawn(async move { m.backup(r.reason).await }).await;
+    match done {
+        Ok(Ok(b)) => Json(b).into_response(),
+        Ok(Err(f)) => (StatusCode::INTERNAL_SERVER_ERROR, Json(f)).into_response(),
+        Err(e) => {
+            let f = Failed {
+                at: OffsetDateTime::now_utc(),
+                reason: r.reason,
+                error: e.to_string(),
+            };
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(f)).into_response()
+        }
+    }
+}
+
+async fn status(State(m): State<Arc<Manager>>) -> Response {
+    let limits = m.local.limits();
+    match m.local.list() {
+        Ok(all) => Json(Status {
+            local: Stored {
+                count: all.len() as u64,
+                bytes: all.iter().map(|b| b.bytes).sum(),
+                newest: all.into_iter().next(),
+                last_failure: m.last_failure.lock().expect("not poisoned").clone(),
+                max_age_days: limits.max_age_days,
+                max_bytes: limits.max_bytes,
+            },
+        })
+        .into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "can't read the backup directory");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+impl Manager {
+    async fn backup(&self, reason: Reason) -> Result<Backup, Failed> {
+        let _one = self.dumping.lock().await;
+        let made = tokio::time::timeout(DUMP_TIMEOUT, self.dump(reason))
+            .await
+            .unwrap_or_else(|_| {
+                Err(format!(
+                    "it took over {} minutes",
+                    DUMP_TIMEOUT.as_secs() / 60
+                ))
+            });
+        match made {
+            Ok(b) => {
+                tracing::info!(file = b.file, bytes = b.bytes, ?reason, "backed up");
+                if let Err(e) = self.local.expire(OffsetDateTime::now_utc()) {
+                    tracing::error!(error = %e, "can't delete old backups");
+                }
+                Ok(b)
+            }
+            Err(error) => {
+                tracing::error!(error, ?reason, "backup failed");
+                let failed = Failed {
+                    at: OffsetDateTime::now_utc(),
+                    reason,
+                    error,
+                };
+                // On a full drive this fails too; it's still in memory.
+                if let Ok(json) = serde_json::to_vec(&failed)
+                    && let Err(e) = std::fs::write(&self.failure_file, json)
+                {
+                    tracing::warn!(error = %e, "can't record the failure");
+                }
+                *self.last_failure.lock().expect("not poisoned") = Some(failed.clone());
+                Err(failed)
+            }
+        }
+    }
+
+    async fn dump(&self, reason: Reason) -> Result<Backup, String> {
+        // Names are by the second, and this backup must be the newest.
+        let newest = self.local.list().map_err(|e| e.to_string())?;
+        if let Some(b) = newest.first()
+            && b.at.unix_timestamp() == OffsetDateTime::now_utc().unix_timestamp()
+        {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        let schema = self.postgres.schema().await?;
+        let at = OffsetDateTime::now_utc();
+        let partial = Partial(
+            self.local
+                .start(at, schema, reason)
+                .map_err(|e| format!("can't write to the backup directory: {e}"))?,
+        );
+        self.postgres.dump(&partial.0).await?;
+        self.local
+            .keep(&partial.0)
+            .map_err(|e| format!("can't store the backup: {e}"))
+    }
+}
+
+/// A dump being written: deleted unless it became a backup.
+struct Partial(PathBuf);
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Resolves when the container is stopped: SIGTERM, or SIGINT, which the
+/// postgres image asks for.
+async fn stopped() {
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .expect("can install a SIGTERM handler");
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = term.recv() => {}
+    }
+}

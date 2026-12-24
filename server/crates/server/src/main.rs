@@ -27,7 +27,7 @@ enum Command {
     /// Print the OpenAPI document as JSON.
     Openapi,
     /// Print the newest schema migration this binary knows. A restore checks a
-    /// dump against it (deploy/exchequer-backup).
+    /// dump against it (deploy/exchequer-restore).
     SchemaVersion,
     /// Exit 0 if the server at `EXCHEQUER_BIND` answers `/healthz` with 200
     /// (up, and reaching its database); 1 otherwise. The container's health
@@ -215,6 +215,17 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
              `exchequer-server invite` makes invites"
         );
     }
+    let backups = match &config.backup_manager {
+        Some(url) => {
+            tracing::info!(url, "backup manager");
+            api::Backups::new(backup_client::Client::new(url))
+        }
+        None => {
+            tracing::warn!("no EXCHEQUER_BACKUP_MANAGER: the server asks for no backups");
+            api::Backups::default()
+        }
+    };
+    tokio::spawn(backups.clone().run(pool.clone()));
     let state = api::AppState {
         pool,
         passkeys,
@@ -228,6 +239,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         .with_remote(remote),
         pricing,
         undo_days: config.undo_days,
+        backups,
     };
     let app = match &config.web_dir {
         Some(dir) => api::app_with_web(state, dir),

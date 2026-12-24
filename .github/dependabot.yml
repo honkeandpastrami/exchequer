@@ -26,6 +26,10 @@ updates:
       images:
         patterns: ["*"]
         update-types: [minor, patch]
+    # The backup manager's: it moves with the database, by hand.
+    ignore:
+      - dependency-name: "*postgres"
+        update-types: ["version-update:semver-major"]
     labels: [dependencies, "release:patch", tools/deployment]
   # The server's Rust dependencies, within the ranges server/Cargo.toml allows.
   - package-ecosystem: cargo

@@ -39,6 +39,7 @@ pub struct Call<'a> {
     bytes: Option<Vec<u8>>,
     suggestions: Option<api::Suggestions>,
     pricing: Option<api::Pricing>,
+    backups: api::Backups,
     passkeys_off: bool,
 }
 
@@ -52,6 +53,7 @@ pub fn call<'a>(pool: &'a PgPool, method: &'a str, path: impl Into<String>) -> C
         bytes: None,
         suggestions: None,
         pricing: None,
+        backups: api::Backups::default(),
         passkeys_off: false,
     }
 }
@@ -89,6 +91,12 @@ impl Call<'_> {
         self
     }
 
+    /// A backup manager (by default, none).
+    pub fn backups(mut self, b: &api::Backups) -> Self {
+        self.backups = b.clone();
+        self
+    }
+
     /// A server without `EXCHEQUER_ORIGIN`: no passkeys.
     pub fn passkeys_off(mut self) -> Self {
         self.passkeys_off = true;
@@ -109,6 +117,7 @@ impl Call<'_> {
             suggestions: self.suggestions.unwrap_or_default(),
             pricing: self.pricing.unwrap_or_default(),
             undo_days: 90,
+            backups: self.backups,
         });
         let mut req = Request::builder().method(self.method).uri(&self.path);
         for (k, v) in &self.headers {

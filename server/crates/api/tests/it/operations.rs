@@ -15,6 +15,7 @@ async fn get(pool: PgPool, path: &str) -> (StatusCode, serde_json::Value) {
         suggestions: api::Suggestions::default(),
         pricing: api::Pricing::default(),
         undo_days: 90,
+        backups: api::Backups::default(),
     })
     .oneshot(Request::get(path).body(Body::empty()).unwrap())
     .await

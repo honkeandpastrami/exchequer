@@ -203,6 +203,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/backups': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Whether backups work: the newest one, the last failure, and what's stored. */
+		get: operations['backups_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/balance-checks': {
 		parameters: {
 			query?: never;
@@ -1595,6 +1612,25 @@ export interface components {
 			/** @description Per level, in order. */
 			levels: components['schemas']['BacktestLevel'][];
 		};
+		BackupFailure: {
+			/** Format: date-time */
+			at: string;
+			error: string;
+		};
+		/** @enum {string} */
+		BackupState: 'ok' | 'off' | 'unreachable' | 'upgrade_blocked' | 'overdue' | 'over_limit';
+		BackupStatus: {
+			last_backup?: components['schemas']['LastBackup'] | null;
+			last_failure?: components['schemas']['BackupFailure'] | null;
+			/** @description Anything but `ok` and `off` needs attention. */
+			state: components['schemas']['BackupState'];
+			stored?: components['schemas']['StoredBackups'] | null;
+			/**
+			 * Format: date-time
+			 * @description When the first change that isn't backed up yet was made.
+			 */
+			unsaved_since?: string | null;
+		};
 		BalanceCheck: {
 			/** Format: uuid */
 			account_id: string;
@@ -2230,6 +2266,12 @@ export interface components {
 			 *     unless `transfer_account_id` is set.
 			 */
 			value?: string | null;
+		};
+		LastBackup: {
+			/** Format: date-time */
+			at: string;
+			/** Format: int64 */
+			bytes: number;
 		};
 		/** @description The balance the bank reported at the end of the statement. */
 		LedgerBalance: {
@@ -3537,6 +3579,17 @@ export interface components {
 			/** Format: uuid */
 			party_id: string;
 		};
+		/** @description What's stored on the local drive, and its limits. */
+		StoredBackups: {
+			/** Format: int64 */
+			bytes: number;
+			/** Format: int64 */
+			count: number;
+			/** Format: int32 */
+			max_age_days: number;
+			/** Format: int64 */
+			max_bytes: number;
+		};
 		/** @description The exact system that made a suggestion. */
 		Suggester: {
 			/** @description What else identifies it, e.g. the data a local model learned from. */
@@ -4333,6 +4386,26 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	backups_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupStatus'];
 				};
 			};
 		};

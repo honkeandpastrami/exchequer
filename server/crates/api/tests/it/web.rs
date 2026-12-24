@@ -46,6 +46,7 @@ async fn serves_the_build(pool: PgPool) {
             suggestions: api::Suggestions::default(),
             pricing: api::Pricing::default(),
             undo_days: 90,
+            backups: api::Backups::default(),
         },
         &dir,
     );
