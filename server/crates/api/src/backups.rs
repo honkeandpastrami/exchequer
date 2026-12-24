@@ -239,6 +239,18 @@ pub struct StoredBackups {
     max_bytes: u64,
 }
 
+/// A backup that can be restored.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AvailableBackup {
+    /// Its file's name.
+    file: String,
+    #[serde(with = "time::serde::rfc3339")]
+    at: OffsetDateTime,
+    bytes: u64,
+    /// `local`, or the cloud storage it's in.
+    location: String,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct BackupStatus {
     /// Anything but `ok` and `off` needs attention.
@@ -252,6 +264,8 @@ pub struct BackupStatus {
     unsaved_since: Option<OffsetDateTime>,
     /// `None` if the backup manager doesn't answer or isn't set up.
     stored: Option<StoredBackups>,
+    /// Every stored backup, newest first.
+    backups: Vec<AvailableBackup>,
 }
 
 /// Whether backups work: the newest one, the last failure, and what's stored.
@@ -265,14 +279,15 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
             last_failure,
             unsaved_since: None,
             stored: None,
+            backups: Vec::new(),
         })
     };
     let Some(inner) = &state.backups.0 else {
         return Ok(nothing(BackupState::Off, None));
     };
     let now = OffsetDateTime::now_utc();
-    let local = match inner.client.status().await {
-        Ok(s) => s.local,
+    let (local, backups) = match inner.client.status().await {
+        Ok(s) => (s.local, s.backups),
         Err(e) => {
             let failure = BackupFailure {
                 at: now,
@@ -313,5 +328,14 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
             max_age_days: local.max_age_days,
             max_bytes: local.max_bytes,
         }),
+        backups: backups
+            .into_iter()
+            .map(|b| AvailableBackup {
+                file: b.file,
+                at: b.at,
+                bytes: b.bytes,
+                location: b.location,
+            })
+            .collect(),
     }))
 }

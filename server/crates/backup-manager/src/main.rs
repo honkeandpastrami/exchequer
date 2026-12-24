@@ -178,11 +178,12 @@ async fn status(State(m): State<Arc<Manager>>) -> Response {
             local: Stored {
                 count: all.len() as u64,
                 bytes: all.iter().map(|b| b.bytes).sum(),
-                newest: all.into_iter().next(),
+                newest: all.first().cloned(),
                 last_failure: m.last_failure.lock().expect("not poisoned").clone(),
                 max_age_days: limits.max_age_days,
                 max_bytes: limits.max_bytes,
             },
+            backups: all,
         })
         .into_response(),
         Err(e) => {

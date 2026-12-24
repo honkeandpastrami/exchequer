@@ -111,6 +111,8 @@ case $name in
     *) fail "unexpected dump name $name" ;;
 esac
 
+status | grep -q "\"backups\":\[{\"file\":\"$name\".*\"location\":\"local\"}\]" || fail "not listed: $(status)"
+
 # Refusals, before anything is restored.
 refuses "newer than this server" env PGDATABASE=$dst "$restore" "$dump" $((latest - 1))
 refuses "not found" env PGDATABASE=$dst "$restore" "$work/backups"

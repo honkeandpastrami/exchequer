@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alarming, said, size, type BackupStatus } from './backups';
+import { alarming, current, said, size, type BackupStatus } from './backups';
 
 const status = (state: BackupStatus['state'], unsaved_since: string | null = null) =>
 	({ state, unsaved_since }) as BackupStatus;
@@ -17,6 +17,17 @@ describe('backups', () => {
 		expect(alarming(status('off'))).toBe(false);
 		for (const s of ['unreachable', 'upgrade_blocked', 'overdue', 'over_limit'] as const)
 			expect(alarming(status(s))).toBe(true);
+	});
+
+	it('shows a failure until a backup works', () => {
+		const at = (day: number) => ({ at: `2026-08-${day}T12:00:00Z`, bytes: 1, error: 'full' });
+		const both = (backup: number | null, failure: number | null) =>
+			current({
+				last_backup: backup && at(backup),
+				last_failure: failure && at(failure)
+			} as BackupStatus);
+		expect([both(10, 11), both(null, 11)]).toEqual([true, true]);
+		expect([both(12, 11), both(12, null)]).toEqual([false, false]);
 	});
 
 	it('shows sizes', () => {

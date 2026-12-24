@@ -11,6 +11,7 @@ from ..models.backup_state import BackupState
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
+    from ..models.available_backup import AvailableBackup
     from ..models.backup_failure import BackupFailure
     from ..models.last_backup import LastBackup
     from ..models.stored_backups import StoredBackups
@@ -23,6 +24,7 @@ T = TypeVar("T", bound="BackupStatus")
 class BackupStatus:
     """
     Attributes:
+        backups (list[AvailableBackup]): Every stored backup, newest first.
         state (BackupState):
         last_backup (LastBackup | None | Unset):
         last_failure (BackupFailure | None | Unset):
@@ -30,6 +32,7 @@ class BackupStatus:
         unsaved_since (datetime.datetime | None | Unset): When the first change that isn't backed up yet was made.
     """
 
+    backups: list[AvailableBackup]
     state: BackupState
     last_backup: LastBackup | None | Unset = UNSET
     last_failure: BackupFailure | None | Unset = UNSET
@@ -41,6 +44,11 @@ class BackupStatus:
         from ..models.backup_failure import BackupFailure  # noqa: PLC0415
         from ..models.last_backup import LastBackup  # noqa: PLC0415
         from ..models.stored_backups import StoredBackups  # noqa: PLC0415
+
+        backups = []
+        for backups_item_data in self.backups:
+            backups_item = backups_item_data.to_dict()
+            backups.append(backups_item)
 
         state = self.state.value
 
@@ -80,6 +88,7 @@ class BackupStatus:
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
+                "backups": backups,
                 "state": state,
             }
         )
@@ -96,11 +105,19 @@ class BackupStatus:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.available_backup import AvailableBackup  # noqa: PLC0415
         from ..models.backup_failure import BackupFailure  # noqa: PLC0415
         from ..models.last_backup import LastBackup  # noqa: PLC0415
         from ..models.stored_backups import StoredBackups  # noqa: PLC0415
 
         d = dict(src_dict)
+        backups = []
+        _backups = d.pop("backups")
+        for backups_item_data in _backups:
+            backups_item = AvailableBackup.from_dict(backups_item_data)
+
+            backups.append(backups_item)
+
         state = BackupState(d.pop("state"))
 
         def _parse_last_backup(data: object) -> LastBackup | None | Unset:
@@ -172,6 +189,7 @@ class BackupStatus:
         unsaved_since = _parse_unsaved_since(d.pop("unsaved_since", UNSET))
 
         backup_status = cls(
+            backups=backups,
             state=state,
             last_backup=last_backup,
             last_failure=last_failure,

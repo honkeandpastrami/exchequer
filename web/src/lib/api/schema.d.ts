@@ -1559,6 +1559,17 @@ export interface components {
 			/** @description Whether passkey sign-in is on (`EXCHEQUER_ORIGIN` is set). */
 			passkeys: boolean;
 		};
+		/** @description A backup that can be restored. */
+		AvailableBackup: {
+			/** Format: date-time */
+			at: string;
+			/** Format: int64 */
+			bytes: number;
+			/** @description Its file's name. */
+			file: string;
+			/** @description `local`, or the cloud storage it's in. */
+			location: string;
+		};
 		Backtest: {
 			/** @description The method measured (`<name>-v<version>`). */
 			method: string;
@@ -1620,6 +1631,8 @@ export interface components {
 		/** @enum {string} */
 		BackupState: 'ok' | 'off' | 'unreachable' | 'upgrade_blocked' | 'overdue' | 'over_limit';
 		BackupStatus: {
+			/** @description Every stored backup, newest first. */
+			backups: components['schemas']['AvailableBackup'][];
 			last_backup?: components['schemas']['LastBackup'] | null;
 			last_failure?: components['schemas']['BackupFailure'] | null;
 			/** @description Anything but `ok` and `off` needs attention. */

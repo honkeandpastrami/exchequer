@@ -7374,6 +7374,35 @@
           }
         }
       },
+      "AvailableBackup": {
+        "type": "object",
+        "description": "A backup that can be restored.",
+        "required": [
+          "file",
+          "at",
+          "bytes",
+          "location"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "file": {
+            "type": "string",
+            "description": "Its file's name."
+          },
+          "location": {
+            "type": "string",
+            "description": "`local`, or the cloud storage it's in."
+          }
+        }
+      },
       "Backtest": {
         "type": "object",
         "required": [
@@ -7536,9 +7565,17 @@
       "BackupStatus": {
         "type": "object",
         "required": [
-          "state"
+          "state",
+          "backups"
         ],
         "properties": {
+          "backups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvailableBackup"
+            },
+            "description": "Every stored backup, newest first."
+          },
           "last_backup": {
             "oneOf": [
               {

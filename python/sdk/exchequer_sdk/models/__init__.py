@@ -6,6 +6,7 @@ from .account_kind import AccountKind
 from .account_suggestion import AccountSuggestion
 from .account_update import AccountUpdate
 from .auth_info import AuthInfo
+from .available_backup import AvailableBackup
 from .backtest import Backtest
 from .backtest_level import BacktestLevel
 from .backtest_level_details import BacktestLevelDetails
@@ -199,6 +200,7 @@ __all__ = (
     "AccountSuggestion",
     "AccountUpdate",
     "AuthInfo",
+    "AvailableBackup",
     "Backtest",
     "BacktestLevel",
     "BacktestLevelDetails",

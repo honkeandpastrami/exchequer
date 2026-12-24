@@ -5,7 +5,7 @@
 	import Mark from '#lib/components/Mark.svelte';
 	import NoValue from '#lib/components/NoValue.svelte';
 	import { stampName } from '#lib/dates.ts';
-	import { said, size } from '#lib/views/backups.ts';
+	import { current, said, size } from '#lib/views/backups.ts';
 
 	refresh();
 
@@ -31,14 +31,12 @@
 						{:else}<NoValue kind={s.stored ? 'none' : 'unknown'} />{/if}
 					</td>
 				</tr>
-				<tr>
-					<th scope="row">Last failure</th>
-					<td class="error">
-						{#if s.last_failure}
-							{stampName(s.last_failure.at)} · {s.last_failure.error}
-						{:else}<NoValue kind={s.stored ? 'none' : 'unknown'} />{/if}
-					</td>
-				</tr>
+				{#if s.last_failure && current(s)}
+					<tr>
+						<th scope="row">Error</th>
+						<td class="error">{stampName(s.last_failure.at)} · {s.last_failure.error}</td>
+					</tr>
+				{/if}
 				<tr>
 					<th scope="row">Stored</th>
 					<td>

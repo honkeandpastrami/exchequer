@@ -48,7 +48,12 @@ pub struct Backup {
     pub bytes: u64,
     /// The newest migration in it.
     pub schema: i64,
+    /// Where it is: [`LOCAL`]; for a cloud copy (#38), its vendor and bucket.
+    pub location: String,
 }
+
+/// The local drive.
+pub const LOCAL: &str = "local";
 
 /// A backup that failed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +80,8 @@ pub struct Stored {
 pub struct Status {
     /// The local drive. A cloud copy (#38) would be a second [`Stored`].
     pub local: Stored,
+    /// Every stored backup, newest first.
+    pub backups: Vec<Backup>,
 }
 
 #[derive(Debug, thiserror::Error)]

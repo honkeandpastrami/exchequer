@@ -8,7 +8,7 @@ use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use backup_client::{Backup, Reason};
+use backup_client::{Backup, LOCAL, Reason};
 use time::OffsetDateTime;
 use time::format_description::FormatItem;
 use time::macros::format_description;
@@ -161,6 +161,7 @@ fn parse(file: &str, bytes: u64) -> Option<Entry> {
             at: at.assume_utc(),
             bytes,
             schema: schema.parse().ok()?,
+            location: LOCAL.to_owned(),
         },
         before_migration,
     })

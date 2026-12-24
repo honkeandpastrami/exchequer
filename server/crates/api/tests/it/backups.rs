@@ -78,9 +78,12 @@ fn ago(d: time::Duration) -> String {
 }
 
 fn status(newest: Option<time::Duration>) -> Value {
-    let newest = newest
-        .map(|d| json!({ "file": "exchequer-x.dump", "at": ago(d), "bytes": 1000, "schema": 33 }));
-    json!({ "local": { "newest": newest, "last_failure": null, "count": 1, "bytes": 1000,
+    let newest = newest.map(|d| {
+        json!({ "file": "exchequer-x.dump", "at": ago(d), "bytes": 1000, "schema": 33,
+                       "location": "local" })
+    });
+    let all: Vec<&Value> = newest.iter().collect();
+    json!({ "backups": all, "local": { "newest": newest, "last_failure": null, "count": 1, "bytes": 1000,
                        "max_age_days": 365, "max_bytes": 5000 } })
 }
 
@@ -126,6 +129,13 @@ async fn status_says_what_needs_attention(pool: PgPool) {
     assert!(r["unsaved_since"].is_string());
     assert_eq!(r["last_backup"]["bytes"], 1000);
     assert_eq!(r["stored"]["max_bytes"], 5000);
+    let listed = &r["backups"][0];
+    assert_eq!(listed["file"], "exchequer-x.dump");
+    assert_eq!(
+        (&listed["bytes"], &listed["location"]),
+        (&json!(1000), &json!("local"))
+    );
+    assert_eq!(listed["at"], r["last_backup"]["at"]);
     changed(&pool, time::Duration::hours(49)).await;
     let r = read(&pool, &h.t, &m.backups).await;
     assert_eq!(r["state"], "overdue", "{r}");

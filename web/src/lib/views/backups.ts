@@ -32,6 +32,10 @@ export function said(s: BackupStatus): { tone: Tone; words: string } {
 /** Whether to warn on every page. */
 export const alarming = (s: BackupStatus | null) => !!s && s.state !== 'ok' && s.state !== 'off';
 
+/** Whether the last failure still stands: no backup has worked since. */
+export const current = (s: BackupStatus): boolean =>
+	!!s.last_failure && (!s.last_backup || new Date(s.last_backup.at) < new Date(s.last_failure.at));
+
 const UNITS = ['B', 'kB', 'MB', 'GB', 'TB'];
 
 /** `1234567` → `1.2 MB`. */
