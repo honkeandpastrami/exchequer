@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alarming, current, said, size, type BackupStatus } from './backups';
+import { alarming, current, place, said, size, stretches, type BackupStatus } from './backups';
 
 const status = (state: BackupStatus['state'], unsaved_since: string | null = null) =>
 	({ state, unsaved_since }) as BackupStatus;
@@ -28,6 +28,24 @@ describe('backups', () => {
 			} as BackupStatus);
 		expect([both(10, 11), both(null, 11)]).toEqual([true, true]);
 		expect([both(12, 11), both(12, null)]).toEqual([false, false]);
+	});
+
+	it('places backups on the timeline', () => {
+		expect([365, 90, 30, 7, 1].map(stretches)).toEqual([
+			[365, 90, 7, 0],
+			[90, 7, 0],
+			[30, 7, 0],
+			[7, 0],
+			[1, 0]
+		]);
+		const now = new Date('2026-08-14T12:00:00Z');
+		const x = (days: number, maxAge = 365) =>
+			Math.round(
+				place(new Date(now.getTime() - days * 86_400_000).toISOString(), stretches(maxAge), now)
+			);
+		expect([365, 90, 7, 3.5, 0].map((d) => x(d))).toEqual([0, 33, 67, 83, 100]);
+		// Older than the limit (the newest stays), or a clock set back.
+		expect([x(500), x(-1), x(3.5, 7)]).toEqual([0, 100, 50]);
 	});
 
 	it('shows sizes', () => {

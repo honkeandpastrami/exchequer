@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Whether backups work (design §14.2), and what's stored.
 	import { backups, refresh } from '#lib/backups.svelte.ts';
+	import BackupTimeline from '#lib/charts/BackupTimeline.svelte';
 	import Failure from '#lib/components/Failure.svelte';
 	import Mark from '#lib/components/Mark.svelte';
 	import NoValue from '#lib/components/NoValue.svelte';
@@ -47,6 +48,14 @@
 						{:else}<NoValue kind="unknown" />{/if}
 					</td>
 				</tr>
+				{#if s.stored}
+					<tr>
+						<th scope="row">Timeline</th>
+						<td class="timeline">
+							<BackupTimeline backups={s.backups} maxAge={s.stored.max_age_days} />
+						</td>
+					</tr>
+				{/if}
 			</tbody>
 		</table>
 	</div>
@@ -73,6 +82,9 @@
 	}
 	.status {
 		font-weight: var(--weight-strong);
+	}
+	.timeline {
+		padding-right: var(--space-4);
 	}
 	.error {
 		overflow-wrap: anywhere;
