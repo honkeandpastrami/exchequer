@@ -53,6 +53,7 @@ def server(found: list[dict] = CHECKS) -> tuple[AuthenticatedClient, list[str]]:
         "liquid": True,
         "archived": False,
         "numbers": [],
+        "opening_balances": [],
     }
 
     usd = {"id": USD, "code": "USD", "name": "Dollar", "kind": "fiat", "precision": 2}

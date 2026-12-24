@@ -22,7 +22,8 @@ const account = (
 	kind,
 	liquid,
 	archived,
-	numbers: []
+	numbers: [],
+	opening_balances: []
 });
 const accounts: Schemas['Account'][] = [
 	account('card', 'sam', 'credit_card'),

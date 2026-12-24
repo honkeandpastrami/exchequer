@@ -78,8 +78,9 @@ def sync_detailed(
     cursor: str | Unset = UNSET,
 ) -> Response[OperationPage | Problem]:
     """The history: recent operations that deleted something or edited a
-    transaction, newest first, each with everything it changed and whether
-    it can be undone. Operations older than the undo window aren't listed.
+    transaction or an opening balance, newest first, each with everything it
+    changed and whether it can be undone. Operations older than the undo
+    window aren't listed.
 
     Args:
         entity_id (UUID | Unset):
@@ -115,8 +116,9 @@ def sync(
     cursor: str | Unset = UNSET,
 ) -> OperationPage | Problem | None:
     """The history: recent operations that deleted something or edited a
-    transaction, newest first, each with everything it changed and whether
-    it can be undone. Operations older than the undo window aren't listed.
+    transaction or an opening balance, newest first, each with everything it
+    changed and whether it can be undone. Operations older than the undo
+    window aren't listed.
 
     Args:
         entity_id (UUID | Unset):
@@ -147,8 +149,9 @@ async def asyncio_detailed(
     cursor: str | Unset = UNSET,
 ) -> Response[OperationPage | Problem]:
     """The history: recent operations that deleted something or edited a
-    transaction, newest first, each with everything it changed and whether
-    it can be undone. Operations older than the undo window aren't listed.
+    transaction or an opening balance, newest first, each with everything it
+    changed and whether it can be undone. Operations older than the undo
+    window aren't listed.
 
     Args:
         entity_id (UUID | Unset):
@@ -182,8 +185,9 @@ async def asyncio(
     cursor: str | Unset = UNSET,
 ) -> OperationPage | Problem | None:
     """The history: recent operations that deleted something or edited a
-    transaction, newest first, each with everything it changed and whether
-    it can be undone. Operations older than the undo window aren't listed.
+    transaction or an opening balance, newest first, each with everything it
+    changed and whether it can be undone. Operations older than the undo
+    window aren't listed.
 
     Args:
         entity_id (UUID | Unset):

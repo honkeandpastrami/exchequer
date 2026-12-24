@@ -36,6 +36,7 @@ mod health;
 mod import_batches;
 mod imports;
 mod ledger_from_store;
+mod opening_balances;
 mod params;
 mod parties;
 mod prices;

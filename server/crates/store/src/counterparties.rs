@@ -80,6 +80,13 @@ pub async fn cash(db: impl PgExecutor<'_>) -> Result<Option<Uuid>, sqlx::Error> 
         .await
 }
 
+/// The built-in Opening balances.
+pub async fn opening_balances(db: impl PgExecutor<'_>) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!("SELECT id FROM counterparty WHERE system = 'opening_balances'")
+        .fetch_optional(db)
+        .await
+}
+
 /// The built-in Reconciliation.
 pub async fn reconciliation(db: impl PgExecutor<'_>) -> Result<Option<Uuid>, sqlx::Error> {
     sqlx::query_scalar!("SELECT id FROM counterparty WHERE system = 'reconciliation'")

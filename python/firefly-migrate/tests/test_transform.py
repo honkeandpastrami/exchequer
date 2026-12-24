@@ -360,3 +360,81 @@ def test_a_reconciliation_adjustment_is_never_a_transfer(m):
     p = plan(m, group(10, "2026-03-01", journal(1, 2, "9.00", type="transfer")))
     [error] = p.report.errors
     assert "a transfer can't be a reconciliation adjustment" in error
+
+
+def settled(p):
+    """The plan's adjustments: (day, system, account, signed quantity, IDs)."""
+    out = []
+    for t in p.transactions:
+        for s in t.splits:
+            system = s.from_.system or s.to.system
+            if system in transform.ADJUSTMENTS:
+                sign = 1 if s.to.account else -1
+                account = s.to.account or s.from_.account
+                ids = [i for i in (t.firefly_id, *t.also) if i]
+                out.append((t.date.isoformat(), system, account, sign * s.to.quantity, ids))
+    return sorted(out)
+
+
+def test_an_account_opened_in_the_year_opens_on_its_day(m):
+    p = plan(
+        m,
+        group(10, "2026-03-01", journal("Initial", 1, "100", type="opening balance")),
+        group(11, "2026-03-01", journal(1, "Expense:X", "1")),
+    )
+    assert settled(p) == [
+        ("2026-03-01", "opening_balances", "Alex · Checking", Decimal(100), ["10"])
+    ]
+    assert p.report.counts["opening balances"] == 1
+
+
+def test_a_later_opening_balance_is_a_reconciliation(m):
+    # Two Firefly accounts became one, or it moved before it opened.
+    p = plan(
+        m,
+        group(1, "2025-03-01", journal("Initial", 1, "100", type="opening balance")),
+        group(10, "2026-03-01", journal("Initial", 1, "7", type="opening balance")),
+        group(11, "2026-03-02", journal(2, "Expense:X", "1")),
+        group(12, "2026-03-05", journal(2, "Initial", "9", type="opening balance")),
+    )
+    assert settled(p) == [
+        ("2026-01-01", "opening_balances", "Alex · Checking", Decimal(100), []),
+        ("2026-03-01", "reconciliation", "Alex · Checking", Decimal(7), ["10"]),
+        ("2026-03-05", "reconciliation", "Alex · Credit", Decimal(-9), ["12"]),
+    ]
+    assert p.report.counts["later opening balances, now reconciliations"] == 2
+
+
+def test_what_comes_first_counts_in_any_commodity(m):
+    # Accounts 3 (ACME) and 4 (USD) are one account.
+    def opening(day, to, amount, currency="USD"):
+        j = journal("Initial", to, amount, type="opening balance", currency=currency)
+        return group(int(day[-2:]), day, j)
+
+    dividend = group(50, "2026-03-05", journal("Revenue:ACME", 4, "1", type="deposit"))
+    acme = opening("2026-03-06", 3, "2", "ACME")
+    [usd, later] = settled(plan(m, opening("2026-03-02", 4, "10"), dividend, acme))
+    assert (usd[1], later[1]) == ("opening_balances", "reconciliation")
+    # Openings alone don't come before one another.
+    [usd, first] = settled(plan(m, opening("2026-03-02", 4, "10"), acme))
+    assert (usd[1], first[1]) == ("opening_balances", "opening_balances")
+
+
+def test_a_days_reconciliations_are_one_and_apart_from_the_rest(m):
+    m = replace(m, overrides={str(i): Override(reconciliation=True) for i in (10, 11, 13, 14)})
+    fees = journal(1, "Expense:Bank", "3", external_id="R10")
+    p = plan(
+        m,
+        group(10, "2026-03-03", fees),
+        group(11, "2026-03-03", journal("Revenue:Bank", 1, "5", type="deposit")),
+        group(12, "2026-03-04", journal(1, "Expense:X", "1")),
+        # One that cancels out leaves nothing.
+        group(13, "2026-03-05", journal(1, "Expense:Bank", "4")),
+        group(14, "2026-03-05", journal("Revenue:Bank", 1, "4", type="deposit")),
+    )
+    assert settled(p) == [
+        ("2026-03-03", "reconciliation", "Alex · Checking", Decimal(2), ["10", "11"])
+    ]
+    [r] = [t for t in p.transactions if t.also]
+    assert r.fingerprints == [("Alex · Checking", "R10")]
+    assert p.report.counts["transactions"] == 1

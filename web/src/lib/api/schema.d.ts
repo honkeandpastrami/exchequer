@@ -33,7 +33,7 @@ export interface paths {
 		get: operations['accounts_get'];
 		put?: never;
 		post?: never;
-		/** Delete a account nothing refers to. */
+		/** Delete an account nothing refers to; its opening balances go with it. */
 		delete: operations['accounts_delete'];
 		options?: never;
 		head?: never;
@@ -441,8 +441,9 @@ export interface paths {
 		};
 		/**
 		 * The history: recent operations that deleted something or edited a
-		 *     transaction, newest first, each with everything it changed and whether
-		 *     it can be undone. Operations older than the undo window aren't listed.
+		 *     transaction or an opening balance, newest first, each with everything it
+		 *     changed and whether it can be undone. Operations older than the undo
+		 *     window aren't listed.
 		 */
 		get: operations['history_list'];
 		put?: never;
@@ -465,10 +466,10 @@ export interface paths {
 		/**
 		 * Undo an operation: put back everything it deleted (with what went with
 		 *     it, such as a transaction's splits and bank rows) and every transaction
-		 *     it edited, as they were. All or nothing; refused if something changed
-		 *     since in a way that would be lost, or if what it put back now breaks a
-		 *     rule (a closed month, something it refers to deleted since). The undo is
-		 *     recorded like any change.
+		 *     or opening balance it edited, as they were. All or nothing; refused if
+		 *     something changed since in a way that would be lost, or if what it put
+		 *     back now breaks a rule (a closed month, something it refers to deleted
+		 *     since). The undo is recorded like any change.
 		 */
 		post: operations['history_undo'];
 		delete?: never;
@@ -1554,6 +1555,8 @@ export interface components {
 			name: string;
 			/** @description Numbers bank files name this account by, oldest first. */
 			numbers: components['schemas']['Number'][];
+			/** @description What it held when tracking it started, oldest first. */
+			opening_balances: components['schemas']['OpeningBalance'][];
 			/**
 			 * Format: uuid
 			 * @description The party the account belongs to.
@@ -1600,6 +1603,13 @@ export interface components {
 			/** @description A mortgage is never liquid. */
 			liquid?: boolean | null;
 			name?: string | null;
+			/**
+			 * @description The whole list, one per commodity: what's left out is removed. A
+			 *     change takes effect on the opening date, so later balances shift.
+			 *     Refused if that month is closed, or if it would change the balance
+			 *     under a resolved balance check.
+			 */
+			opening_balances?: components['schemas']['OpeningBalance'][] | null;
 		};
 		/** @description What this server offers. */
 		AuthInfo: {
@@ -2444,6 +2454,8 @@ export interface components {
 			 */
 			liquid?: boolean | null;
 			name: string;
+			/** @description What it held when tracking it started, one per commodity. */
+			opening_balances?: components['schemas']['OpeningBalance'][];
 			/** Format: uuid */
 			owner_id: string;
 		};
@@ -2465,6 +2477,7 @@ export interface components {
 			 * @description Default: today in the server's time zone.
 			 */
 			date?: string | null;
+			reconcile?: components['schemas']['Reconcile'] | null;
 		};
 		NewCategory: {
 			name: string;
@@ -2575,6 +2588,22 @@ export interface components {
 			/** @example 6789 */
 			last4: string;
 		};
+		/** @description What the account held in one commodity when tracking it started. */
+		OpeningBalance: {
+			/**
+			 * @description As the bank shows it (owed amounts positive on cards and mortgages).
+			 *     Never zero.
+			 * @example 1234.56
+			 */
+			amount: string;
+			/** Format: uuid */
+			commodity_id: string;
+			/**
+			 * Format: date
+			 * @description Not later than the account's first transaction, in any commodity.
+			 */
+			date: string;
+		};
 		/** @description Everything one request changed. */
 		Operation: {
 			/** Format: date-time */
@@ -2628,6 +2657,8 @@ export interface components {
 				name: string;
 				/** @description Numbers bank files name this account by, oldest first. */
 				numbers: components['schemas']['Number'][];
+				/** @description What it held when tracking it started, oldest first. */
+				opening_balances: components['schemas']['OpeningBalance'][];
 				/**
 				 * Format: uuid
 				 * @description The party the account belongs to.
@@ -4148,6 +4179,15 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
+			/** @description Another account has the name, or an opening balance in a closed month or under a resolved balance check */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
 			/** @description Precondition Failed */
 			412: {
 				headers: {
@@ -4608,7 +4648,7 @@ export interface operations {
 					'application/json': components['schemas']['BalanceCheck'];
 				};
 			};
-			/** @description No commodity given and no USD commodity */
+			/** @description No commodity given and no USD commodity; or, reconciling, the difference is another, a later check is resolved, or the month is closed */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -8146,7 +8186,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Invalid, or breaks a ledger rule */
+			/** @description Invalid, breaks a ledger rule, or is an adjustment */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -8244,7 +8284,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Invalid, or breaks a ledger rule */
+			/** @description Invalid, breaks a ledger rule, or is an adjustment */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -8294,7 +8334,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Dated in a closed month */
+			/** @description Dated in a closed month, or an adjustment */
 			409: {
 				headers: {
 					[name: string]: unknown;

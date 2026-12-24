@@ -11,6 +11,7 @@ use sqlx::PgConnection;
 use store::account_numbers::NumberRow;
 use store::accounts::AccountRow;
 use store::audit::Action;
+use store::opening_balances::OpeningRow;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -20,6 +21,7 @@ use crate::AppState;
 use crate::auth::Principal;
 use crate::common::{audit, delete_error, id_cursor, nullable, valid_name, write_error};
 use crate::conventions::{IfMatch, Page, PageParams, etag};
+use crate::opening_balances::{self, OpeningBalance};
 use crate::problem::{Json, Path, Problem, Query};
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -96,6 +98,8 @@ pub struct Account {
     credit_limit: Option<CreditLimit>,
     /// Numbers bank files name this account by, oldest first.
     numbers: Vec<Number>,
+    /// What it held when tracking it started, oldest first.
+    opening_balances: Vec<OpeningBalance>,
     #[serde(skip)]
     version: i64,
 }
@@ -109,8 +113,12 @@ pub struct Number {
 }
 
 impl Account {
-    /// The account, with whichever of `numbers` are its own.
-    fn from_row(r: AccountRow, numbers: &[NumberRow]) -> Result<Self, Problem> {
+    /// The account, with whichever of `numbers` and `openings` are its own.
+    fn from_row(
+        r: AccountRow,
+        numbers: &[NumberRow],
+        openings: &[OpeningRow],
+    ) -> Result<Self, Problem> {
         let numbers = numbers
             .iter()
             .filter(|n| n.account_id == r.id)
@@ -119,8 +127,14 @@ impl Account {
                 last4: n.number.last4().to_owned(),
             })
             .collect();
+        let opening_balances = openings
+            .iter()
+            .filter(|o| o.account_id == r.id)
+            .map(|o| opening_balances::output(o, &r.kind))
+            .collect::<Result<_, _>>()?;
         Ok(Self {
             numbers,
+            opening_balances,
             id: r.id,
             name: r.name,
             kind: AccountKind::parse(&r.kind)?,
@@ -141,6 +155,15 @@ impl Account {
 }
 
 impl Account {
+    pub(crate) fn opening_balances(&self) -> &[OpeningBalance] {
+        &self.opening_balances
+    }
+
+    /// Its kind, as stored.
+    pub(crate) const fn kind(&self) -> &'static str {
+        self.kind.as_str()
+    }
+
     fn row(&self) -> AccountRow {
         AccountRow {
             id: self.id,
@@ -184,10 +207,19 @@ async fn check_credit_limit(
     Ok(())
 }
 
-/// The account with its numbers.
+/// The account with its numbers and opening balances.
 async fn load(db: &mut PgConnection, r: AccountRow) -> Result<Account, Problem> {
     let numbers = store::account_numbers::of(&mut *db, &[r.id]).await?;
-    Account::from_row(r, &numbers)
+    let openings = store::opening_balances::of(&mut *db, &[r.id]).await?;
+    Account::from_row(r, &numbers, &openings)
+}
+
+/// The account as it is now.
+pub(crate) async fn current(db: &mut PgConnection, id: Uuid) -> Result<Account, Problem> {
+    let row = store::accounts::get(&mut *db, id, false)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    load(db, row).await
 }
 
 fn respond(status: StatusCode, item: &Account) -> Response {
@@ -206,6 +238,9 @@ pub struct NewAccount {
     #[serde(default)]
     archived: bool,
     credit_limit: Option<CreditLimit>,
+    /// What it held when tracking it started, one per commodity.
+    #[serde(default)]
+    opening_balances: Vec<OpeningBalance>,
 }
 
 /// Fields to change; omitted ones stay as they are. The owner can't change.
@@ -221,6 +256,11 @@ pub struct AccountUpdate {
     #[serde(default, deserialize_with = "nullable")]
     #[schema(value_type = Option<CreditLimit>)]
     credit_limit: Option<Option<CreditLimit>>,
+    /// The whole list, one per commodity: what's left out is removed. A
+    /// change takes effect on the opening date, so later balances shift.
+    /// Refused if that month is closed, or if it would change the balance
+    /// under a resolved balance check.
+    opening_balances: Option<Vec<OpeningBalance>>,
 }
 
 /// List accounts.
@@ -235,9 +275,10 @@ async fn list(
     let rows = store::accounts::list(&state.pool, after, page.limit() + 1).await?;
     let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
     let numbers = store::account_numbers::of(&state.pool, &ids).await?;
+    let openings = store::opening_balances::of(&state.pool, &ids).await?;
     let items = rows
         .into_iter()
-        .map(|r| Account::from_row(r, &numbers))
+        .map(|r| Account::from_row(r, &numbers, &openings))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(axum::Json(Page::from_rows(items, page.limit(), |c| {
         c.id.to_string()
@@ -289,6 +330,7 @@ async fn create(
         archived: req.archived,
         credit_limit: req.credit_limit,
         numbers: Vec::new(),
+        opening_balances: Vec::new(),
         version: 0,
     };
     let mut tx = state.pool.begin().await?;
@@ -300,7 +342,9 @@ async fn create(
                 format!("the owner already has an account named {:?}", new.name)
             })
         })?;
-    let item = Account::from_row(saved, &[])?;
+    let kind = new.kind.as_str();
+    opening_balances::set(&mut tx, principal, new.id, kind, &req.opening_balances).await?;
+    let item = load(&mut tx, saved).await?;
     audit(
         &mut tx,
         principal,
@@ -325,6 +369,7 @@ async fn create(
     request_body = AccountUpdate,
     responses((status = OK, body = Account, headers(("ETag" = String))),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
+              (status = CONFLICT, description = "Another account has the name, or an opening balance in a closed month or under a resolved balance check", body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_REQUIRED, body = Problem, content_type = "application/problem+json")))]
 async fn update(
@@ -345,6 +390,7 @@ async fn update(
     let changed = Account {
         id,
         numbers: before.numbers.clone(),
+        opening_balances: before.opening_balances.clone(),
         owner_id: before.owner_id,
         version: before.version,
         name: match &req.name {
@@ -367,6 +413,9 @@ async fn update(
                 format!("the owner already has an account named {:?}", changed.name)
             })
         })?;
+    if let Some(wanted) = &req.opening_balances {
+        opening_balances::set(&mut tx, principal, id, changed.kind.as_str(), wanted).await?;
+    }
     let after = load(&mut tx, saved).await?;
     audit(
         &mut tx,
@@ -382,7 +431,7 @@ async fn update(
     Ok(respond(StatusCode::OK, &after))
 }
 
-/// Delete a account nothing refers to.
+/// Delete an account nothing refers to; its opening balances go with it.
 #[utoipa::path(delete, path = "/accounts/{id}", tag = "accounts", security(("bearer" = [])),
     params(("id" = Uuid, Path), ("If-Match" = String, Header, description = "ETag from your last read")),
     responses((status = NO_CONTENT),
@@ -403,6 +452,7 @@ async fn delete(
         return Err(Problem::stale());
     }
     let before = load(&mut tx, before).await?;
+    opening_balances::clear(&mut tx, id).await?;
     store::accounts::delete(&mut *tx, id)
         .await
         .map_err(delete_error)?;

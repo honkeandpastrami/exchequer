@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from firefly_migrate.existing import Fit, is_opening
+from firefly_migrate.existing import Fit, is_opening, is_reconciliation
 from firefly_migrate.transform import Plan
 
 EXAMPLES = 5
@@ -60,7 +60,11 @@ def render_fit(f: Fit) -> str:
     replace there, and anything that stops it."""
     openings = sum(1 for t in f.writes if is_opening(t))
     out = ["", "## On the server", ""]
-    out.append(f"- to write: {len(f.writes) - openings} transactions, {openings} opening balances")
+    checks = sum(1 for t in f.writes if is_reconciliation(t))
+    out.append(
+        f"- to write: {len(f.writes) - openings - checks} transactions, {openings} opening "
+        f"balances, {checks} reconciled balance checks"
+    )
     out.append(f"- already there, unchanged: {f.already}")
     out.append(f"- labels Firefly lacks, taken from the server's copy: {f.labeled} transactions")
     for kind in ("parties", "commodities", "accounts", "categories"):

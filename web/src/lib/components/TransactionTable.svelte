@@ -5,7 +5,8 @@
 	// the same amount the report or statement with that filter added up; the
 	// total is that figure. Given items, it only draws them. Edit opens the
 	// transaction's form under its row (§7), which holds Copy as new. An
-	// adjustment has no Edit: only its balance check makes and removes it.
+	// adjustment has no Edit: an opening balance is its account's, and only its
+	// balance check makes and removes a reconciliation.
 	import { resolve } from '$app/paths';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { api, ok, type Schemas } from '../api/client';

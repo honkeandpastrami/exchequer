@@ -11,6 +11,7 @@ mod import_batches;
 mod import_commit;
 mod import_suggestions;
 mod imports;
+mod opening_balances;
 mod operations;
 mod parties;
 mod passkeys;

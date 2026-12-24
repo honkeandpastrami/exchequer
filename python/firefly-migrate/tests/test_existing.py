@@ -9,7 +9,14 @@ from uuid import UUID
 
 from firefly_migrate import mapping, transform
 from firefly_migrate.existing import Held, Ledger, fit, is_opening
-from firefly_migrate.transform import OPENING_BALANCES, Leg, Split, Transaction
+from firefly_migrate.transform import (
+    OPENING_BALANCES,
+    RECONCILIATION,
+    Leg,
+    Split,
+    Transaction,
+    adjustment,
+)
 from tests.conftest import ACCOUNTS, RAW, group, journal
 
 ids = count(1)
@@ -240,3 +247,56 @@ def test_labels_firefly_lacks_come_from_the_servers_copy():
     copy_ = held(unlabeled, missing=[])  # the server's copy has no purpose either
     f = fit(M2025, p, ledger(M2025, copy_, *later), overlap=True)
     assert f.stops == [f"{unlabeled.missing[0][2]}, and the server's copy has none either"]
+
+
+FEE = group(15, "2025-06-01", journal("Reconcile", 1, "5.00", type="reconciliation"))
+
+
+def test_reconciliations_are_found_by_account_and_day():
+    p = plan(M2025, [*GROUPS, FEE])
+    [r] = [t for t in p.transactions if t.firefly_id == "15"]
+    key = ("Alex · Checking", "USD")
+    # Entered in two, and without Firefly's ID: the day's sum is what counts.
+    parts = [
+        held(adjustment(date(2025, 6, 1), "Reconciliation", key, Decimal(q), RECONCILIATION))
+        for q in ("2.00", "3.00")
+    ]
+    f = fit(M2025, p, ledger(M2025, *parts), overlap=True)
+    assert not f.stops, f.stops
+    assert f.already == 1
+    assert r not in f.writes
+
+    f = fit(M2025, p, ledger(M2025, parts[0]), overlap=True)
+    [stop] = f.stops
+    assert stop.endswith("is on the server, changed: 2.00 in all")
+
+
+def test_checks_after_the_year_only_stop_what_would_break_them():
+    later = next_year()
+    lg = ledger(M2025, *later)
+    lg.checks = {("Alex · Checking", "USD", date(2026, 1, 31))}
+    # The year moves the account by 1500.00: until its opening balance is
+    # replaced, the check is off, so it isn't in the way.
+    assert not fit(M2025, plan(), lg, overlap=False).stops
+
+    # The year moves it by nothing but a reconciliation.
+    groups = [
+        group(1, "2024-06-01", journal("Initial", 1, "2495.00", type="deposit", category=None)),
+        FEE,
+        group(13, "2025-07-01", journal(2, "Expense:Grocer", "80.00")),
+    ]
+    later[1] = held(replace(opening("Alex · Credit", "80.00", date(2026, 1, 1))))
+    later[1].t.splits = [Split(from_=later[1].t.splits[0].to, to=later[1].t.splits[0].from_)]
+    lg.transactions = later
+    f = fit(M2025, plan(M2025, groups), lg, overlap=False)
+    [stop] = f.stops
+    assert stop.startswith("Alex · Checking USD: its balance checks from 2026-01-01 on")
+    lg.checks = {("Alex · Checking", "USD", date(2025, 1, 31))}
+    assert not fit(M2025, plan(M2025, groups), lg, overlap=False).stops
+
+
+def test_a_later_opening_balance_stops_it():
+    lg = ledger(M2025)
+    lg.openings = {("Alex · Checking", "USD"): date(2026, 5, 1)}
+    f = fit(M2025, plan(), lg, overlap=False)
+    assert f.stops[0].endswith("the account already opens on 2026-05-01 on the server")

@@ -91,7 +91,7 @@ valuation needs one it lacks (§3.4); **bank files** the user downloads and a cl
 |---|---|
 | **Commodity** | A unit amounts are counted in: a currency, a security, a fund, crypto; it sets the precision |
 | **Party** | Who money belongs to: the *Household*, a person or a business, arranged as the settlement tree (§4.1) |
-| **Account** | Something of **yours** that holds value. It has an **owner** (a party) and is **liquid** or not (§4.1); it holds any commodities, with no fixed currency. Its kind only changes how it's shown. Bank files name it by its account numbers |
+| **Account** | Something of **yours** that holds value. It has an **owner** (a party) and is **liquid** or not (§4.1); it holds any commodities, with no fixed currency, each with at most one **opening balance**: what it held on the day tracking starts. Its kind only changes how it's shown. Bank files name it by its account numbers |
 | **Counterparty** | Anyone **outside** you: merchants, employers, agencies. No direction (the same store sells and refunds), cheap to create, mergeable, with aliases. Three are built in, known as such and never by name: *Opening balances* and *Reconciliation* take adjustments; *Cash* is cash withdrawn or redeposited, an ordinary expense or income. Cash is never an account |
 | **Transaction** | One real-world event: a date, a description, its splits, and where it came from (its import batch and bank rows) |
 | **Split** | One movement inside a transaction, from one leg to another, each leg an account or a counterparty (or an unknown outside) with its commodity and quantity. An income or expense also names its **purpose** and **category** (§4.1); a settlement payment may name the month it settles (§4.3) |
@@ -124,8 +124,11 @@ side:
   one is income. Like any expense or income it has a category (*Invest*, *Divest*), and
   reports count it once, on the liquid side.
 - An **adjustment** sets or corrects a balance (an opening balance, a reconciliation). It's
-  neither income nor expense and takes no purpose or category. The web app makes one only
-  by reconciling a balance check, and History brings one back only with its check.
+  neither income nor expense and takes no purpose or category. No client enters one as a
+  transaction: the first is set on its account, the second made from a balance check (§7.1),
+  and History brings one back only with its check.
+- Changing an **opening balance** corrects it on its own date
+  ([`opening_balances`](../server/crates/api/src/opening_balances.rs) has the limits).
 - Changing a split's account or counterparty changes its kind, and nothing else needs
   updating. The API returns the kind read-only, for filters and reports.
 

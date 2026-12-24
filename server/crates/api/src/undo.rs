@@ -1,8 +1,8 @@
 //! `/api/v1/history`: undo (design §3.1). The history is the recent
 //! operations (everything one request changed) that deleted something or
-//! edited a transaction, newest first. Undoing one puts back what it removed
-//! and touches nothing else. For `AppState::undo_days`; then `expire` erases
-//! what was kept to undo it.
+//! edited a transaction or an opening balance, newest first. Undoing one puts
+//! back what it removed and touches nothing else. For `AppState::undo_days`;
+//! then `expire` erases what was kept to undo it.
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -24,6 +24,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::auth::Principal;
 use crate::common::{audit, write_error};
+use crate::opening_balances::{self as openings, OpeningBalance};
 use crate::problem::{Path, Problem, Query};
 use crate::transactions::history as transactions;
 
@@ -154,8 +155,11 @@ fn blocker(entries: &[Entry], deleted: &[&str]) -> Option<String> {
     let fine = |e: &Entry| match (e.action.as_str(), e.entity.as_str()) {
         (_, "transaction") => true,
         ("delete", entity) => KEPT.contains(&entity),
-        // Removing one of an account's numbers.
-        ("update", "account") => deleted.contains(&"account_number"),
+        // Removing one of an account's numbers, or a change to its opening
+        // balances alone.
+        ("update", "account") => {
+            deleted.contains(&"account_number") || opening_balances(e).is_some()
+        }
         _ => false,
     };
     // Adjustments are a balance check's to make and remove (design §3.2).
@@ -176,6 +180,20 @@ fn blocker(entries: &[Entry], deleted: &[&str]) -> Option<String> {
     }
 }
 
+/// An account's opening balances before and after a change to them alone.
+fn opening_balances(e: &Entry) -> Option<[Vec<OpeningBalance>; 2]> {
+    if (e.action.as_str(), e.entity.as_str()) != ("update", "account") {
+        return None;
+    }
+    let [mut before, mut after] = [&e.before, &e.after].map(Clone::clone);
+    let take = |v: &mut Option<serde_json::Value>| {
+        let list = v.as_mut()?.as_object_mut()?.remove("opening_balances")?;
+        serde_json::from_value::<Vec<OpeningBalance>>(list).ok()
+    };
+    let lists = [take(&mut before)?, take(&mut after)?];
+    (lists[0] != lists[1] && before == after).then_some(lists)
+}
+
 fn since(state: &AppState) -> OffsetDateTime {
     OffsetDateTime::now_utc() - Duration::days(i64::from(state.undo_days))
 }
@@ -183,8 +201,9 @@ fn since(state: &AppState) -> OffsetDateTime {
 // ------------------------------------------------------------ Handlers ----
 
 /// The history: recent operations that deleted something or edited a
-/// transaction, newest first, each with everything it changed and whether
-/// it can be undone. Operations older than the undo window aren't listed.
+/// transaction or an opening balance, newest first, each with everything it
+/// changed and whether it can be undone. Operations older than the undo
+/// window aren't listed.
 #[utoipa::path(get, path = "/history", tag = "history", security(("bearer" = [])),
     params(HistoryParams),
     responses((status = OK, body = OperationPage),
@@ -263,10 +282,10 @@ async fn list(
 
 /// Undo an operation: put back everything it deleted (with what went with
 /// it, such as a transaction's splits and bank rows) and every transaction
-/// it edited, as they were. All or nothing; refused if something changed
-/// since in a way that would be lost, or if what it put back now breaks a
-/// rule (a closed month, something it refers to deleted since). The undo is
-/// recorded like any change.
+/// or opening balance it edited, as they were. All or nothing; refused if
+/// something changed since in a way that would be lost, or if what it put
+/// back now breaks a rule (a closed month, something it refers to deleted
+/// since). The undo is recorded like any change.
 #[utoipa::path(post, path = "/history/{id}/undo", tag = "history", security(("bearer" = [])),
     params(("id" = i64, Path)),
     responses((status = NO_CONTENT),
@@ -318,6 +337,26 @@ async fn undo(
         }
     }
 
+    // Opening balances it changed: what it removed is put back below.
+    let mut reopened = Vec::new();
+    for e in &entries {
+        let Some([before, after]) = opening_balances(e) else {
+            continue;
+        };
+        store::accounts::get(&mut *tx, e.entity_id, true)
+            .await?
+            .ok_or_else(|| Problem::conflict("the account was deleted since: undo that first"))?;
+        let now = crate::accounts::current(&mut tx, e.entity_id).await?;
+        if now.opening_balances() != after {
+            return Err(Problem::conflict(
+                "the opening balance changed since: undo the later change first",
+            ));
+        }
+        let kind = now.kind();
+        openings::check(&mut tx, e.entity_id, kind, &before).await?;
+        reopened.push((e.entity_id, kind, before));
+    }
+
     // What it deleted.
     let rows = store::undo::restore_rows(&mut tx, id)
         .await
@@ -338,6 +377,9 @@ async fn undo(
                 .ok_or_else(Problem::internal)?;
             transactions::restored(&mut tx, principal, id).await?;
         }
+    }
+    for (account, kind, before) in &reopened {
+        openings::set(&mut tx, principal, *account, kind, before).await?;
     }
     for e in &entries {
         match (e.action.as_str(), e.entity.as_str()) {

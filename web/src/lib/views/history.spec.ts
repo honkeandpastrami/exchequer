@@ -16,7 +16,8 @@ const ref: Reference = {
 				kind: 'credit_card',
 				liquid: true,
 				archived: false,
-				numbers: []
+				numbers: [],
+				opening_balances: []
 			}
 		]
 	]),
@@ -86,6 +87,25 @@ group('history', () => {
 		expect(rowOf(op([edit], { undoes: 7 }), ref)).toMatchObject({
 			words: 'Edit undone',
 			by: expect.stringMatching(/^by the server, /)
+		});
+	});
+
+	it('shows what changed in an opening balance', () => {
+		const card = (amount: string) => ({
+			name: 'Card',
+			opening_balances: [{ commodity_id: 'usd', date: '2026-01-01', amount }]
+		});
+		const edit = change('update', 'account', card('90.00'), card('100.00'));
+		expect(rowOf(op([edit]), ref)).toMatchObject({
+			noun: 'Account',
+			words: 'Edited',
+			values: [
+				{
+					name: 'Opening balance',
+					from: '90.00 USD on Jan 1, 2026',
+					value: '100.00 USD on Jan 1, 2026'
+				}
+			]
 		});
 	});
 
