@@ -20,8 +20,8 @@ PublishPort=127.0.0.1:7438:7438
 # Exec form: a plain string runs under /bin/sh, which the image doesn't have.
 HealthCmd=["/exchequer-server", "healthcheck"]
 HealthInterval=30s
-# Before migrating, the server may wait up to 30 minutes for a backup, and
-# doesn't answer yet; TimeoutStartSec, below, allows for it too.
+# The server migrates before it answers, and that can take long;
+# TimeoutStartSec, below, allows for it too.
 HealthStartPeriod=35m
 HealthOnFailure=kill
 Notify=healthy
