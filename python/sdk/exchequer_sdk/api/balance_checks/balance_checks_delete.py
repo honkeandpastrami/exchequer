@@ -40,6 +40,11 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
 
         return response_404
 
+    if response.status_code == 409:
+        response_409 = Problem.from_dict(response.json())
+
+        return response_409
+
     if response.status_code == 412:
         response_412 = Problem.from_dict(response.json())
 
@@ -66,7 +71,9 @@ def sync_detailed(
     client: AuthenticatedClient,
     if_match: str,
 ) -> Response[Any | Problem]:
-    """Delete a balance check.
+    """Delete a balance check, and its reconciliation if it has one: the
+    adjustments stay only if another check of the same day is resolved with
+    them.
 
     Args:
         id (UUID):
@@ -98,7 +105,9 @@ def sync(
     client: AuthenticatedClient,
     if_match: str,
 ) -> Any | Problem | None:
-    """Delete a balance check.
+    """Delete a balance check, and its reconciliation if it has one: the
+    adjustments stay only if another check of the same day is resolved with
+    them.
 
     Args:
         id (UUID):
@@ -125,7 +134,9 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
     if_match: str,
 ) -> Response[Any | Problem]:
-    """Delete a balance check.
+    """Delete a balance check, and its reconciliation if it has one: the
+    adjustments stay only if another check of the same day is resolved with
+    them.
 
     Args:
         id (UUID):
@@ -155,7 +166,9 @@ async def asyncio(
     client: AuthenticatedClient,
     if_match: str,
 ) -> Any | Problem | None:
-    """Delete a balance check.
+    """Delete a balance check, and its reconciliation if it has one: the
+    adjustments stay only if another check of the same day is resolved with
+    them.
 
     Args:
         id (UUID):

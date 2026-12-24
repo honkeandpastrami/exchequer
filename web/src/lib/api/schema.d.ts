@@ -252,7 +252,11 @@ export interface paths {
 		get: operations['balance_checks_get'];
 		put?: never;
 		post?: never;
-		/** Delete a balance check. */
+		/**
+		 * Delete a balance check, and its reconciliation if it has one: the
+		 *     adjustments stay only if another check of the same day is resolved with
+		 *     them.
+		 */
 		delete: operations['balance_checks_delete'];
 		options?: never;
 		head?: never;
@@ -4686,6 +4690,15 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
+			/** @description Reconciled, and a later check is resolved, the month is closed, or its transaction has other splits */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
 			/** @description Precondition Failed */
 			412: {
 				headers: {
@@ -4770,7 +4783,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Not reconciled, a later check is resolved, or the month is closed */
+			/** @description Not reconciled, a later check is resolved, the month is closed, or its transaction has other splits */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -5557,7 +5570,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Already undone, changed since, something took its place, or a closed month */
+			/** @description Already undone, changed since, something took its place, a balance check it would break, or a closed month */
 			409: {
 				headers: {
 					[name: string]: unknown;

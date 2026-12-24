@@ -1066,7 +1066,7 @@
         "tags": [
           "balance-checks"
         ],
-        "summary": "Delete a balance check.",
+        "summary": "Delete a balance check, and its reconciliation if it has one: the\nadjustments stay only if another check of the same day is resolved with\nthem.",
         "operationId": "balance_checks_delete",
         "parameters": [
           {
@@ -1094,6 +1094,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reconciled, and a later check is resolved, the month is closed, or its transaction has other splits",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1225,7 +1235,7 @@
             }
           },
           "409": {
-            "description": "Not reconciled, a later check is resolved, or the month is closed",
+            "description": "Not reconciled, a later check is resolved, the month is closed, or its transaction has other splits",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2438,7 +2448,7 @@
             }
           },
           "409": {
-            "description": "Already undone, changed since, something took its place, or a closed month",
+            "description": "Already undone, changed since, something took its place, a balance check it would break, or a closed month",
             "content": {
               "application/problem+json": {
                 "schema": {

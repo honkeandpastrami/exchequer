@@ -593,11 +593,14 @@ async fn create(
     Ok(res)
 }
 
-/// Delete a balance check.
+/// Delete a balance check, and its reconciliation if it has one: the
+/// adjustments stay only if another check of the same day is resolved with
+/// them.
 #[utoipa::path(delete, path = "/balance-checks/{id}", tag = "balance-checks", security(("bearer" = [])),
     params(("id" = Uuid, Path), ("If-Match" = String, Header, description = "ETag from your last read")),
     responses((status = NO_CONTENT),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
+              (status = CONFLICT, description = "Reconciled, and a later check is resolved, the month is closed, or its transaction has other splits", body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json")))]
 async fn delete(
     State(state): State<AppState>,
@@ -609,9 +612,22 @@ async fn delete(
         return Err(Problem::stale());
     }
     let mut tx = state.pool.begin().await?;
+    if !store::balance_checks::lock(&mut *tx, id).await? {
+        return Err(Problem::not_found());
+    }
     let row = one(&mut tx, id).await?;
     let h = history(&mut tx, row.account_id, row.commodity_id).await?;
     let before = output(&mut tx, row, &h, false).await?;
+    let this = h
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or_else(Problem::internal)?;
+    let shared = h
+        .iter()
+        .any(|s| s.id != id && s.date == this.date && s.status.verified());
+    if !shared {
+        remove_reconciliation(&mut tx, principal, this, &h).await?;
+    }
     store::balance_checks::delete(&mut *tx, id).await?;
     audit(
         &mut tx,
@@ -625,6 +641,80 @@ async fn delete(
     .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes the check's adjustments with *Reconciliation*, if any. Refused if
+/// a later check is resolved, in a closed month, or if it would take other
+/// splits along.
+async fn remove_reconciliation(
+    db: &mut PgConnection,
+    principal: Principal,
+    this: &Standing,
+    history: &[Standing],
+) -> Result<(), Problem> {
+    if this.reconciled.is_empty() {
+        return Ok(());
+    }
+    if history
+        .iter()
+        .any(|s| s.date > this.date && s.status.verified())
+    {
+        return Err(Problem::conflict(
+            "a later check of this account is resolved; removing this reconciliation would break it",
+        ));
+    }
+    let mut done: Vec<TransactionId> = Vec::new();
+    for s in &this.reconciled {
+        if done.contains(&s.transaction) {
+            continue;
+        }
+        let id = *s.transaction.as_uuid();
+        let splits = store::transactions::get(&mut *db, id, true)
+            .await?
+            .ok_or_else(Problem::internal)?
+            .splits
+            .len();
+        let ours = this
+            .reconciled
+            .iter()
+            .filter(|r| r.transaction == s.transaction)
+            .count();
+        if splits > ours {
+            return Err(Problem::conflict(
+                "this check's reconciliation is in a transaction with other splits; move it to one of its own first",
+            ));
+        }
+        delete_one(&mut *db, principal, id).await?;
+        done.push(s.transaction);
+    }
+    Ok(())
+}
+
+/// Refuses to put back a check deleted with its reconciliation where the
+/// adjustment would break a check resolved without it.
+pub(crate) async fn check_restorable(
+    db: &mut PgConnection,
+    deleted: &serde_json::Value,
+) -> Result<(), Problem> {
+    let deleted: Deleted =
+        serde_json::from_value(deleted.clone()).map_err(|_| Problem::internal())?;
+    let h = history(db, deleted.account_id, deleted.commodity_id).await?;
+    if h.iter()
+        .any(|s| s.date >= deleted.date && s.status.verified())
+    {
+        return Err(Problem::conflict(
+            "a check of this account on that day or later is resolved; putting the reconciliation back would break it",
+        ));
+    }
+    Ok(())
+}
+
+/// What `check_restorable` needs of a check as the audit log kept it.
+#[derive(Deserialize)]
+struct Deleted {
+    account_id: Uuid,
+    commodity_id: Uuid,
+    date: Date,
 }
 
 /// Records a balance a bank file reported (`source`, e.g. `ofx`), signed as
@@ -735,7 +825,7 @@ async fn reconcile(
     params(("id" = Uuid, Path)),
     responses((status = OK, body = BalanceCheck),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
-              (status = CONFLICT, description = "Not reconciled, a later check is resolved, or the month is closed", body = Problem, content_type = "application/problem+json")))]
+              (status = CONFLICT, description = "Not reconciled, a later check is resolved, the month is closed, or its transaction has other splits", body = Problem, content_type = "application/problem+json")))]
 async fn unreconcile(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
@@ -756,18 +846,7 @@ async fn unreconcile(
     if this.reconciled.is_empty() {
         return Err(Problem::conflict("this check has no reconciliation"));
     }
-    if h.iter().any(|s| s.date > row.date && s.status.verified()) {
-        return Err(Problem::conflict(
-            "a later check of this account is resolved; undoing would break it",
-        ));
-    }
-    let mut done: Vec<TransactionId> = Vec::new();
-    for s in &this.reconciled {
-        if !done.contains(&s.transaction) {
-            delete_one(&mut tx, principal, *s.transaction.as_uuid()).await?;
-            done.push(s.transaction);
-        }
-    }
+    remove_reconciliation(&mut tx, principal, this, &h).await?;
     let after = settled(&mut tx, id).await?;
     tx.commit().await?;
     Ok(axum::Json(after))

@@ -119,6 +119,32 @@ group('history', () => {
 		).toBe('2 changes');
 	});
 
+	it('shows a deleted balance check with its reconciliation', () => {
+		const check = change('delete', 'balance_check', {
+			account_id: 'card',
+			commodity_id: 'usd',
+			date: '2026-03-14',
+			amount: '1240.00'
+		});
+		const adjustment = change(
+			'delete',
+			'transaction',
+			tx({ description: 'Reconciliation', splits: [split('0.05', 'adjustment')] })
+		);
+		expect(rowOf(op([adjustment, check]), ref)).toMatchObject({
+			title: 'Sam · Card',
+			noun: 'Balance check',
+			words: 'Deleted',
+			amount: [{ commodity: { code: 'USD' }, quantity: '0.05' }],
+			values: [
+				{ name: 'Dated', value: 'Mar 14, 2026' },
+				{ name: 'Bank', value: '1,240.00 USD' },
+				{ name: 'With', value: 'its reconciliation' }
+			]
+		});
+		expect(rowOf(op([check]), ref)).toMatchObject({ title: 'Sam · Card', amount: [] });
+	});
+
 	it('shows a removed import batch with its transactions', () => {
 		const row = rowOf(
 			op([
