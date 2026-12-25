@@ -48,16 +48,7 @@ impl Postgres {
     /// The newest migration applied to the database.
     pub async fn schema(&self) -> Result<i64, String> {
         let out = self
-            .run(
-                "psql",
-                &[
-                    "-XAtq",
-                    "-v",
-                    "ON_ERROR_STOP=1",
-                    "-c",
-                    "SELECT coalesce(max(version), 0) FROM _sqlx_migrations WHERE success",
-                ],
-            )
+            .query("SELECT coalesce(max(version), 0) FROM _sqlx_migrations WHERE success")
             .await?;
         match out.trim().parse() {
             Ok(0) => Err("the database has no migrations applied".to_owned()),
@@ -79,8 +70,52 @@ impl Postgres {
             ],
         )
         .await?;
-        self.run("pg_restore", &["--list", file]).await?;
-        Ok(())
+        self.readable(file).await
+    }
+
+    /// Checks that `file` is a dump.
+    pub async fn readable(&self, file: &str) -> Result<(), String> {
+        self.run("pg_restore", &["--list", file]).await.map(drop)
+    }
+
+    /// Drops the database, if it's there, and creates it again. Refused while
+    /// anything (the server) is connected to it.
+    pub async fn recreate(&self, database: &str) -> Result<(), String> {
+        let maintenance = "--maintenance-db=postgres";
+        self.run("dropdb", &["--if-exists", maintenance, "--", database])
+            .await?;
+        self.run("createdb", &[maintenance, "--", database])
+            .await
+            .map(drop)
+    }
+
+    pub async fn is_empty(&self) -> Result<bool, String> {
+        let tables = self
+            .query("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")
+            .await?;
+        Ok(tables.trim() == "0")
+    }
+
+    /// Restores all of `file` or nothing; the connected user owns the result.
+    pub async fn restore(&self, database: &str, file: &str) -> Result<(), String> {
+        self.run(
+            "pg_restore",
+            &[
+                "--exit-on-error",
+                "--single-transaction",
+                "--no-owner",
+                "--no-acl",
+                &format!("--dbname={database}"),
+                file,
+            ],
+        )
+        .await
+        .map(drop)
+    }
+
+    async fn query(&self, sql: &str) -> Result<String, String> {
+        self.run("psql", &["-XAtq", "-v", "ON_ERROR_STOP=1", "-c", sql])
+            .await
     }
 
     async fn run(&self, program: &str, args: &[&str]) -> Result<String, String> {

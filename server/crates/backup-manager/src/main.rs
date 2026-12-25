@@ -3,7 +3,7 @@
 //! when. It's reachable only on the containers' private network, and nothing
 //! it answers can delete a backup.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -24,6 +24,7 @@ use retention::Limits;
 
 mod dump;
 mod local;
+mod restore;
 mod retention;
 
 const PORT: u16 = 7439;
@@ -44,6 +45,16 @@ enum Command {
     /// Ask the running manager for a backup, and wait for it:
     /// `podman exec exchequer-backup-manager exchequer-backup-manager backup`.
     Backup,
+    /// Restore a backup into the database `PGDATABASE` names, which must be
+    /// empty. Needs no running manager. `deploy/restore` does it all.
+    Restore {
+        /// Drop and recreate the database first, once the file is checked.
+        #[arg(long)]
+        replace: bool,
+        file: PathBuf,
+        /// What `exchequer-server schema-version` prints: a newer dump is refused.
+        server_schema: Option<i64>,
+    },
     /// Exit 0 if the running manager answers; the container's health check.
     Healthcheck,
 }
@@ -68,6 +79,11 @@ async fn main() -> ExitCode {
             }
             Err(e) => Err(e.to_string()),
         },
+        Command::Restore {
+            replace,
+            file,
+            server_schema,
+        } => restore(&file, server_schema, replace).await,
         Command::Healthcheck => here().healthy().await.map_err(|e| e.to_string()),
     };
     match done {
@@ -77,6 +93,17 @@ async fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+async fn restore(file: &Path, server_schema: Option<i64>, replace: bool) -> Result<(), String> {
+    let postgres = Postgres {
+        passfile: dump::passfile()?,
+    };
+    let done = restore::restore(&postgres, file, server_schema, replace).await;
+    if let Some(p) = &postgres.passfile {
+        let _ = std::fs::remove_file(p);
+    }
+    done
 }
 
 fn port() -> u16 {

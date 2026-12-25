@@ -11,7 +11,6 @@ set -eu
 export LC_ALL=C
 
 here=$(cd "$(dirname "$0")" && pwd)
-restore="$here/../../server/crates/backup-manager/exchequer-restore"
 server="$here/../../server"
 src=exchequer_backup_src
 dst=exchequer_backup_dst
@@ -44,7 +43,7 @@ status() {
     curl -sf "http://127.0.0.1:$EXCHEQUER_BACKUP_PORT/status"
 }
 
-# Runs exchequer-restore, expecting it to fail with a message containing $1.
+# Runs a command, expecting it to fail with a message containing $1.
 refuses() {
     expected=$1
     shift
@@ -114,17 +113,17 @@ esac
 status | grep -q "\"backups\":\[{\"file\":\"$name\".*\"location\":\"local\"}\]" || fail "not listed: $(status)"
 
 # Refusals, before anything is restored.
-refuses "newer than this server" env PGDATABASE=$dst "$restore" "$dump" $((latest - 1))
-refuses "not found" env PGDATABASE=$dst "$restore" "$work/backups"
+refuses "newer than this server" env PGDATABASE=$dst "$manager" restore "$dump" $((latest - 1))
+refuses "not found" env PGDATABASE=$dst "$manager" restore "$work/backups"
 cp "$dump" "$work/renamed.dump"
-refuses "not named like a backup" env PGDATABASE=$dst "$restore" "$work/renamed.dump"
-refuses "not empty" env PGDATABASE=$src "$restore" "$dump" "$latest"
-refuses "use PGPASSWORD_FILE" env PGPASSWORD=x PGDATABASE=$dst "$restore" "$dump"
+refuses "not named like a backup" env PGDATABASE=$dst "$manager" restore "$work/renamed.dump"
+refuses "not empty" env PGDATABASE=$src "$manager" restore "$dump" "$latest"
+refuses "use PGPASSWORD_FILE" env PGPASSWORD=x PGDATABASE=$dst "$manager" restore "$dump"
 
 # Restore, through a password file (ignored by the dev database's trust auth,
 # but the file handling runs). The copy matches the original exactly.
 printf 'pa:ss\\word' > "$work/password"
-PGDATABASE=$dst PGPASSWORD_FILE="$work/password" "$restore" "$dump" "$latest" > /dev/null
+PGDATABASE=$dst PGPASSWORD_FILE="$work/password" "$manager" restore "$dump" "$latest" > /dev/null
 snapshot $src > "$work/src.sql"
 snapshot $dst > "$work/dst.sql"
 diff -u "$work/src.sql" "$work/dst.sql" || fail "the restored database differs"
@@ -134,17 +133,20 @@ grep -q '12345678901234567890.12' "$work/dst.sql" || fail "decimal not restored"
 (cd "$server" && cargo sqlx migrate run -D "postgres:///$dst?host=$PGHOST" > /dev/null)
 
 # A second restore over the restored data is refused.
-refuses "not empty" env PGDATABASE=$dst "$restore" "$dump" "$latest"
+refuses "not empty" env PGDATABASE=$dst "$manager" restore "$dump" "$latest"
 
 # --replace checks the dump before dropping anything: a refusal leaves the data.
-refuses "newer than this server" env PGDATABASE=$dst "$restore" --replace "$dump" $((latest - 1))
-refuses "not named like a backup" env PGDATABASE=$dst "$restore" --replace "$work/renamed.dump"
+refuses "newer than this server" env PGDATABASE=$dst "$manager" restore --replace "$dump" $((latest - 1))
+refuses "not named like a backup" env PGDATABASE=$dst "$manager" restore --replace "$work/renamed.dump"
+damaged="$work/exchequer-20260101T000000Z-v$latest.dump"
+head -c 100 "$dump" > "$damaged"
+refuses "pg_restore" env PGDATABASE=$dst "$manager" restore --replace "$damaged" "$latest"
 [ "$(psql -XAtq -d $dst -c 'SELECT count(*) FROM split')" -eq 1 ] ||
     fail "--replace touched the database before refusing"
 
 # --replace swaps whatever is there for the dump.
 psql -XAq -v ON_ERROR_STOP=1 -d $dst -c 'DELETE FROM split'
-PGDATABASE=$dst "$restore" --replace "$dump" "$latest" > /dev/null
+PGDATABASE=$dst "$manager" restore --replace "$dump" "$latest" > /dev/null
 snapshot $dst > "$work/dst.sql"
 diff -u "$work/src.sql" "$work/dst.sql" || fail "the replaced database differs"
 
@@ -152,7 +154,7 @@ diff -u "$work/src.sql" "$work/dst.sql" || fail "the replaced database differs"
 # works when the database is missing.
 dropdb $dst
 PGOPTIONS='-c client_min_messages=warning' PGDATABASE=$dst \
-    "$restore" --replace "$dump" "$latest" > /dev/null
+    "$manager" restore --replace "$dump" "$latest" > /dev/null
 snapshot $dst > "$work/dst.sql"
 diff -u "$work/src.sql" "$work/dst.sql" || fail "restore into a missing database differs"
 
@@ -161,7 +163,7 @@ curl -sf -H 'Content-Type: application/json' -d '{"reason":"migration"}' \
     "http://127.0.0.1:$EXCHEQUER_BACKUP_PORT/backups" > "$work/out"
 migration=$(echo "$work/backups"/*-migration.dump)
 grep -q "$(basename "$migration")" "$work/out" || fail "answered $(cat "$work/out")"
-PGDATABASE=$dst "$restore" --replace "$migration" "$latest" > /dev/null
+PGDATABASE=$dst "$manager" restore --replace "$migration" "$latest" > /dev/null
 stop_manager
 
 # A failing backup says why, is remembered, and leaves nothing behind.
@@ -186,6 +188,72 @@ start_manager PGDATABASE=$src EXCHEQUER_BACKUP_MAX_SIZE_GB=1
 [ ! -e "$work/backups/exchequer-20260101T000000Z-v0001.dump" ] || fail "went over the size limit"
 [ -e "$dump" ] || fail "deleted a backup that fits"
 [ -e "$work/backups/notes.txt" ] || fail "deleted a file that isn't a backup"
+stop_manager
+
+# deploy/restore, with stand-ins for podman and systemctl that run the manager
+# here and note what they were asked. FILE is one the safety dump makes the
+# manager delete.
+mkdir "$work/bin"
+cat > "$work/bin/systemctl" <<'SH'
+#!/bin/sh
+echo "$2 $3" >> "$CALLS"
+SH
+cat > "$work/bin/podman" <<'SH'
+#!/bin/sh
+case "$*" in
+    "container exists exchequer-backup-manager") exit "${NO_MANAGER:-0}" ;;
+    "run --rm "*"/exchequer-server:latest schema-version") echo "$SCHEMA" ;;
+    "exec exchequer-backup-manager exchequer-backup-manager backup")
+        echo backup >> "$CALLS"
+        exec "$MANAGER" backup ;;
+    "run --rm --network exchequer "*"/exchequer-backup-manager:latest exchequer-backup-manager restore "*)
+        echo restore >> "$CALLS"
+        while [ "$1" != exchequer-backup-manager ]; do
+            [ "$1" != -v ] || dir=${2%%:*}
+            shift
+        done
+        exec "$MANAGER" restore "$3" "$dir/${4#/backups/}" "$5" ;;
+    *) echo "unexpected: podman $*" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$work/bin/systemctl" "$work/bin/podman"
+old="$work/backups/exchequer-20200101T000000Z-v$latest.dump"
+host_restore() {
+    : > "$work/calls"
+    cp "$dump" "$old"
+    env PATH="$work/bin:$PATH" CALLS="$work/calls" MANAGER="$manager" SCHEMA="$latest" \
+        PGDATABASE=$src EXCHEQUER_REGISTRY=example.org "$@"
+}
+called() {
+    [ "$(tr '\n' ',' < "$work/calls")" = "$1" ] || fail "expected $1, got: $(cat "$work/calls")"
+}
+stop="stop exchequer-server.service"
+start="start exchequer-server.service"
+splits() {
+    psql -XAtq -d $src -c 'SELECT count(*) FROM split'
+}
+psql -XAq -v ON_ERROR_STOP=1 -d $src -c 'DELETE FROM split'
+start_manager PGDATABASE=$src
+refuses "nothing was changed" host_restore NO_MANAGER=1 "$here/../restore" "$old"
+called ""
+refuses "newer than this server" host_restore SCHEMA=$((latest - 1)) "$here/../restore" "$old"
+called "$stop,backup,restore,"
+[ "$(splits)" -eq 0 ] || fail "deploy/restore restored a dump it refused"
+host_restore "$here/../restore" "$old" > "$work/out"
+called "$stop,backup,restore,$start,"
+grep -q "^safety dump, .*exchequer-.*\.dump$" "$work/out" || fail "no safety dump: $(cat "$work/out")"
+[ ! -e "$old" ] || fail "the safety dump kept a backup past its age"
+[ "$(splits)" -eq 1 ] || fail "deploy/restore didn't restore"
+stop_manager
+psql -XAq -v ON_ERROR_STOP=1 -d $src -c 'DELETE FROM split'
+start_manager PGDATABASE=exchequer_backup_missing
+refuses "the safety dump failed, nothing was restored" host_restore "$here/../restore" "$old"
+called "$stop,backup,"
+[ "$(splits)" -eq 0 ] || fail "deploy/restore went on without a safety dump"
+host_restore "$here/../restore" --no-safety-dump "$old" > /dev/null
+called "$stop,restore,$start,"
+[ "$(splits)" -eq 1 ] || fail "deploy/restore --no-safety-dump didn't restore"
+rm "$old"
 stop_manager
 
 # The old backup container, still on its timer, is noticed; its earlier

@@ -56,7 +56,7 @@ check: sweep
     cd server && cargo sqlx prepare --workspace --check -- --all-targets
     cd server && cargo clippy --all-targets -- -D warnings
     cd server && cargo deny check licenses bans sources
-    shellcheck server/crates/backup-manager/exchequer-restore deploy/build-images deploy/restore deploy/tests/backup.sh deploy/tests/image-smoke.sh deploy/version deploy/release-version deploy/tests/release-version.sh
+    shellcheck deploy/build-images deploy/restore deploy/tests/backup.sh deploy/tests/image-smoke.sh deploy/version deploy/release-version deploy/tests/release-version.sh
     cd server && cargo test
     just backup-test
     deploy/tests/release-version.sh
@@ -78,7 +78,7 @@ sweep:
     fi
 
 # Back up a scratch database with the backup manager and restore it into
-# another with server/crates/backup-manager/exchequer-restore (the dev database must be up).
+# another, also through deploy/restore (the dev database must be up).
 backup-test:
     PATH="{{pg_bin}}:$PATH" deploy/tests/backup.sh
 

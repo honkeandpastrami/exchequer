@@ -48,7 +48,9 @@ for _ in $(seq 30); do
 done
 $run exec exchequer-smoke-backups exchequer-backup-manager backup
 ls "$dumps"/exchequer-*.dump
-$run exec exchequer-smoke-backups sh -c 'command -v exchequer-restore'
+# And restores it, with the image's own Postgres tools.
+$run exec -e PGDATABASE=exchequer_smoke_restored exchequer-smoke-backups sh -c \
+    'exchequer-backup-manager restore --replace /backups/exchequer-*.dump && dropdb exchequer_smoke_restored'
 # It stops when told to, not when killed.
 $run stop -t 10 exchequer-smoke-backups > /dev/null
 test "$($run inspect -f '{{.State.ExitCode}}' exchequer-smoke-backups)" = 0

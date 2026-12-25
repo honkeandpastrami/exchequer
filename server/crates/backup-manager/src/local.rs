@@ -168,6 +168,11 @@ fn name(at: OffsetDateTime, schema: i64, reason: Reason) -> String {
     format!("exchequer-{stamp}-v{schema:04}{suffix}.dump")
 }
 
+/// The schema version in a backup's name.
+pub fn schema(file: &str) -> Option<i64> {
+    parse(file, 0).map(|e| e.backup.schema)
+}
+
 fn parse(file: &str, bytes: u64) -> Option<Entry> {
     let rest = file.strip_prefix("exchequer-")?.strip_suffix(".dump")?;
     let (rest, before_migration) = match rest.strip_suffix("-migration") {
