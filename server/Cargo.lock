@@ -141,6 +141,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "axum-extra",
+ "backup-client",
  "bank-import",
  "base64 0.23.1",
  "ciborium",
@@ -360,6 +361,32 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "backup-client"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
+name = "backup-manager"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "backup-client",
+ "clap",
+ "serde_json",
+ "time",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -3012,6 +3039,7 @@ version = "0.0.0"
 dependencies = [
  "api",
  "axum",
+ "backup-client",
  "clap",
  "external-calls",
  "jiff 1.1.1",

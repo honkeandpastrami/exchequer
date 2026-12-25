@@ -1,6 +1,8 @@
 # The server image: one static binary on an empty base, serving the web app's
-# static build at / next to the API (design §13, §15).
+# static build at / next to the API (design §13, §15). And the backup
+# manager's, from the same build.
 #   podman build -t exchequer-server .
+#   podman build --target backup-manager -t exchequer-backup-manager .
 # Runs as an unprivileged user; configure it with the env vars in
 # deploy/examples/exchequer-server.container. The version comes from git tags:
 #   podman build --build-arg EXCHEQUER_VERSION="$(deploy/version)" -t exchequer-server .
@@ -38,10 +40,20 @@ RUN cargo chef prepare --recipe-path recipe.json
 
 FROM chef AS build
 COPY --from=plan /src/server/recipe.json recipe.json
-RUN cargo chef cook --release --locked -p server --recipe-path recipe.json
+RUN cargo chef cook --release --locked -p server -p backup-manager --recipe-path recipe.json
 COPY server/ ./
-RUN cargo build --release --locked -p server \
-    && cp target/release/exchequer-server /exchequer-server
+RUN cargo build --release --locked -p server -p backup-manager \
+    && cp target/release/exchequer-server target/release/exchequer-backup-manager /
+
+# The backup manager (design §14.2) on the postgres image, for its pg_dump and
+# pg_restore: the same major version as the database's, or newer.
+FROM docker.io/library/postgres:17 AS backup-manager
+COPY --from=build /exchequer-backup-manager /usr/local/bin/
+EXPOSE 7439
+HEALTHCHECK --interval=30s --timeout=15s --retries=3 \
+    CMD ["exchequer-backup-manager", "healthcheck"]
+ENTRYPOINT []
+CMD ["exchequer-backup-manager"]
 
 FROM scratch
 COPY --from=build /exchequer-server /exchequer-server

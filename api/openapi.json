@@ -842,6 +842,32 @@
         }
       }
     },
+    "/api/v1/backups": {
+      "get": {
+        "tags": [
+          "backups"
+        ],
+        "summary": "Whether backups work: the newest one, the last failure, and what's stored.",
+        "operationId": "backups_get",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/balance-checks": {
       "get": {
         "tags": [
@@ -7348,6 +7374,35 @@
           }
         }
       },
+      "AvailableBackup": {
+        "type": "object",
+        "description": "A backup that can be restored.",
+        "required": [
+          "file",
+          "at",
+          "bytes",
+          "location"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "file": {
+            "type": "string",
+            "description": "Its file's name."
+          },
+          "location": {
+            "type": "string",
+            "description": "`local`, or the cloud storage it's in."
+          }
+        }
+      },
       "Backtest": {
         "type": "object",
         "required": [
@@ -7477,6 +7532,95 @@
               "$ref": "#/components/schemas/BacktestLevel"
             },
             "description": "Per level, in order."
+          }
+        }
+      },
+      "BackupFailure": {
+        "type": "object",
+        "required": [
+          "at",
+          "error"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "BackupState": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "off",
+          "unreachable",
+          "upgrade_blocked",
+          "overdue",
+          "old_container",
+          "over_limit"
+        ]
+      },
+      "BackupStatus": {
+        "type": "object",
+        "required": [
+          "state",
+          "backups"
+        ],
+        "properties": {
+          "backups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvailableBackup"
+            },
+            "description": "Every stored backup, newest first."
+          },
+          "last_backup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastBackup",
+                "description": "The newest good backup."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupFailure",
+                "description": "The last failure, which later backups may have made up for."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/BackupState",
+            "description": "Anything but `ok` needs attention."
+          },
+          "stored": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StoredBackups",
+                "description": "`None` if the backup manager doesn't answer or isn't set up."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unsaved_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the first change that isn't backed up yet was made."
           }
         }
       },
@@ -8920,6 +9064,24 @@
             ],
             "format": "uuid",
             "description": "The suggested counterparty, category or party; `null` suggests none,\nunless `transfer_account_id` is set."
+          }
+        }
+      },
+      "LastBackup": {
+        "type": "object",
+        "required": [
+          "at",
+          "bytes"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -12193,6 +12355,38 @@
           }
         },
         "additionalProperties": false
+      },
+      "StoredBackups": {
+        "type": "object",
+        "description": "What's stored on the local drive, and its limits.",
+        "required": [
+          "count",
+          "bytes",
+          "max_age_days",
+          "max_bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "max_age_days": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
       },
       "Suggester": {
         "type": "object",

@@ -1,0 +1,24 @@
+[package]
+name = "backup-manager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The exchequer-backup-manager binary: makes, stores and expires backups (design §14.2)"
+
+[[bin]]
+name = "exchequer-backup-manager"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+axum = "0.8.9"
+backup-client = { path = "../backup-client" }
+clap = { version = "4.6.7", features = ["derive"] }
+serde_json = "1.0.154"
+time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
+tokio = { version = "1.53.2", features = ["full"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

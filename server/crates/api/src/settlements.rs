@@ -11,6 +11,7 @@ use axum::Extension;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use backup_client::Reason;
 use ledger::settlement::{
     self as ds, Item, LineKind as DLineKind, MonthParams, SettlementError, SplitRef,
 };
@@ -827,5 +828,8 @@ async fn set_closed(
     )
     .await?;
     tx.commit().await?;
+    if closing {
+        state.backups.ask(Reason::Settlement);
+    }
     Ok(respond(StatusCode::OK, &after))
 }

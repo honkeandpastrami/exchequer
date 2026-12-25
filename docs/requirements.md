@@ -25,7 +25,8 @@ files. It also replaces Firefly III for people who need the features below.
   a separate pre-processing tool.
 - **No scheduled jobs.** The server may sleep most of the time. It does nothing unless a
   request arrives: no cron, no timers, no background workers. Work that needs the outside
-  world (e.g. exchange rates) happens on demand.
+  world (e.g. exchange rates) happens on demand. A backup follows
+  changes, in the background, never a schedule.
 - **Multi-commodity accounts.** One account holds several currencies and securities (a
   brokerage with several funds is one account, not one account per security). Selling a
   security for cash and converting currencies are ordinary transactions. Values can be

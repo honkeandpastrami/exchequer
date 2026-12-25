@@ -5,6 +5,7 @@ mod common;
 
 mod account_numbers;
 mod auth;
+mod backups;
 mod balance_checks;
 mod import_batches;
 mod import_commit;

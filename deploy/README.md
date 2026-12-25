@@ -10,8 +10,8 @@ since paths and schedules are yours.
 | `exchequer.network` | Private network shared by the three containers |
 | `exchequer-db.volume`, `exchequer-db.container` | PostgreSQL 17, no published port |
 | `exchequer-server.container` | The API, published on `127.0.0.1:7438` |
-| `exchequer-backup.container`, `exchequer-backup.timer` | Daily `pg_dump` to a local drive |
-| `../exchequer-backup`, `../backup.Containerfile` | The dump/restore script, and the backup image that carries it |
+| `exchequer-backup-manager.container` | Backs up to a local drive when the server asks, and deletes old backups |
+| `../restore` | Restores a backup |
 | `../build-images` | Builds both images from a checkout, as a fallback to the released ones |
 
 Needs podman 5 or newer (`Notify=healthy`).
@@ -21,8 +21,8 @@ Needs podman 5 or newer (`Notify=healthy`).
 Run these as the (non-root) user that will own the service, from a clone of this repo.
 
 1. Check podman is version 5 or newer, and pick a backup directory, ideally on a separate
-   drive. The examples use `/mnt/backup/exchequer`; edit `exchequer-backup.container` if
-   yours differs.
+   drive. The examples use `/mnt/backup/exchequer`; edit
+   `exchequer-backup-manager.container` if yours differs.
 
    ```sh
    podman --version
@@ -51,11 +51,11 @@ Run these as the (non-root) user that will own the service, from a clone of this
    podman secret create exchequer_tiingo_api_key -
    ```
 
-3. Pull the server and backup images of the newest release:
+3. Pull the server and backup manager images of the newest release:
 
    ```sh
    podman pull ghcr.io/honkeandpastrami/exchequer-server:latest \
-       ghcr.io/honkeandpastrami/exchequer-backup:latest
+       ghcr.io/honkeandpastrami/exchequer-backup-manager:latest
    ```
 
 4. Set the address people will open the web app at: in
@@ -63,22 +63,19 @@ Run these as the (non-root) user that will own the service, from a clone of this
    reverse proxy's HTTPS address (see [Reverse proxy](#reverse-proxy)). Passkeys work only
    there.
 
-   Then install the units. Podman reads the container, network and volume files from
-   `containers/systemd`; the timer is a plain systemd unit and goes in `systemd/user`.
+   Then install the units, where podman reads them:
 
    ```sh
-   mkdir -p ~/.config/containers/systemd ~/.config/systemd/user
+   mkdir -p ~/.config/containers/systemd
    cp deploy/examples/exchequer.network deploy/examples/exchequer-db.volume \
       deploy/examples/*.container ~/.config/containers/systemd/
-   cp deploy/examples/exchequer-backup.timer ~/.config/systemd/user/
    systemctl --user daemon-reload
-   systemctl --user start exchequer-server.service      # starts the database too
-   systemctl --user enable --now exchequer-backup.timer
+   systemctl --user start exchequer-server.service      # starts the others too
    loginctl enable-linger "$USER"                    # keep running after logout
    ```
 
-   The API and database start at boot on their own (their `[Install]` sections).
-   If `start` fails, `journalctl --user -u exchequer-db -u exchequer-server` says why.
+   All three start at boot on their own (their `[Install]` sections). If `start` fails,
+   `journalctl --user -u 'exchequer-*'` says why.
 
 5. Check it answers:
 
@@ -133,14 +130,13 @@ Open the web app with the trailing slash (`/exchequer/`): its paths are relative
 ## Updating
 
 Every pull request merged to `main` is a release, published as
-`ghcr.io/honkeandpastrami/exchequer-server` and `…/exchequer-backup`, tagged `X.Y.Z`,
+`ghcr.io/honkeandpastrami/exchequer-server` and `…/exchequer-backup-manager`, tagged `X.Y.Z`,
 `X.Y` and `latest` ([`docs/deployment.md`](../docs/deployment.md)).
 
-The API's `AutoUpdate=registry` lets `podman-auto-update.timer` pull the new release and
-restart the API on it overnight (enable it once with
+`AutoUpdate=registry` lets `podman-auto-update.timer` pull the new release and restart the
+API and the backup manager on it overnight (enable it once with
 `systemctl --user enable --now podman-auto-update.timer`); to update now, run
-`podman auto-update`. The backup quadlet has `Pull=newer`, so each run uses the newest
-release. Going back to an older release is in
+`podman auto-update`. Going back to an older release is in
 [`docs/deployment.md`](../docs/deployment.md#deployment).
 
 `deploy/build-images` builds both images from a checkout under the same names, if a
@@ -150,20 +146,110 @@ release can't be pulled; the next release replaces them.
 
 Before the database holds anything real, rehearse a backup and a restore once:
 
-1. Take a backup and look at it: `systemctl --user start exchequer-backup.service`, then
-   `ls -l /mnt/backup/exchequer`.
+1. Take a backup and look at it: `podman exec exchequer-backup-manager
+   exchequer-backup-manager backup`, then `ls -l /mnt/backup/exchequer`.
 2. Follow [Restore](#restore) with that file.
 3. Sign in with your passkey from step 6: it works, so the data came back.
 
 ## Backups
 
-`exchequer-backup.timer` runs `exchequer-backup dump /backups 30` daily. Each run writes
-`exchequer-<UTC time>-v<schema>.dump` (`pg_dump` custom format) and keeps the newest 30.
-A run missed while the machine was off happens at the next boot. To run one now:
+The server asks the backup manager for one after a settlement is closed or files are
+imported, and once other changes have stopped for an hour. Each is one file,
+`exchequer-<UTC time>-v<schema>.dump` (`pg_dump` custom format).
+
+Two settings in `exchequer-backup-manager.container` limit what's kept; the newest backup
+always stays:
+
+| Setting | Default | |
+|---|---|---|
+| `EXCHEQUER_BACKUP_MAX_AGE_DAYS` | 365 | Older ones are deleted. Younger ones thin out: all for 7 days, one a week for 90, then one a month |
+| `EXCHEQUER_BACKUP_MAX_SIZE_GB` | 10 | Over this in total, the oldest are deleted |
+
+The web app warns on every page when backups fail; Setup → Backups says why, and so does
+`journalctl --user -u exchequer-backup-manager`. To back up now:
 
 ```sh
-systemctl --user start exchequer-backup.service
-journalctl --user -u exchequer-backup.service
+podman exec exchequer-backup-manager exchequer-backup-manager backup
+```
+
+### Moving from the backup timer
+
+Up to 3.7, a timer ran `exchequer-backup` every night. Updating the server doesn't touch it:
+it keeps running, on its last release, and Setup → Backups says *Backup manager not set up*.
+Switch by hand, once; it takes a few minutes. After a later release that changes the
+database, the app can't be used until you switch; it says so.
+
+| Old | New |
+|---|---|
+| `Volume=` in `exchequer-backup.container` | The same line in `exchequer-backup-manager.container`: the backups you have stay in use |
+| `PG…` settings and the secret | The same; copy them only if you changed them |
+| `30` in `Exec=` (backups kept) | `EXCHEQUER_BACKUP_MAX_AGE_DAYS` and `EXCHEQUER_BACKUP_MAX_SIZE_GB` ([above](#backups)) |
+| `exchequer-backup.timer` | Nothing: the server decides when |
+
+The first new backup applies the new limits to the old ones too: of those over a week old,
+one a week stays. To keep them all, copy the directory first.
+
+1. Pull the manager's image. If this fails, stop here: nothing has changed yet.
+
+   ```sh
+   podman pull ghcr.io/honkeandpastrami/exchequer-backup-manager:latest
+   ```
+
+2. Turn the timer off, and set its files aside:
+
+   ```sh
+   systemctl --user disable --now exchequer-backup.timer
+   mkdir -p ~/exchequer-backup-old
+   mv ~/.config/systemd/user/exchequer-backup.timer \
+      ~/.config/containers/systemd/exchequer-backup.container ~/exchequer-backup-old/
+   ```
+
+3. From an up-to-date clone of this repo, copy the manager's unit, then edit it as in the
+   table:
+
+   ```sh
+   cp deploy/examples/exchequer-backup-manager.container ~/.config/containers/systemd/
+   ```
+
+4. In `~/.config/containers/systemd/exchequer-server.container`, add these lines to the
+   sections it has:
+
+   ```ini
+   [Unit]
+   Wants=exchequer-backup-manager.service
+   After=exchequer-backup-manager.service
+
+   [Container]
+   Environment=EXCHEQUER_BACKUP_MANAGER=http://exchequer-backup-manager:7439
+   ```
+
+5. Start both, and take a backup:
+
+   ```sh
+   systemctl --user daemon-reload
+   systemctl --user restart exchequer-server.service    # starts the manager too
+   podman exec exchequer-backup-manager exchequer-backup-manager backup
+   ```
+
+It worked if the last command prints `wrote exchequer-….dump` and Setup → Backups says
+*Working*, with today's backup and your old ones on the timeline.
+
+**Never run both.** The database is safe, but the old job deletes all but the newest 30 files,
+the manager's included, and with SELinux it can lock the manager out of the directory.
+Setup → Backups says *Old backup container still running* once it has run next to the
+manager; do step 2, then `systemctl --user restart exchequer-backup-manager.service`.
+
+**Going back to the timer:** take the `EXCHEQUER_BACKUP_MANAGER` line out of
+`exchequer-server.container`, then:
+
+```sh
+systemctl --user stop exchequer-backup-manager.service
+rm ~/.config/containers/systemd/exchequer-backup-manager.container
+mv ~/exchequer-backup-old/exchequer-backup.container ~/.config/containers/systemd/
+mv ~/exchequer-backup-old/exchequer-backup.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now exchequer-backup.timer
+systemctl --user restart exchequer-server.service
 ```
 
 ## Restore
@@ -174,15 +260,14 @@ Restoring replaces the whole database. It's a command run by hand, never an API 
 deploy/restore /mnt/backup/exchequer/exchequer-20260101T033000Z-v0002.dump
 ```
 
-It stops the API and takes a safety dump of the current database through
-`exchequer-backup.service`, so restoring the wrong file can be undone by restoring that
-dump. Then it runs `exchequer-backup restore --replace` in the backup image and starts the
-API again. The backup script refuses a file not named like a backup or a dump newer than
-the server image (an older one is fine: the server migrates it at startup), and checks
-both before dropping anything. It also refuses while anything is still connected to the
-database. If a step fails, the API is left stopped; fix the problem and run it again.
+It stops the API and has the backup manager take a safety dump of the current database, so
+restoring the wrong file can be undone by restoring that dump. Then it replaces the database
+and starts the API again. It refuses a file not named like a backup or a dump newer than the
+server image (an older one is fine: the server migrates it at startup), and checks both before
+dropping anything. It also refuses while anything is still connected to the database. If a
+step fails, the API is left stopped; fix the problem and run it again.
 
-If the current database is too damaged to dump, the safety dump fails and nothing is
+If the current database is too damaged to dump, or the manager isn't running, nothing is
 restored; then run `deploy/restore --no-safety-dump FILE`.
 
 The same restore runs in the test suite (`just backup-test`).

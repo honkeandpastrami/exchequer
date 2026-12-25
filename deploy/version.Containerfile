@@ -1,5 +1,5 @@
-# The server image as released: the image CI built from the released commit
-# (`IMAGE`), with its version set. The server reads EXCHEQUER_VERSION when it
+# An image as released: the one CI built from the released commit (`IMAGE`),
+# with its version set. The server reads EXCHEQUER_VERSION when it
 # starts, so nothing is rebuilt (.github/workflows/release.yml).
 ARG IMAGE
 FROM ${IMAGE}

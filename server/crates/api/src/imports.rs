@@ -11,6 +11,7 @@ use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use backup_client::Reason;
 use bank_import::fingerprint::fingerprints;
 use bank_import::matching::{
     Near, Side, Staged, near_confidence, one_to_one, transfer_confidence, transfer_conflicts,
@@ -2736,6 +2737,9 @@ async fn commit(
     }
     let committed = carry_out(&mut tx, &state, principal, id).await?;
     tx.commit().await?;
+    if committed.is_some() {
+        state.backups.ask(Reason::Import);
+    }
     committed.map(axum::Json).ok_or_else(|| {
         Problem::conflict("the ledger changed since the rows were checked: review them again")
     })
@@ -3182,6 +3186,7 @@ async fn commit_ready(
         match carry_out(&mut tx, &state, principal, i.id).await {
             Ok(Some(c)) => {
                 tx.commit().await?;
+                state.backups.ask(Reason::Import);
                 results.push(outcome(Some(c), None));
             }
             Ok(None) => {

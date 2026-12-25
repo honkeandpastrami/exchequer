@@ -1,8 +1,8 @@
 # Every merge to main is a release (docs/deployment.md): it picks the next
 # version from the merged pull requests' labels (deploy/release-version), tags
-# the merge commit vX.Y.Z, stamps the server image the merge queue built from
-# that commit with the version (building it only if there's none), builds the
-# backup image, smoke-tests both, publishes them
+# the merge commit vX.Y.Z, stamps the server and backup manager images the merge
+# queue built from that commit with the version (building them only if there
+# are none), smoke-tests both, publishes them
 # to GitHub's container registry as X.Y.Z, X.Y and latest, creates a GitHub
 # Release with the Python packages and the CLI's .deb attached, has
 # honkeandpastrami/debian-repo publish that .deb, and updates the CLI's formula
@@ -60,10 +60,10 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "MINOR=${version%.*}" >> "$GITHUB_ENV"
           echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
-      # The image the merge queue built and tested from this very commit (ci's
-      # image job), if there's one: none when the server didn't change, or once
-      # it has expired.
-      - name: Take the merge queue's server image
+      # The images the merge queue built and tested from this very commit (ci's
+      # image job), if there are any: none when the server didn't change, or once
+      # they have expired.
+      - name: Take the merge queue's images
         id: built
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -71,9 +71,10 @@ jobs:
           run=$(gh run list --workflow ci --event merge_group --commit "$GITHUB_SHA" \
               --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           if [ -n "$run" ] &&
-              gh run download "$run" --name exchequer-server --dir "$RUNNER_TEMP/built" 2>/dev/null; then
-              gunzip -c "$RUNNER_TEMP/built/exchequer-server.tar.gz" | docker load -q
+              gh run download "$run" --name exchequer-images --dir "$RUNNER_TEMP/built" 2>/dev/null; then
+              gunzip -c "$RUNNER_TEMP/built/exchequer-images.tar.gz" | docker load -q
               docker tag exchequer-server exchequer-server-built
+              docker tag exchequer-backup-manager exchequer-backup-manager-built
               echo "found=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -91,25 +92,30 @@ jobs:
           tags: exchequer-server-built
           cache-from: type=gha,scope=exchequer-server
           cache-to: type=gha,mode=max,scope=exchequer-server
-      - name: Stamp the server image with its version
+      - name: Build the backup manager's image
+        if: steps.built.outputs.found != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Containerfile
+          target: backup-manager
+          load: true
+          tags: exchequer-backup-manager-built
+          cache-from: type=gha,scope=exchequer-server
+      - name: Stamp the images with their version
         run: |
           # The default builder: it sees the images loaded above.
-          docker buildx build --builder default -f deploy/version.Containerfile \
-              --build-arg IMAGE=exchequer-server-built --build-arg EXCHEQUER_VERSION="$VERSION" \
-              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-              --label "org.opencontainers.image.version=$VERSION" \
-              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-              --label "org.opencontainers.image.licenses=BSD-2-Clause" \
-              -t exchequer-server deploy
-      - name: Build the backup image
-        run: |
-          labels=(--label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-                  --label "org.opencontainers.image.version=$VERSION"
-                  --label "org.opencontainers.image.revision=$GITHUB_SHA"
-                  --label "org.opencontainers.image.licenses=BSD-2-Clause")
-          docker build -f deploy/backup.Containerfile "${labels[@]}" -t exchequer-backup deploy
+          for image in exchequer-server exchequer-backup-manager; do
+              docker buildx build --builder default -f deploy/version.Containerfile \
+                  --build-arg IMAGE="$image-built" --build-arg EXCHEQUER_VERSION="$VERSION" \
+                  --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+                  --label "org.opencontainers.image.version=$VERSION" \
+                  --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+                  --label "org.opencontainers.image.licenses=BSD-2-Clause" \
+                  -t "$image" deploy
+          done
       - name: Smoke test
-        run: deploy/tests/image-smoke.sh exchequer-server exchequer-backup "$VERSION"
+        run: deploy/tests/image-smoke.sh exchequer-server exchequer-backup-manager "$VERSION"
       - name: Build the Python packages
         working-directory: python
         run: |
@@ -132,7 +138,7 @@ jobs:
       - name: Publish images
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for image in exchequer-server exchequer-backup; do
+          for image in exchequer-server exchequer-backup-manager; do
               for tag in "$VERSION" "$MINOR" latest; do
                   docker tag "$image" "$REGISTRY/$image:$tag"
                   docker push -q "$REGISTRY/$image:$tag"
@@ -144,7 +150,7 @@ jobs:
         run: |
           gh release create "v$VERSION" python/dist/* --verify-tag --generate-notes \
               --title "Exchequer $VERSION" \
-              --notes "Images: \`$REGISTRY/exchequer-server:$VERSION\`, \`$REGISTRY/exchequer-backup:$VERSION\`."
+              --notes "Images: \`$REGISTRY/exchequer-server:$VERSION\`, \`$REGISTRY/exchequer-backup-manager:$VERSION\`."
       # debian-repo rebuilds the apt repository from releases, this one included.
       - name: Update the apt repository
         env:

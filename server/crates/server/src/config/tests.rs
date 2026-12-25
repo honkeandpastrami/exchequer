@@ -200,3 +200,21 @@ fn required_and_invalid() {
         })
     ));
 }
+
+#[test]
+fn backup_manager_is_an_http_address() {
+    assert_eq!(config(&DB).unwrap().backup_manager, None);
+    let mut vars = DB.to_vec();
+    vars.push(("EXCHEQUER_BACKUP_MANAGER", "http://backups:7439"));
+    let url = config(&vars).unwrap().backup_manager;
+    assert_eq!(url.as_deref(), Some("http://backups:7439"));
+    vars.pop();
+    vars.push(("EXCHEQUER_BACKUP_MANAGER", "backups:7439"));
+    assert!(matches!(
+        config(&vars),
+        Err(ConfigError::Invalid {
+            name: "EXCHEQUER_BACKUP_MANAGER",
+            ..
+        })
+    ));
+}

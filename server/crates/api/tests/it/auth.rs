@@ -47,6 +47,7 @@ async fn call_from(
         suggestions: api::Suggestions::default(),
         pricing: api::Pricing::default(),
         undo_days: 90,
+        backups: api::Backups::default(),
     });
     let mut req = Request::builder().method(method).uri(path);
     if let Some(t) = token {
