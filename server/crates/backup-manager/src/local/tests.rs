@@ -28,3 +28,24 @@ fn names_round_trip() {
         assert!(parse(other, 0).is_none(), "{other}");
     }
 }
+
+#[test]
+fn notices_backups_it_did_not_make() {
+    let dir = std::env::temp_dir().join(format!("exchequer-others-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let since = datetime!(2026-01-02 03:00:00 UTC);
+    let limits = Limits {
+        max_age_days: 365,
+        max_bytes: 1,
+    };
+    let local = Local::new(dir.clone(), limits, since);
+    let others = || local.others(&local.list().unwrap());
+    let day = time::Duration::DAY;
+    fs::write(dir.join(name(since - day, 33, Reason::Manual)), "").unwrap();
+    let own = local.start(since + day, 33, Reason::Import).unwrap();
+    local.keep(&own).unwrap();
+    assert!(!others());
+    fs::write(dir.join(name(since + day * 2, 33, Reason::Manual)), "").unwrap();
+    assert!(others());
+    fs::remove_dir_all(dir).unwrap();
+}

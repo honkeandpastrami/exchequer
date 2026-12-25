@@ -1629,13 +1629,14 @@ export interface components {
 			error: string;
 		};
 		/** @enum {string} */
-		BackupState: 'ok' | 'off' | 'unreachable' | 'upgrade_blocked' | 'overdue' | 'over_limit';
+		BackupState:
+			'ok' | 'off' | 'unreachable' | 'upgrade_blocked' | 'overdue' | 'old_container' | 'over_limit';
 		BackupStatus: {
 			/** @description Every stored backup, newest first. */
 			backups: components['schemas']['AvailableBackup'][];
 			last_backup?: components['schemas']['LastBackup'] | null;
 			last_failure?: components['schemas']['BackupFailure'] | null;
-			/** @description Anything but `ok` and `off` needs attention. */
+			/** @description Anything but `ok` needs attention. */
 			state: components['schemas']['BackupState'];
 			stored?: components['schemas']['StoredBackups'] | null;
 			/**

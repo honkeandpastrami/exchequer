@@ -15,6 +15,7 @@ describe('backups', () => {
 		expect(alarming(null)).toBe(false);
 		expect(alarming(status('ok'))).toBe(false);
 		expect(alarming(status('off'))).toBe(false);
+		expect(alarming(status('old_container'))).toBe(false);
 		for (const s of ['unreachable', 'upgrade_blocked', 'overdue', 'over_limit'] as const)
 			expect(alarming(status(s))).toBe(true);
 	});

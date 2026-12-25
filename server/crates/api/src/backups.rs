@@ -212,6 +212,9 @@ pub enum BackupState {
     UpgradeBlocked,
     /// Something changed over 2 days ago and isn't backed up.
     Overdue,
+    /// The old `exchequer-backup` container still runs too, and deletes the
+    /// manager's backups.
+    OldContainer,
     /// The newest backup alone is over the size limit.
     OverLimit,
 }
@@ -253,7 +256,7 @@ pub struct AvailableBackup {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct BackupStatus {
-    /// Anything but `ok` and `off` needs attention.
+    /// Anything but `ok` needs attention.
     state: BackupState,
     /// The newest good backup.
     last_backup: Option<LastBackup>,
@@ -306,6 +309,8 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
         BackupState::UpgradeBlocked
     } else if unsaved_since.is_some_and(|at| now - at > OVERDUE) {
         BackupState::Overdue
+    } else if local.old_container {
+        BackupState::OldContainer
     } else if local.bytes > local.max_bytes {
         BackupState::OverLimit
     } else {

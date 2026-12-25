@@ -188,4 +188,14 @@ start_manager PGDATABASE=$src EXCHEQUER_BACKUP_MAX_SIZE_GB=1
 [ -e "$work/backups/notes.txt" ] || fail "deleted a file that isn't a backup"
 stop_manager
 
+# The old backup container, still on its timer, is noticed; its earlier
+# backups, and the manager's own, aren't mistaken for it.
+start_manager PGDATABASE=$src
+"$manager" backup > /dev/null
+status | grep -q '"old_container":false' || fail "took its own backup for another's: $(status)"
+sleep 1
+cp "$dump" "$work/backups/exchequer-$(date -u +%Y%m%dT%H%M%SZ)-v$latest.dump"
+status | grep -q '"old_container":true' || fail "missed the old container: $(status)"
+stop_manager
+
 echo "backup test passed"

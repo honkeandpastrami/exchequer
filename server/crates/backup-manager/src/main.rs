@@ -114,7 +114,7 @@ async fn serve() -> Result<(), String> {
         postgres: Postgres {
             passfile: dump::passfile()?,
         },
-        local: Local::new(dir, limits),
+        local: Local::new(dir, limits, OffsetDateTime::now_utc()),
         failure_file,
         last_failure: std::sync::Mutex::new(last_failure),
         dumping: Mutex::new(()),
@@ -182,6 +182,7 @@ async fn status(State(m): State<Arc<Manager>>) -> Response {
                 last_failure: m.last_failure.lock().expect("not poisoned").clone(),
                 max_age_days: limits.max_age_days,
                 max_bytes: limits.max_bytes,
+                old_container: m.local.others(&all),
             },
             backups: all,
         })

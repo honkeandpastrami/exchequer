@@ -167,6 +167,9 @@ async fn status_says_what_needs_attention(pool: PgPool) {
 
     m.status.lock().unwrap()["local"]["bytes"] = json!(5001);
     assert_eq!(read(&pool, &h.t, &m.backups).await["state"], "over_limit");
+    m.status.lock().unwrap()["local"]["old_container"] = json!(true);
+    let r = read(&pool, &h.t, &m.backups).await;
+    assert_eq!(r["state"], "old_container");
 }
 
 /// Adds a party, as any change to the ledger.

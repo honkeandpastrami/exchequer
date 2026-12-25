@@ -73,6 +73,10 @@ pub struct Stored {
     pub bytes: u64,
     pub max_age_days: u32,
     pub max_bytes: u64,
+    /// The old `exchequer-backup` container still runs on this directory,
+    /// where it deletes all but the newest 30.
+    #[serde(default)]
+    pub old_container: bool,
 }
 
 /// `GET /status`.

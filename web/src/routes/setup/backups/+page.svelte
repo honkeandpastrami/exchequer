@@ -6,7 +6,7 @@
 	import Mark from '#lib/components/Mark.svelte';
 	import NoValue from '#lib/components/NoValue.svelte';
 	import { stampName } from '#lib/dates.ts';
-	import { current, said, size } from '#lib/views/backups.ts';
+	import { current, MOVING, said, size, unmoved } from '#lib/views/backups.ts';
 
 	refresh();
 
@@ -22,7 +22,13 @@
 			<tbody>
 				<tr>
 					<th scope="row">Status</th>
-					<td class="status"><Mark tone={status.tone} label="" quiet /> {status.words}</td>
+					<td class="status">
+						<Mark tone={status.tone} label="" quiet />
+						{status.words}
+						{#if unmoved(s)}
+							· <a href={MOVING} target="_blank" rel="external noreferrer">How to switch</a>
+						{/if}
+					</td>
 				</tr>
 				<tr>
 					<th scope="row">Last backup</th>

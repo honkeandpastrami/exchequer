@@ -3,10 +3,12 @@
 //! is to know, so the directory is the only record: files moved in or
 //! deleted by hand count as such.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use backup_client::{Backup, LOCAL, Reason};
 use time::OffsetDateTime;
@@ -21,6 +23,9 @@ const PARTIAL: &str = ".partial";
 pub struct Local {
     dir: PathBuf,
     limits: Limits,
+    since: OffsetDateTime,
+    /// The files made since then.
+    made: Mutex<HashSet<String>>,
 }
 
 struct Entry {
@@ -29,8 +34,13 @@ struct Entry {
 }
 
 impl Local {
-    pub fn new(dir: PathBuf, limits: Limits) -> Self {
-        Self { dir, limits }
+    pub fn new(dir: PathBuf, limits: Limits, since: OffsetDateTime) -> Self {
+        Self {
+            dir,
+            limits,
+            since,
+            made: Mutex::default(),
+        }
     }
 
     pub const fn limits(&self) -> Limits {
@@ -63,6 +73,10 @@ impl Local {
         let f = File::open(partial)?;
         f.sync_all()?;
         let bytes = f.metadata()?.len();
+        self.made
+            .lock()
+            .expect("not poisoned")
+            .insert(file.to_owned());
         fs::rename(partial, self.dir.join(file))?;
         File::open(&self.dir)?.sync_all()?;
         parse(file, bytes)
@@ -87,6 +101,16 @@ impl Local {
 
     pub fn list(&self) -> io::Result<Vec<Backup>> {
         Ok(self.entries()?.into_iter().map(|e| e.backup).collect())
+    }
+
+    /// Whether something else made one of `backups` since this started: the
+    /// old `exchequer-backup` container, still on its timer. Files copied in
+    /// by hand keep their older dates.
+    pub fn others(&self, backups: &[Backup]) -> bool {
+        let made = self.made.lock().expect("not poisoned");
+        backups
+            .iter()
+            .any(|b| b.at > self.since && !made.contains(&b.file))
     }
 
     /// Deletes what the limits don't keep; called only after a new backup,

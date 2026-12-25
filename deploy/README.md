@@ -175,9 +175,9 @@ podman exec exchequer-backup-manager exchequer-backup-manager backup
 ### Moving from the backup timer
 
 Up to 3.7, a timer ran `exchequer-backup` every night. Updating the server doesn't touch it:
-it keeps running, on its last release, and Setup → Backups says *Not set up*. Switch by hand,
-once; it takes a few minutes. Later releases won't migrate the database without the manager:
-until you switch, podman goes back to the release you had.
+it keeps running, on its last release, and Setup → Backups says *Backup manager not set up*.
+Switch by hand, once; it takes a few minutes. Later releases won't migrate the database
+without the manager: until you switch, podman goes back to the release you had.
 
 | Old | New |
 |---|---|
@@ -240,6 +240,8 @@ It worked if the last command prints `wrote exchequer-….dump` and Setup → Ba
 
 **Never run both.** The database is safe, but the old job deletes all but the newest 30 files,
 the manager's included, and with SELinux it can lock the manager out of the directory.
+Setup → Backups says *Old backup container still running* once it has run next to the
+manager; do step 2, then `systemctl --user restart exchequer-backup-manager.service`.
 
 **Going back to the timer:** take the `EXCHEQUER_BACKUP_MANAGER` line out of
 `exchequer-server.container`, then:

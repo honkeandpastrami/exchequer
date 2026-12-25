@@ -12,7 +12,10 @@ export function said(s: BackupStatus): { tone: Tone; words: string } {
 		case 'ok':
 			return { tone: 'ok', words: 'Working' };
 		case 'off':
-			return { tone: 'off', words: 'Not set up' };
+			return {
+				tone: 'warning',
+				words: 'Backup manager not set up'
+			};
 		case 'unreachable':
 			return { tone: 'error', words: 'Backup manager doesn’t answer' };
 		case 'upgrade_blocked':
@@ -24,13 +27,22 @@ export function said(s: BackupStatus): { tone: Tone; words: string } {
 					? `Not backed up since ${stampName(s.unsaved_since)}`
 					: 'Not backed up'
 			};
+		case 'old_container':
+			return { tone: 'error', words: 'Old backup container still running: it deletes backups' };
 		case 'over_limit':
 			return { tone: 'warning', words: 'Newest backup is over the size limit' };
 	}
 }
 
-/** Whether to warn on every page. */
-export const alarming = (s: BackupStatus | null) => !!s && s.state !== 'ok' && s.state !== 'off';
+/** Whether backups fail, which shows on every page. */
+export const alarming = (s: BackupStatus | null) => !!s && s.state !== 'ok' && !unmoved(s);
+
+/** Whether the host has yet to finish moving to the backup manager. */
+export const unmoved = (s: BackupStatus) => s.state === 'off' || s.state === 'old_container';
+
+/** How to. */
+export const MOVING =
+	'https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md#moving-from-the-backup-timer';
 
 /** Whether the last failure still stands: no backup has worked since. */
 export const current = (s: BackupStatus): boolean =>

@@ -7559,6 +7559,7 @@
           "unreachable",
           "upgrade_blocked",
           "overdue",
+          "old_container",
           "over_limit"
         ]
       },
@@ -7600,7 +7601,7 @@
           },
           "state": {
             "$ref": "#/components/schemas/BackupState",
-            "description": "Anything but `ok` and `off` needs attention."
+            "description": "Anything but `ok` needs attention."
           },
           "stored": {
             "oneOf": [
