@@ -20,9 +20,7 @@ PublishPort=127.0.0.1:7438:7438
 # Exec form: a plain string runs under /bin/sh, which the image doesn't have.
 HealthCmd=["/exchequer-server", "healthcheck"]
 HealthInterval=30s
-# The server migrates before it answers, and that can take long;
-# TimeoutStartSec, below, allows for it too.
-HealthStartPeriod=35m
+HealthStartPeriod=60s
 HealthOnFailure=kill
 Notify=healthy
 Secret=exchequer_db_password
@@ -50,7 +48,6 @@ Environment=EXCHEQUER_BACKUP_MANAGER=http://exchequer-backup-manager:7439
 
 [Service]
 Restart=on-failure
-TimeoutStartSec=35min
 
 [Install]
 WantedBy=default.target

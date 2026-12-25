@@ -176,8 +176,8 @@ podman exec exchequer-backup-manager exchequer-backup-manager backup
 
 Up to 3.7, a timer ran `exchequer-backup` every night. Updating the server doesn't touch it:
 it keeps running, on its last release, and Setup → Backups says *Backup manager not set up*.
-Switch by hand, once; it takes a few minutes. Later releases won't migrate the database
-without the manager: until you switch, podman goes back to the release you had.
+Switch by hand, once; it takes a few minutes. After a later release that changes the
+database, the app can't be used until you switch; it says so.
 
 | Old | New |
 |---|---|
@@ -212,7 +212,7 @@ one a week stays. To keep them all, copy the directory first.
    ```
 
 4. In `~/.config/containers/systemd/exchequer-server.container`, add these lines to the
-   sections it has; `HealthStartPeriod=` replaces the one there:
+   sections it has:
 
    ```ini
    [Unit]
@@ -221,10 +221,6 @@ one a week stays. To keep them all, copy the directory first.
 
    [Container]
    Environment=EXCHEQUER_BACKUP_MANAGER=http://exchequer-backup-manager:7439
-   HealthStartPeriod=35m
-
-   [Service]
-   TimeoutStartSec=35min
    ```
 
 5. Start both, and take a backup:
