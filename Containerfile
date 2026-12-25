@@ -49,7 +49,7 @@ RUN cargo build --release --locked -p server -p backup-manager \
 # pg_restore: the same major version as the database's, or newer.
 FROM docker.io/library/postgres:17 AS backup-manager
 COPY --from=build /exchequer-backup-manager /usr/local/bin/
-COPY --chmod=755 deploy/exchequer-restore /usr/local/bin/
+COPY --chmod=755 server/crates/backup-manager/exchequer-restore /usr/local/bin/
 EXPOSE 7439
 HEALTHCHECK --interval=30s --timeout=15s --retries=3 \
     CMD ["exchequer-backup-manager", "healthcheck"]

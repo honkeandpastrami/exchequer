@@ -1,5 +1,6 @@
 #!/bin/sh
 # exchequer-restore: restore a backup into the Exchequer database (design §14.2).
+# deploy/restore runs this in the backup manager's image; to restore, run that.
 #
 #   exchequer-restore [--replace] FILE [MAX_SCHEMA]
 #

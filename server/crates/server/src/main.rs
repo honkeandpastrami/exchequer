@@ -27,7 +27,7 @@ enum Command {
     /// Print the OpenAPI document as JSON.
     Openapi,
     /// Print the newest schema migration this binary knows. A restore checks a
-    /// dump against it (deploy/exchequer-restore).
+    /// dump against it (deploy/restore).
     SchemaVersion,
     /// Exit 0 if the server at `EXCHEQUER_BIND` answers `/healthz` with 200
     /// (up, and reaching its database); 1 otherwise. The container's health

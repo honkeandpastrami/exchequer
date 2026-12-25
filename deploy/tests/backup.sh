@@ -11,7 +11,7 @@ set -eu
 export LC_ALL=C
 
 here=$(cd "$(dirname "$0")" && pwd)
-restore="$here/../exchequer-restore"
+restore="$here/../../server/crates/backup-manager/exchequer-restore"
 server="$here/../../server"
 src=exchequer_backup_src
 dst=exchequer_backup_dst

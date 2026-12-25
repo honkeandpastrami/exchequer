@@ -11,7 +11,7 @@ since paths and schedules are yours.
 | `exchequer-db.volume`, `exchequer-db.container` | PostgreSQL 17, no published port |
 | `exchequer-server.container` | The API, published on `127.0.0.1:7438` |
 | `exchequer-backup-manager.container` | Backs up to a local drive when the server asks, and deletes old backups |
-| `../restore`, `../exchequer-restore` | Restoring: the command to run, and what it runs in the backup manager's image |
+| `../restore` | Restores a backup |
 | `../build-images` | Builds both images from a checkout, as a fallback to the released ones |
 
 Needs podman 5 or newer (`Notify=healthy`).
@@ -265,11 +265,11 @@ deploy/restore /mnt/backup/exchequer/exchequer-20260101T033000Z-v0002.dump
 ```
 
 It stops the API and has the backup manager take a safety dump of the current database, so
-restoring the wrong file can be undone by restoring that dump. Then it runs
-`exchequer-restore --replace` in the manager's image and starts the API again. That script
-refuses a file not named like a backup or a dump newer than the server image (an older one
-is fine: the server migrates it at startup), and checks both before dropping anything. It
-also refuses while anything is still connected to the database. If a step fails, the API is left stopped; fix the problem and run it again.
+restoring the wrong file can be undone by restoring that dump. Then it replaces the database
+and starts the API again. It refuses a file not named like a backup or a dump newer than the
+server image (an older one is fine: the server migrates it at startup), and checks both before
+dropping anything. It also refuses while anything is still connected to the database. If a
+step fails, the API is left stopped; fix the problem and run it again.
 
 If the current database is too damaged to dump, or the manager isn't running, nothing is
 restored; then run `deploy/restore --no-safety-dump FILE`.
