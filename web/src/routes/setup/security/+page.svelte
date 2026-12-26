@@ -5,6 +5,7 @@
 	// is in its form.
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { agentLookup, type AgentLookup } from '#lib/agent-lookup.ts';
 	import { api, done, ok, type Schemas } from '#lib/api/client.ts';
 	import Failure from '#lib/components/Failure.svelte';
 	import NoValue from '#lib/components/NoValue.svelte';
@@ -37,6 +38,7 @@
 	/** This browser's session. */
 	let mine: string | null = $state(null);
 	let loadFailure: unknown = $state(null);
+	let agents: AgentLookup | null = $state(null);
 	let open = $state<Open>(null);
 	let failure: unknown = $state(null);
 	let busy = $state(false);
@@ -89,6 +91,10 @@
 		}
 	}
 	load();
+	agentLookup(new URL('.', document.baseURI).href.replace(/\/$/, ''), (u, i) => fetch(u, i)).then(
+		(found) => (agents = found),
+		() => {}
+	);
 
 	async function run(action: () => Promise<unknown>) {
 		busy = true;
@@ -598,6 +604,27 @@
 		</table>
 	</div>
 
+	{#if agents}
+		<h2>MCP</h2>
+		<p>
+			AI agents connect to <code>{agents.mcp}</code>
+			<button type="button" class="link" onclick={() => agents && copy(agents.mcp)}>Copy</button>
+		</p>
+		{#if agents.blockedBy}
+			<p class="blocked" role="alert">
+				Agents can’t find the sign-in: <code>{agents.blockedBy}</code> doesn’t reach Exchequer. The
+				nginx block that fixes it is in
+				<a
+					href="https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md#agents-cant-find-the-sign-in"
+				>
+					the deployment guide
+				</a>.
+			</p>
+		{:else}
+			<p class="muted">Agents can find the sign-in from there.</p>
+		{/if}
+	{/if}
+
 	<p class="kill-switch">
 		<button type="button" class="kill" onclick={revokeAll} disabled={busy}>
 			Sign everyone out and revoke all tokens
@@ -662,6 +689,13 @@
 		background: var(--color-bg);
 		font-family: var(--font-mono);
 		font-size: 0.9em;
+	}
+	.blocked {
+		padding: var(--space-2) var(--space-3);
+		border: var(--border-width) solid var(--color-warning);
+		border-radius: var(--radius-md);
+		background: var(--color-warning-bg);
+		overflow-wrap: anywhere;
 	}
 	.secret {
 		overflow-wrap: anywhere;

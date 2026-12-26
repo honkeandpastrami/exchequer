@@ -129,9 +129,6 @@ location /exchequer/ {
 
 Open the web app with the trailing slash (`/exchequer/`): its paths are relative to it.
 
-AI agents need no more than that. They first look for the sign-in at the domain's root, so it
-has to answer 404 for addresses it doesn't have, as nginx does by default.
-
 ## AI agents
 
 An agent that speaks MCP connects to `EXCHEQUER_ORIGIN` followed by `/mcp`. In Claude Code:
@@ -149,6 +146,20 @@ to the agent's AI provider. Setup → Security lists it as a session, *Claude Co
   site, so the server needs outbound HTTPS.
 - An agent on your computer needs to reach the server only from there. One that runs in its
   provider's cloud (Claude on the web or a phone) needs it reachable from the internet.
+
+### Agents can't find the sign-in
+
+Setup → Security says so when it happens. Add this next to the location above, with your
+path at the end of the first line:
+
+```nginx
+location = /.well-known/oauth-authorization-server/exchequer {
+    proxy_pass http://127.0.0.1:7438;    # no trailing /
+}
+```
+
+Agents look at the domain's root before they look under the path. If the root answers every
+address with a page of its own, they stop there; this passes that one address on.
 
 ## Updating
 
