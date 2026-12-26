@@ -12,8 +12,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use backup_client::{Backup, Client, DUMP_TIMEOUT, Failed, Reason, Request, Status, Stored};
+use backup_client::{Client, DUMP_TIMEOUT, Done, Failed, Reason, Request, Status, Stored};
 use clap::{Parser, Subcommand};
+use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use tokio::sync::Mutex;
 use tracing_subscriber::EnvFilter;
@@ -22,6 +23,7 @@ use dump::Postgres;
 use local::Local;
 use retention::Limits;
 
+mod data;
 mod dump;
 mod local;
 mod restore;
@@ -30,6 +32,8 @@ mod retention;
 const PORT: u16 = 7439;
 /// The last failure, kept next to the backups so a restart remembers it.
 const FAILURE_FILE: &str = ".last-failure.json";
+/// When the newest backup was last found up to date, likewise.
+const UNCHANGED_FILE: &str = ".unchanged.json";
 
 #[derive(Parser)]
 #[command(about)]
@@ -44,7 +48,11 @@ enum Command {
     Serve,
     /// Ask the running manager for a backup, and wait for it:
     /// `podman exec exchequer-backup-manager exchequer-backup-manager backup`.
-    Backup,
+    Backup {
+        /// Keep it even if nothing changed since the newest one.
+        #[arg(long)]
+        always: bool,
+    },
     /// Restore a backup into the database `PGDATABASE` names, which must be
     /// empty. Needs no running manager. `deploy/restore` does it all.
     Restore {
@@ -74,13 +82,20 @@ async fn main() -> ExitCode {
                 .init();
             serve().await
         }
-        Command::Backup => match here().backup(Reason::Manual).await {
-            Ok(b) => {
-                println!("wrote {}", b.file);
-                Ok(())
-            }
-            Err(e) => Err(e.to_string()),
-        },
+        Command::Backup { always } => {
+            let done = if always {
+                here().backup_always(Reason::Manual).await
+            } else {
+                here().backup(Reason::Manual).await
+            };
+            done.map_err(|e| e.to_string()).map(|d| {
+                if d.skipped {
+                    println!("nothing changed since {}", d.backup.file);
+                } else {
+                    println!("wrote {}", d.backup.file);
+                }
+            })
+        }
         Command::Restore {
             replace,
             file,
@@ -131,8 +146,18 @@ struct Manager {
     local: Local,
     failure_file: PathBuf,
     last_failure: std::sync::Mutex<Option<Failed>>,
+    unchanged_file: PathBuf,
+    unchanged: std::sync::Mutex<Option<Unchanged>>,
     /// Held while dumping: one at a time.
     dumping: Mutex<()>,
+}
+
+/// The database held the same data as this backup, then.
+#[derive(Clone, Serialize, Deserialize)]
+struct Unchanged {
+    file: String,
+    #[serde(with = "time::serde::rfc3339")]
+    at: OffsetDateTime,
 }
 
 async fn serve() -> Result<(), String> {
@@ -147,9 +172,9 @@ async fn serve() -> Result<(), String> {
         max_bytes: u64::from(setting("EXCHEQUER_BACKUP_MAX_SIZE_GB", 10)?) * 1_000_000_000,
     };
     let failure_file = dir.join(FAILURE_FILE);
-    let last_failure = std::fs::read(&failure_file)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok());
+    let last_failure = recall(&failure_file);
+    let unchanged_file = dir.join(UNCHANGED_FILE);
+    let unchanged = recall(&unchanged_file);
     let manager = Arc::new(Manager {
         postgres: Postgres {
             passfile: dump::passfile()?,
@@ -157,6 +182,8 @@ async fn serve() -> Result<(), String> {
         local: Local::new(dir, limits, OffsetDateTime::now_utc()),
         failure_file,
         last_failure: std::sync::Mutex::new(last_failure),
+        unchanged_file,
+        unchanged: std::sync::Mutex::new(unchanged),
         dumping: Mutex::new(()),
     });
     if let Err(e) = manager.local.tidy() {
@@ -183,6 +210,21 @@ async fn serve() -> Result<(), String> {
     }
 }
 
+/// What [`note`] wrote; `None` if it's missing or damaged.
+fn recall<T: serde::de::DeserializeOwned>(file: &Path) -> Option<T> {
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
+/// Writes it for the next start. On a full drive this fails; it's still in
+/// memory.
+fn note(file: &Path, what: &impl Serialize) {
+    if let Ok(json) = serde_json::to_vec(what)
+        && let Err(e) = std::fs::write(file, json)
+    {
+        tracing::warn!(error = %e, file = %file.display(), "can't write");
+    }
+}
+
 /// A whole number, at least 1.
 fn setting(name: &str, default: u32) -> Result<u32, String> {
     match std::env::var(name) {
@@ -196,14 +238,15 @@ fn setting(name: &str, default: u32) -> Result<u32, String> {
 
 async fn backup(State(m): State<Arc<Manager>>, Json(r): Json<Request>) -> Response {
     // On its own task: it finishes even if whoever asked stops waiting.
-    let done = tokio::spawn(async move { m.backup(r.reason).await }).await;
+    let reason = r.reason;
+    let done = tokio::spawn(async move { m.backup(&r).await }).await;
     match done {
-        Ok(Ok(b)) => Json(b).into_response(),
+        Ok(Ok(d)) => Json(d).into_response(),
         Ok(Err(f)) => (StatusCode::INTERNAL_SERVER_ERROR, Json(f)).into_response(),
         Err(e) => {
             let f = Failed {
                 at: OffsetDateTime::now_utc(),
-                reason: r.reason,
+                reason,
                 error: e.to_string(),
             };
             (StatusCode::INTERNAL_SERVER_ERROR, Json(f)).into_response()
@@ -219,6 +262,13 @@ async fn status(State(m): State<Arc<Manager>>) -> Response {
                 count: all.len() as u64,
                 bytes: all.iter().map(|b| b.bytes).sum(),
                 newest: all.first().cloned(),
+                unchanged_at: m
+                    .unchanged
+                    .lock()
+                    .expect("not poisoned")
+                    .as_ref()
+                    .filter(|u| all.first().is_some_and(|b| b.file == u.file))
+                    .map(|u| u.at),
                 last_failure: m.last_failure.lock().expect("not poisoned").clone(),
                 max_age_days: limits.max_age_days,
                 max_bytes: limits.max_bytes,
@@ -235,9 +285,12 @@ async fn status(State(m): State<Arc<Manager>>) -> Response {
 }
 
 impl Manager {
-    async fn backup(&self, reason: Reason) -> Result<Backup, Failed> {
+    async fn backup(&self, r: &Request) -> Result<Done, Failed> {
+        let reason = r.reason;
+        // Servers don't ask for it by name.
+        let always = r.always || reason == Reason::Migration;
         let _one = self.dumping.lock().await;
-        let made = tokio::time::timeout(DUMP_TIMEOUT, self.dump(reason))
+        let made = tokio::time::timeout(DUMP_TIMEOUT, self.dump(reason, always))
             .await
             .unwrap_or_else(|_| {
                 Err(format!(
@@ -246,12 +299,21 @@ impl Manager {
                 ))
             });
         match made {
-            Ok(b) => {
-                tracing::info!(file = b.file, bytes = b.bytes, ?reason, "backed up");
+            Ok(d) => {
+                if d.skipped {
+                    tracing::info!(newest = d.backup.file, ?reason, "nothing changed");
+                } else {
+                    tracing::info!(
+                        file = d.backup.file,
+                        bytes = d.backup.bytes,
+                        ?reason,
+                        "backed up"
+                    );
+                }
                 if let Err(e) = self.local.expire(OffsetDateTime::now_utc()) {
                     tracing::error!(error = %e, "can't delete old backups");
                 }
-                Ok(b)
+                Ok(d)
             }
             Err(error) => {
                 tracing::error!(error, ?reason, "backup failed");
@@ -260,22 +322,20 @@ impl Manager {
                     reason,
                     error,
                 };
-                // On a full drive this fails too; it's still in memory.
-                if let Ok(json) = serde_json::to_vec(&failed)
-                    && let Err(e) = std::fs::write(&self.failure_file, json)
-                {
-                    tracing::warn!(error = %e, "can't record the failure");
-                }
+                note(&self.failure_file, &failed);
                 *self.last_failure.lock().expect("not poisoned") = Some(failed.clone());
                 Err(failed)
             }
         }
     }
 
-    async fn dump(&self, reason: Reason) -> Result<Backup, String> {
+    /// Dumps the database. Unless `always`, the dump is dropped if the newest
+    /// backup holds the same data.
+    async fn dump(&self, reason: Reason, always: bool) -> Result<Done, String> {
         // Names are by the second, and this backup must be the newest.
         let newest = self.local.list().map_err(|e| e.to_string())?;
-        if let Some(b) = newest.first()
+        let newest = newest.into_iter().next();
+        if let Some(b) = &newest
             && b.at.unix_timestamp() == OffsetDateTime::now_utc().unix_timestamp()
         {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
@@ -289,9 +349,41 @@ impl Manager {
                 .map_err(|e| format!("can't write to the backup directory: {e}"))?,
         );
         self.postgres.dump(&partial.0).await?;
+        if !always
+            && let Some(newest) = newest.filter(|b| b.schema == schema)
+            && self.same(&partial.0, &self.local.path(&newest)).await?
+        {
+            let unchanged = Unchanged {
+                file: newest.file.clone(),
+                at,
+            };
+            note(&self.unchanged_file, &unchanged);
+            *self.unchanged.lock().expect("not poisoned") = Some(unchanged);
+            return Ok(Done {
+                backup: newest,
+                skipped: true,
+            });
+        }
         self.local
             .keep(&partial.0)
+            .map(|backup| Done {
+                backup,
+                skipped: false,
+            })
             .map_err(|e| format!("can't store the backup: {e}"))
+    }
+
+    /// Whether a new dump and the newest backup hold the same data. Not if
+    /// that backup can't be read: then the new one is needed.
+    async fn same(&self, new: &Path, newest: &Path) -> Result<bool, String> {
+        let new = self.postgres.data(new).await?;
+        match self.postgres.data(newest).await {
+            Ok(old) => Ok(old == new),
+            Err(error) => {
+                tracing::warn!(error, file = %newest.display(), "can't read the newest backup");
+                Ok(false)
+            }
+        }
     }
 }
 

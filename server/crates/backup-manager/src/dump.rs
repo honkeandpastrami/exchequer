@@ -5,8 +5,12 @@ use std::fs::File;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 
+use tokio::io::{AsyncReadExt, BufReader};
 use tokio::process::Command;
+
+use crate::data::Data;
 
 /// The password file for libpq, made from the one named by `PGPASSWORD_FILE`
 /// (a podman secret): the password is never in the environment or on a
@@ -93,6 +97,27 @@ impl Postgres {
         self.run("pg_restore", &["--list", file]).await.map(drop)
     }
 
+    /// The data in the dump `file`.
+    pub async fn data(&self, file: &Path) -> Result<Data, String> {
+        let mut child = self
+            .command("pg_restore")
+            .args(["--data-only", "--file=-"])
+            .arg(file)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("can't run pg_restore: {e}"))?;
+        let script = BufReader::new(child.stdout.take().expect("piped"));
+        let mut stderr = child.stderr.take().expect("piped");
+        let mut said = Vec::new();
+        let (data, _) = tokio::join!(Data::read(script), stderr.read_to_end(&mut said));
+        let status = child.wait().await.map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err(failure("pg_restore", status, &said));
+        }
+        data.map_err(|e| format!("can't read {}: {e}", file.display()))
+    }
+
     /// Drops the database, if it's there, and creates it again. Refused while
     /// anything (the server) is connected to it.
     pub async fn recreate(&self, database: &str) -> Result<(), String> {
@@ -133,27 +158,40 @@ impl Postgres {
             .await
     }
 
-    async fn run(&self, program: &str, args: &[&str]) -> Result<String, String> {
+    fn command(&self, program: &str) -> Command {
         let mut command = Command::new(program);
-        command.args(args).env("LC_ALL", "C").kill_on_drop(true);
+        command
+            .env("LC_ALL", "C")
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true);
         if let Some(p) = &self.passfile {
             command.env("PGPASSFILE", p);
         }
-        let out = command
-            .stdin(std::process::Stdio::null())
+        command
+    }
+
+    async fn run(&self, program: &str, args: &[&str]) -> Result<String, String> {
+        let out = self
+            .command(program)
+            .args(args)
             .output()
             .await
             .map_err(|e| format!("can't run {program}: {e}"))?;
         if out.status.success() {
             return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
         }
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        let said: String = stderr.trim().chars().take(1000).collect();
-        Err(if said.is_empty() {
-            format!("{program}: {}", out.status)
-        } else {
-            said
-        })
+        Err(failure(program, out.status, &out.stderr))
+    }
+}
+
+/// Why a program failed: what it said, if anything.
+fn failure(program: &str, status: ExitStatus, stderr: &[u8]) -> String {
+    let stderr = String::from_utf8_lossy(stderr);
+    let said: String = stderr.trim().chars().take(1000).collect();
+    if said.is_empty() {
+        format!("{program}: {status}")
+    } else {
+        said
     }
 }
 

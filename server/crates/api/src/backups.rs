@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::Response;
-use backup_client::{Client, Reason};
+use backup_client::{Client, Done, Reason};
 use serde::Serialize;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -106,7 +106,10 @@ impl Backups {
             };
             match made.await {
                 Ok(None) => {}
-                Ok(Some(b)) => {
+                Ok(Some(d)) if d.skipped => {
+                    tracing::info!(newest = d.backup.file, reason = ?w.reason, "nothing to back up");
+                }
+                Ok(Some(Done { backup: b, .. })) => {
                     tracing::info!(file = b.file, bytes = b.bytes, reason = ?w.reason, "backed up");
                 }
                 Err(error) => {
@@ -178,22 +181,24 @@ impl Inner {
         }
     }
 
-    /// Whether anything changed since the newest backup.
+    /// Whether anything changed since the newest backup, or since it was last
+    /// found up to date. The manager decides whether it counts.
     async fn unsaved(&self, pool: &PgPool) -> Result<bool, String> {
         let status = self.client.status().await.map_err(|e| e.to_string())?;
-        unsaved_since(pool, status.local.newest.map(|b| b.at))
+        unsaved_since(pool, status.local.covers())
             .await
             .map(|at| at.is_some())
             .map_err(|e| e.to_string())
     }
 }
 
-/// When the first change that isn't in the backup made at `newest` was made.
+/// When the first change after `covered`, when everything was backed up, was
+/// made.
 async fn unsaved_since(
     pool: &PgPool,
-    newest: Option<OffsetDateTime>,
+    covered: Option<OffsetDateTime>,
 ) -> Result<Option<OffsetDateTime>, sqlx::Error> {
-    store::audit::first_change(pool, newest.map(|at| at - OVERLAP)).await
+    store::audit::first_change(pool, covered.map(|at| at - OVERLAP)).await
 }
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -224,6 +229,10 @@ pub struct LastBackup {
     #[serde(with = "time::serde::rfc3339")]
     at: OffsetDateTime,
     bytes: u64,
+    /// When a later one was last skipped, because the data was still the
+    /// same.
+    #[serde(with = "time::serde::rfc3339::option")]
+    unchanged_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -302,12 +311,12 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
             return Ok(nothing(BackupState::Unreachable, Some(failure)));
         }
     };
-    let newest = local.newest.as_ref();
-    let unsaved_since = unsaved_since(&state.pool, newest.map(|b| b.at)).await?;
+    let covered = local.covers();
+    let unsaved_since = unsaved_since(&state.pool, covered).await?;
     let blocked = local
         .last_failure
         .as_ref()
-        .is_some_and(|f| f.reason == Reason::Migration && newest.is_none_or(|b| b.at < f.at));
+        .is_some_and(|f| f.reason == Reason::Migration && covered.is_none_or(|at| at < f.at));
     let state = if blocked {
         BackupState::UpgradeBlocked
     } else if unsaved_since.is_some_and(|at| now - at > OVERDUE) {
@@ -324,6 +333,7 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
         last_backup: local.newest.map(|b| LastBackup {
             at: b.at,
             bytes: b.bytes,
+            unchanged_at: local.unchanged_at,
         }),
         last_failure: local.last_failure.map(|f| BackupFailure {
             at: f.at,

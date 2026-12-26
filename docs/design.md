@@ -519,6 +519,9 @@ commands are in `deploy/README.md`.
   changes have stopped for an hour ([`backups.rs`](../server/crates/api/src/backups.rs)).
 - **The backup manager,** its own container, makes, stores and expires them; the server
   can't delete one. A dump's name has its time, database version and release.
+- **Nothing new, no backup:** a dump with the same data as the newest is dropped, except
+  before migrations. The audit log and sign-ins don't count
+  ([`data.rs`](../server/crates/backup-manager/src/data.rs)).
 - **Limits:** an age and a total size
   ([`retention.rs`](../server/crates/backup-manager/src/retention.rs)).
 - **Failing backups** show on every page of the web app; Setup → Backups has the details.

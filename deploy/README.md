@@ -186,6 +186,8 @@ Before the database holds anything real, rehearse a backup and a restore once:
 
 The server asks the backup manager for one before an upgrade's migrations, after a
 settlement is closed or files are imported, and once other changes have stopped for an hour.
+If the data is the same as in the newest backup, no new one is kept, except before an
+upgrade; the audit log and sign-ins don't count as data.
 Each is one file, `exchequer-<UTC time>-v<database version>-<release>.dump` (`pg_dump` custom
 format), with the release that last ran on the database, and `-migration` before `.dump` if it
 was made before migrations. Older ones have no release.
@@ -204,6 +206,8 @@ The web app warns on every page when backups fail; Setup → Backups says why, a
 ```sh
 podman exec exchequer-backup-manager exchequer-backup-manager backup
 ```
+
+With `--always` at the end, it's kept even if nothing changed.
 
 ### Moving from the backup timer
 
@@ -261,7 +265,7 @@ one a week stays. To keep them all, copy the directory first.
    ```sh
    systemctl --user daemon-reload
    systemctl --user restart exchequer-server.service    # starts the manager too
-   podman exec exchequer-backup-manager exchequer-backup-manager backup
+   podman exec exchequer-backup-manager exchequer-backup-manager backup --always
    ```
 
 It worked if the last command prints `wrote exchequer-….dump` and Setup → Backups says

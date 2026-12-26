@@ -8774,6 +8774,14 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "unchanged_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When a later one was last skipped, because the data was still the\nsame."
           }
         }
       },

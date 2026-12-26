@@ -221,7 +221,7 @@ impl Upgrade {
         }
         tracing::info!("backing up before the upgrade");
         match manager.backup(Reason::Migration).await {
-            Ok(b) => Ok(b.file),
+            Ok(d) => Ok(d.backup.file),
             Err(e) => Err(Failure::Now(Why::Backup, e.to_string())),
         }
     }

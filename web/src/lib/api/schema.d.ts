@@ -2163,6 +2163,12 @@ export interface components {
 			at: string;
 			/** Format: int64 */
 			bytes: number;
+			/**
+			 * Format: date-time
+			 * @description When a later one was last skipped, because the data was still the
+			 *     same.
+			 */
+			unchanged_at?: string | null;
 		};
 		/** @description The balance the bank reported at the end of the statement. */
 		LedgerBalance: {

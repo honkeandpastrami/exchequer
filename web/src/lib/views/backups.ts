@@ -46,7 +46,13 @@ export const MOVING =
 
 /** Whether the last failure still stands: no backup has worked since. */
 export const current = (s: BackupStatus): boolean =>
-	!!s.last_failure && (!s.last_backup || new Date(s.last_backup.at) < new Date(s.last_failure.at));
+	!!s.last_failure &&
+	(!s.last_backup ||
+		new Date(s.last_backup.unchanged_at ?? s.last_backup.at) < new Date(s.last_failure.at));
+
+/** Whether a later backup was skipped, as the last one still holds everything. */
+export const upToDate = (s: BackupStatus): boolean =>
+	!!s.last_backup?.unchanged_at && !s.unsaved_since;
 
 const DAY = 86_400_000;
 
