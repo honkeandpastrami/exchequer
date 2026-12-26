@@ -19,8 +19,11 @@
 	} = $props();
 
 	const why = $derived(`${suggesterName(suggestion.suggester)}: ${suggestion.reason}`);
+	// What sent the file told its account: there's no confidence to show.
 	const text = $derived(
-		`${compact ? '' : `${sourceNames[suggestion.suggester.kind]} `}${percent(suggestion.confidence)}`
+		suggestion.suggester.kind === 'agent'
+			? suggestion.suggester.name
+			: `${compact ? '' : `${sourceNames[suggestion.suggester.kind]} `}${percent(suggestion.confidence)}`
 	);
 
 	const uid = $props.id();
@@ -112,6 +115,9 @@
 	}
 	.match {
 		--hue: var(--color-suggest-match);
+	}
+	.agent {
+		--hue: var(--color-suggest-agent);
 	}
 	.unsure {
 		background: transparent;

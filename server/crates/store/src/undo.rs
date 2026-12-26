@@ -1,8 +1,8 @@
 //! Undo (design §3.1). An operation is everything one request changed: the
 //! audit log entries and deleted rows (kept by triggers, see migration 0032)
 //! written in one database transaction, which `xact` names. The history is
-//! the recent operations that deleted something or edited a transaction or an
-//! opening balance; undoing one puts back what it removed. After the undo
+//! the recent operations that deleted something, edited a transaction or an
+//! opening balance, or committed an import; undoing one puts back what it removed. After the undo
 //! window, what was kept to undo is erased.
 
 use sqlx::{PgConnection, PgExecutor};
@@ -19,14 +19,15 @@ pub struct Entry {
     pub action: String,
     pub entity: String,
     pub entity_id: Uuid,
-    /// The user whose token made it; `None` for the server itself.
-    pub user_name: Option<String>,
+    /// The token that made it; `None` for the server itself.
+    pub token_id: Option<Uuid>,
     pub before: Option<serde_json::Value>,
     pub after: Option<serde_json::Value>,
 }
 
 /// The operations in the history, newest first: made since `since`, that
-/// deleted a row or edited a transaction or an opening balance, touching
+/// deleted a row, edited a transaction or an opening balance, or committed an
+/// import, touching
 /// `entity_id` if given, and before the operation whose newest entry is
 /// `before` if given.
 pub async fn operations(
@@ -45,6 +46,7 @@ pub async fn operations(
                    OR bool_or(a.entity = 'account' AND a.action = 'update'
                               AND a.before->'opening_balances'
                                   IS DISTINCT FROM a.after->'opening_balances')
+                   OR bool_or(a.entity = 'staged_import' AND a.before->>'committed' = 'true')
                    OR EXISTS (SELECT 1 FROM deleted_row d WHERE d.xact = a.xact))
               AND ($2::uuid IS NULL OR bool_or(a.entity_id = $2))
               AND ($3::uuid IS NULL OR max(a.id::text) < $3::text)
@@ -60,17 +62,19 @@ pub async fn operations(
     Ok(rows.into_iter().map(|r| (r.xact, r.last)).collect())
 }
 
-/// Every entry of these operations, oldest first.
+/// Every entry of these operations, oldest first; of a committed import, not
+/// what it added (its import batch has that).
 pub async fn entries(db: impl PgExecutor<'_>, xacts: &[i64]) -> Result<Vec<Entry>, sqlx::Error> {
     sqlx::query_as!(
         Entry,
-        r#"SELECT a.id, a.xact, a.at, a.action, a.entity, a.entity_id,
-                  u.name AS "user_name?", a.before, a.after
-           FROM audit_log a
-           LEFT JOIN api_token t ON t.id = a.token_id
-           LEFT JOIN app_user u ON u.id = t.user_id
-           WHERE a.xact = ANY($1)
-           ORDER BY a.id"#,
+        "SELECT a.id, a.xact, a.at, a.action, a.entity, a.entity_id, a.token_id, a.before, a.after
+         FROM audit_log a
+         WHERE a.xact = ANY($1)
+           AND NOT (a.action = 'create'
+                    AND EXISTS (SELECT 1 FROM audit_log i
+                                WHERE i.xact = a.xact AND i.entity = 'staged_import'
+                                  AND i.before->>'committed' = 'true'))
+         ORDER BY a.id",
         xacts,
     )
     .fetch_all(db)
@@ -84,19 +88,15 @@ pub struct Undone {
     /// The operation that undid it.
     pub undo_xact: i64,
     pub at: OffsetDateTime,
-    pub user_name: Option<String>,
+    pub token_id: Option<Uuid>,
 }
 
 /// Which of these operations were undone, or undid another.
 pub async fn undone(db: impl PgExecutor<'_>, xacts: &[i64]) -> Result<Vec<Undone>, sqlx::Error> {
     sqlx::query_as!(
         Undone,
-        r#"SELECT o.xact AS "xact!", o.undo_xact AS "undo_xact!", o.at AS "at!",
-                  u.name AS "user_name?"
-           FROM undone_op o
-           LEFT JOIN api_token t ON t.id = o.token_id
-           LEFT JOIN app_user u ON u.id = t.user_id
-           WHERE o.xact = ANY($1) OR o.undo_xact = ANY($1)"#,
+        "SELECT xact, undo_xact, at, token_id FROM undone_op
+         WHERE xact = ANY($1) OR undo_xact = ANY($1)",
         xacts,
     )
     .fetch_all(db)

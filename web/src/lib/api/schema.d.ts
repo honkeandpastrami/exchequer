@@ -409,10 +409,10 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * The history: recent operations that deleted something or edited a
-		 *     transaction or an opening balance, newest first, each with everything it
-		 *     changed and whether it can be undone. Operations older than the undo
-		 *     window aren't listed.
+		 * The history: recent operations that deleted something, edited a
+		 *     transaction or an opening balance, or committed an import, newest first,
+		 *     each with who did it, everything it changed and whether it can be undone.
+		 *     Operations older than the undo window aren't listed.
 		 */
 		get: operations['history_list'];
 		put?: never;
@@ -2030,7 +2030,7 @@ export interface components {
 			/** @description What the household owes each person for the month. */
 			stipends: components['schemas']['PartyAmount'][];
 		};
-		Import: {
+		Import: components['schemas']['Who'] & {
 			/** Format: date-time */
 			created_at: string;
 			file_name?: string | null;
@@ -2420,12 +2420,13 @@ export interface components {
 			date: string;
 		};
 		/** @description Everything one request changed. */
-		Operation: {
+		Operation: components['schemas']['Who'] & {
 			/** Format: date-time */
 			at: string;
-			/** @description The user whose token made it; absent for the server itself. */
-			by?: string | null;
-			/** @description In the order they were made. */
+			/**
+			 * @description In the order they were made. For a committed import, only the
+			 *     `staged_import`: `after` has its import batch, which has what it added.
+			 */
 			changes: components['schemas']['Change'][];
 			/**
 			 * Format: int64
@@ -2442,6 +2443,7 @@ export interface components {
 			 */
 			undoes?: number | null;
 			undone?: components['schemas']['UndoneBy'] | null;
+			uploaded?: components['schemas']['Who'] | null;
 		};
 		/** @description One page of the history, newest first. */
 		OperationPage: {
@@ -2580,7 +2582,7 @@ export interface components {
 		};
 		/** @description One page of results. */
 		Page_Import: {
-			items: {
+			items: (components['schemas']['Who'] & {
 				/** Format: date-time */
 				created_at: string;
 				file_name?: string | null;
@@ -2591,7 +2593,7 @@ export interface components {
 				id: string;
 				readiness: components['schemas']['Readiness'];
 				statements: components['schemas']['StagedStatement'][];
-			}[];
+			})[];
 			/** @description Pass as `cursor` to get the next page; absent on the last page. */
 			next_cursor?: string | null;
 		};
@@ -3508,7 +3510,7 @@ export interface components {
 		 * @description Which level of the suggestion stack made a suggestion (docs/ai.md).
 		 * @enum {string}
 		 */
-		SuggesterKind: 'rule' | 'local' | 'remote' | 'match';
+		SuggesterKind: 'rule' | 'local' | 'remote' | 'match' | 'agent';
 		Tag: {
 			/** Format: uuid */
 			id: string;
@@ -3644,10 +3646,9 @@ export interface components {
 			statement: number;
 		};
 		/** @description An undo, done or of another operation. */
-		UndoneBy: {
+		UndoneBy: components['schemas']['Who'] & {
 			/** Format: date-time */
 			at: string;
-			by?: string | null;
 		};
 		/**
 		 * @description A split the settlement couldn't value: neither leg is in USD, and no
@@ -3757,6 +3758,16 @@ export interface components {
 			schema: number;
 			/** @description Server version. */
 			version: string;
+		};
+		/** @description Who did something: a user, or what acts for them. */
+		Who: {
+			/** @description The user; absent for the server itself. */
+			by?: string | null;
+			/**
+			 * @description What acted for them, by the name it goes by: an AI agent, or a
+			 *     script's token. Absent if they did it in person.
+			 */
+			via?: string | null;
 		};
 		Window: {
 			/** Format: date */
@@ -5587,7 +5598,7 @@ export interface operations {
 				 * @description The account the file is for, if the client knows: used when the file
 				 *     names none (a CSV) or a number no account has. Without it, such a
 				 *     statement waits for its account in review. Refused for a file with
-				 *     several statements.
+				 *     several statements. From an AI agent, it's a suggestion to confirm.
 				 */
 				account_id?: string;
 				/** @description The file's name, to recognize the import by. */

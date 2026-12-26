@@ -99,7 +99,7 @@ valuation needs one it lacks (§3.4); **bank files** the user downloads and a cl
 | **Price** | `1 BASE = rate QUOTE` on a date, entered by hand or fetched from a source (§3.4) |
 | **BalanceCheck** | What the bank says an account held on a date (§7.1) |
 | **ImportBatch / staged import** | The import workflow's state (§6) |
-| **AuditLog** | Append-only history of which token changed what, each entity before and after. With the rows deletes removed, History undoes from it for [`EXCHEQUER_UNDO_DAYS`](../server/crates/server/src/config.rs) |
+| **AuditLog** | Append-only history of which token changed what, each entity before and after. With the rows deletes removed, History shows who changed what and undoes it for [`EXCHEQUER_UNDO_DAYS`](../server/crates/server/src/config.rs) |
 | **User / Passkey / Token** | Who signs in, how, and the credentials clients use (§10) |
 
 ### 3.2 There are no transaction types
@@ -702,7 +702,8 @@ to sign in) only because a request needs it, possibly finishing after the reques
 - **Tools are calls to the API**, made in-process on the same router, so they can't disagree
   with it. They give and take names, not IDs ([`mcp.rs`](../server/crates/api/src/mcp.rs)).
 - **Tools never destroy.** They read, and may prepare things for review; they don't edit,
-  delete or commit. Approving an agent covers every tool, later ones included.
+  delete or commit. A file an agent sends is an ordinary staged import (§6), its account a
+  suggestion, kept once however often it's sent. Approving an agent covers every tool, later ones included.
 - **No version but the release's.** A tool's name keeps its meaning; removing one, or
   requiring a new input, is a major release. The tools are committed as
   [`api/mcp.json`](../api/mcp.json), generated from the code, and CI checks they agree.

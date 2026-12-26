@@ -32,7 +32,7 @@ review and commit treat a row are in [`import.md`](import.md).
 | **Potential transfer match** | A staged row that could be a row's other side ([`import.md` §6.4](import.md#64-transfers)) |
 | **Suggestion** | A proposed value for a label, with a confidence and a reason, made by a suggester |
 | **Suggester** | The exact system that made a suggestion: its level, name, version and what identifies it |
-| **Level** | Where a suggestion comes from: `local`, `remote`, or `match` (matching); `rule`, a script the household wrote, in past imports only |
+| **Level** | Where a suggestion comes from: `local`, `remote`, `match` (matching), or `agent` (an AI agent, for the account of a file it sent); `rule`, a script the household wrote, in past imports only |
 | **Confident** | At or above [`CONFIDENT`](../server/crates/suggest/src/params.rs) |
 | **Certain** | At [`CERTAIN`](../server/crates/suggest/src/params.rs): short of it, a row or statement is `unconfirmed` |
 | **Fact** | A label already settled for a row, by you or by a confident suggestion, given to a level |

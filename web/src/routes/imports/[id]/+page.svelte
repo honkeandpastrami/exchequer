@@ -21,6 +21,7 @@
 	import Tags from '#lib/components/Tags.svelte';
 	import TransactionRow from '#lib/components/TransactionRow.svelte';
 	import Values from '#lib/components/Values.svelte';
+	import Who from '#lib/components/Who.svelte';
 	import { dayName, stampName } from '#lib/dates.ts';
 	import { negate } from '#lib/money.ts';
 	import { hashQuery } from '#lib/query.ts';
@@ -398,7 +399,7 @@
 	{@const i = imp}
 	{@const line = commitLine(i.readiness)}
 	<h1 class="file">{name}</h1>
-	<p class="muted uploaded">Uploaded {stampName(i.created_at)}</p>
+	<p class="muted uploaded">Uploaded {stampName(i.created_at)} by <Who who={i} /></p>
 
 	<Section label="Import" tag="section">
 		{#snippet children(look)}

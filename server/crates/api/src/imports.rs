@@ -29,6 +29,7 @@ use store::imports::{
     CONFIDENT, Fingerprint, ImportRow, ImportedRow, Matchable, NearCandidate, Outcome, RowKey,
     RowRow, StagedSplit, StatementRow, StatusUpdate, SuggesterRow, SuggestionRow,
 };
+use store::tokens::Access;
 use time::{Date, OffsetDateTime};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -37,7 +38,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::Principal;
-use crate::common::{audit, nullable, write_error};
+use crate::common::{Actors, Who, audit, nullable, write_error};
 use crate::conventions::{IfMatch, Page, PageParams, etag};
 use crate::problem::{Json, Path, Problem, Query};
 use crate::suggestions;
@@ -299,6 +300,8 @@ pub enum SuggesterKind {
     Remote,
     /// Matching: what's already in the ledger or other staged files.
     Match,
+    /// The AI agent that sent the file, `name`d as it calls itself.
+    Agent,
 }
 
 /// The exact system that made a suggestion.
@@ -325,6 +328,7 @@ impl TryFrom<SuggesterRow> for Suggester {
                 "local" => SuggesterKind::Local,
                 "remote" => SuggesterKind::Remote,
                 "match" => SuggesterKind::Match,
+                "agent" => SuggesterKind::Agent,
                 _ => return Err(Problem::internal()),
             },
             name: r.name,
@@ -386,6 +390,9 @@ pub struct Import {
     format: FileFormat,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
+    /// Who uploaded it.
+    #[serde(flatten)]
+    who: Who,
     statements: Vec<StagedStatement>,
     readiness: Readiness,
     #[serde(skip)]
@@ -756,7 +763,7 @@ pub struct UploadParams {
     /// The account the file is for, if the client knows: used when the file
     /// names none (a CSV) or a number no account has. Without it, such a
     /// statement waits for its account in review. Refused for a file with
-    /// several statements.
+    /// several statements. From an AI agent, it's a suggestion to confirm.
     account_id: Option<Uuid>,
     /// The file's name, to recognize the import by.
     file_name: Option<String>,
@@ -841,6 +848,7 @@ async fn output(db: &mut PgConnection, imports: Vec<ImportRow>) -> Result<Vec<Im
             .filter_map(|(_, s)| s.suggestion.as_ref().map(|a| a.suggester_id)),
     )
     .await?;
+    let actors = Actors::load(db, imports.iter().map(|i| i.token_id)).await?;
     let mut out = Vec::with_capacity(imports.len());
     for i in imports {
         let all = store::imports::rows(&mut *db, i.id, None, None, None, i64::MAX).await?;
@@ -895,6 +903,7 @@ async fn output(db: &mut PgConnection, imports: Vec<ImportRow>) -> Result<Vec<Im
             file_sha256: i.file_sha256,
             format: format_of(&i.format)?,
             created_at: i.created_at,
+            who: actors.who(i.token_id),
             statements,
             readiness,
             version: i.version,
@@ -1839,10 +1848,7 @@ async fn resolve(
         None => None,
     };
     match (found, given) {
-        (Some(f), Some(g)) if f != g => Err(Problem::invalid(format!(
-            "the file's account number {} belongs to another account",
-            number.map(ToString::to_string).unwrap_or_default()
-        ))),
+        (Some(f), Some(g)) if f != g => Err(another_account(number)),
         (Some(f), _) => Ok(Some(f)),
         (None, Some(g)) => {
             store::accounts::get(&mut *db, g, false)
@@ -1855,6 +1861,34 @@ async fn resolve(
         }
         (None, None) => Ok(None),
     }
+}
+
+fn another_account(number: Option<&AccountNumber>) -> Problem {
+    Problem::invalid(format!(
+        "the file's account number {} belongs to another account",
+        number.map(ToString::to_string).unwrap_or_default()
+    ))
+}
+
+/// The account an agent says its file is for, as a suggestion: enough to
+/// work its rows out against, for a person to confirm.
+async fn agents_word(
+    db: &mut PgConnection,
+    principal: Principal,
+    account: Uuid,
+) -> Result<store::imports::AccountSuggestion, Problem> {
+    store::accounts::get(&mut *db, account, false)
+        .await?
+        .ok_or_else(|| Problem::invalid("account_id: no such account"))?;
+    let token = principal.actor().map(|t| *t.as_uuid());
+    let name = Actors::load(db, [token]).await?.who(token).via;
+    let name = name.ok_or_else(Problem::internal)?;
+    Ok(store::imports::AccountSuggestion {
+        account_id: account,
+        suggester_id: store::imports::suggester(db, "agent", &name, "1", &json!({})).await?,
+        confidence: CONFIDENT,
+        reason: "it sent the file for this account".to_owned(),
+    })
 }
 
 // ------------------------------------------------------------ Handlers ----
@@ -1999,7 +2033,20 @@ async fn upload(
                 tags: Vec::new(),
             });
         }
-        let account_id = resolve(&mut tx, s.account.as_ref(), p.account_id).await?;
+        // An agent's word for the account is a suggestion: picking one is
+        // for a person, and changes the account (its numbers).
+        let (given, sent_for) = match principal.door {
+            Access::Api => (p.account_id, None),
+            Access::Mcp => (None, p.account_id),
+        };
+        let account_id = resolve(&mut tx, s.account.as_ref(), given).await?;
+        let suggestion = match (account_id, sent_for) {
+            (Some(own), Some(a)) if own != a => {
+                return Err(another_account(s.account.as_ref()));
+            }
+            (None, Some(a)) => Some(agents_word(&mut tx, principal, a).await?),
+            _ => None,
+        };
         let statement = StatementRow {
             position,
             account_number: s.account,
@@ -2012,14 +2059,22 @@ async fn upload(
             ledger_amount: s.ledger.as_ref().map(|l| l.amount.as_decimal()),
             ledger_date: s.ledger.as_ref().map(|l| l.date),
             skipped: serde_json::to_value(&skipped).map_err(|_| Problem::internal())?,
-            suggestion: None,
+            suggestion,
             confirmed: false,
         };
         store::imports::insert_statement(&mut *tx, id, &statement).await?;
         if !rows.is_empty() {
             store::imports::insert_rows(&mut *tx, id, &rows).await?;
         }
-        suggestions::account(&mut tx, &levels, id, file_name, &statement).await?;
+        match &statement.suggestion {
+            None => {
+                suggestions::account(&mut tx, &levels, id, file_name, &statement).await?;
+            }
+            told => {
+                store::imports::set_account_suggestion(&mut *tx, id, position, told.as_ref())
+                    .await?;
+            }
+        }
         restatus(&mut tx, id, position).await?;
         positions.push(position);
     }

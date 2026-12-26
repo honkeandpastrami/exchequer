@@ -8,14 +8,16 @@ use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use time::Date;
 use uuid::Uuid;
 
 use super::api::{Api, Failed, Params};
 use super::args::{
-    BalancesOf, Checks, HistoryOf, Imports, Nothing, One, Search, SettlementOf, Summary,
+    BalancesOf, Checks, HistoryOf, Imports, NewImport, Nothing, One, Search, SettlementOf, Summary,
 };
 use super::names::{Names, Of};
+use crate::imports::MAX_FILE;
 
 /// The most rows a summary answers with: past that an agent is better off
 /// asking a narrower question.
@@ -60,6 +62,15 @@ fn tool<T: JsonSchema>(name: &'static str, title: &str, description: &'static st
         )
 }
 
+/// A tool that adds something for a person to review. Asked twice, it adds it
+/// once.
+fn writes(mut tool: Tool) -> Tool {
+    if let Some(hints) = &mut tool.annotations {
+        hints.read_only_hint = Some(false);
+    }
+    tool
+}
+
 /// Every tool, in the order an agent sees them.
 pub fn list() -> Vec<Tool> {
     vec![
@@ -81,7 +92,7 @@ pub fn list() -> Vec<Tool> {
         tool::<One>(
             "get_transaction",
             "Transaction",
-            "One transaction in full, with the bank rows it came from and its recent edits.",
+            "One transaction in full, with the bank rows it came from and what changed it recently.",
         ),
         tool::<Summary>(
             "summarize_transactions",
@@ -115,11 +126,19 @@ pub fn list() -> Vec<Tool> {
             "Bank files uploaded and not yet committed, and how many rows of each need attention. \
              Ask for one by ID for those rows, with what was suggested for them.",
         ),
+        writes(tool::<NewImport>(
+            "stage_import",
+            "Send a file to Imports",
+            "Puts a bank file (OFX, QFX, QBO or CSV) in Imports, matched against what's already \
+             recorded and with suggestions. A person reviews and commits it at `review_url`; until \
+             then nothing is recorded. The answer is as from get_imports. A file already in \
+             Imports isn't added again: `already_there` says so.",
+        )),
         tool::<HistoryOf>(
             "get_history",
             "Recent changes",
-            "What was edited or deleted recently, newest first: when, by whom, and each thing \
-             before and after.",
+            "What was imported, edited or deleted recently, newest first: when, by whom (`by`, or \
+             `via` for `by` if something acted for them), and each thing before and after.",
         ),
     ]
 }
@@ -139,6 +158,7 @@ pub async fn call(api: &Api, name: &str, args: Value) -> Option<Result<Value, Fa
         "get_balance_checks" => run(args, |a| checks(api, a)).await,
         "get_settlement" => run(args, |a| settlement(api, a)).await,
         "get_imports" => run(args, |a| imports(api, a)).await,
+        "stage_import" => run(args, |a| stage(api, a)).await,
         "get_history" => run(args, |a| history(api, a)).await,
         _ => return None,
     })
@@ -516,6 +536,35 @@ async fn imports(api: &Api, a: Imports) -> Result<Value, Failed> {
     import["rows"] = rows.into();
     if let Some(c) = cursor {
         import["next_cursor"] = c.into();
+    }
+    Ok(names.rewrite(import))
+}
+
+async fn stage(api: &Api, a: NewImport) -> Result<Value, Failed> {
+    if a.content.len() > MAX_FILE {
+        let most = MAX_FILE / (1024 * 1024);
+        return Err(Failed::new(format!("the file is over {most} MiB")));
+    }
+    let names = Names::load(api).await?;
+    let account = a.account.map(|g| names.id(Of::Account, &g)).transpose()?;
+    let sha256 = crate::auth::hex(&Sha256::digest(a.content.as_bytes()));
+    let same = |i: &Value| i["file_sha256"] == sha256.as_str();
+    let there = api.all("/imports").await?.into_iter().find(same);
+    let already = there.is_some();
+    let mut import = match there {
+        Some(i) => i,
+        None => {
+            let params = Params::default()
+                .with("file_name", a.file_name)
+                .maybe("account_id", account);
+            api.upload("/imports", params, a.content).await?
+        }
+    };
+    if already {
+        import["already_there"] = true.into();
+    }
+    if let (Some(agents), Some(id)) = (&api.agents, import["id"].as_str()) {
+        import["review_url"] = agents.page(&format!("/imports/{id}")).into();
     }
     Ok(names.rewrite(import))
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
-	// History (design §3.1): recent deletes of any kind and edits of
-	// transactions and opening balances, newest first, each with Undo. What's
+	// History (design §3.1): recent deletes of any kind, edits of transactions
+	// and opening balances, each with Undo, and committed imports, newest first. What's
 	// older than the undo window is gone. `?entity=<id>` shows only what
 	// changed one thing. Upgrades (§14.3) are in it too, for good;
 	// `?upgrade=<id>` shows what one changed.
@@ -15,9 +15,11 @@
 	import Section from '#lib/components/Section.svelte';
 	import TransactionRow from '#lib/components/TransactionRow.svelte';
 	import Values from '#lib/components/Values.svelte';
+	import Who from '#lib/components/Who.svelte';
+	import { transactionsPath } from '#lib/filters.ts';
 	import { hashQuery } from '#lib/query.ts';
 	import { reference, type Reference } from '#lib/reference.ts';
-	import { rowOf, type Value } from '#lib/views/history.ts';
+	import { actsText, rowOf, type Value } from '#lib/views/history.ts';
 	import { changedRow, upgradeRow, upgradesSince } from '#lib/views/upgrades.ts';
 
 	type Operation = Schemas['Operation'];
@@ -162,7 +164,7 @@
 			<dt>{v.name}</dt>
 			<dd>
 				{#if v.from !== undefined}<span><s class="muted">{v.from}</s> →</span>{/if}
-				{v.value}
+				{#if v.who}<Who who={v.who} />{:else}{v.value}{/if}
 			</dd>
 			<dd class="aside"></dd>
 		{/each}
@@ -222,8 +224,12 @@
 	{/snippet}
 	{#snippet amount()}<Quantities items={row.amount} />{/snippet}
 	{#snippet status()}
-		<RowStatus tone={row.tone} state={row.words} words={row.words}>{row.by}</RowStatus>
-		{#if !op.undoable && !op.undone && op.not_undoable}
+		<RowStatus tone={row.tone} state={row.words} words={row.words}>
+			by <Who who={row.done.who} />, {row.done.time}{#if row.undone}; undone by <Who
+					who={row.undone.who}
+				/>, {row.undone.time}{/if}
+		</RowStatus>
+		{#if !op.undoable && !op.undone && !op.uploaded && op.not_undoable}
 			<p class="muted why">Can’t be undone: {op.not_undoable}</p>
 		{/if}
 	{/snippet}
@@ -235,6 +241,11 @@
 					{busy[op.id] ? 'Undoing…' : 'Undo'}
 				</button>
 			{/if}
+			{#if row.batch}
+				<a class="box" href={resolve(transactionsPath({ import_batch_id: row.batch }))}>
+					Transactions
+				</a>
+			{/if}
 			{#if row.transaction && !entity}
 				<a class="box" href={resolve(`/history?entity=${row.transaction}`)}>History</a>
 			{/if}
@@ -242,7 +253,7 @@
 	{/snippet}
 	{#snippet failedForm()}<Failure error={failed[op.id]} />{/snippet}
 	<TransactionRow
-		label="{row.words}: {row.title}, {row.by}"
+		label="{row.words}: {row.title}, {actsText(row)}"
 		date={row.date}
 		tone={row.tone}
 		muted={!!op.undone}

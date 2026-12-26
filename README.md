@@ -9,7 +9,7 @@ between each person and the household's shared money every month.
 - Accounts hold several currencies and securities at once, with exact decimal arithmetic
   everywhere (no floating point).
 - A SvelteKit web app, on a client generated from the OpenAPI spec.
-- An MCP server, so AI agents can answer questions from the live data.
+- An MCP server, so AI agents can answer questions from the live data and send files to import.
 
 **Docs:** [`docs/design.md`](docs/design.md) maps the pieces and links the rest.
 

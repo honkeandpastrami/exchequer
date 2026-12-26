@@ -106,7 +106,8 @@ export const sourceNames: Record<Schemas['SuggesterKind'], string> = {
 	rule: 'Rule',
 	local: 'Local AI',
 	remote: 'Remote AI',
-	match: 'Matching'
+	match: 'Matching',
+	agent: 'Uploader'
 };
 
 export type LabelState =
@@ -122,9 +123,9 @@ export function labelState(row: Schemas['StagedRow'], label: Label): LabelState 
 /** A per-mille confidence as a whole percentage. */
 export const percent = (perMille: number) => `${Math.round(perMille / 10)}%`;
 
-/** Who made a suggestion, exactly. */
+/** Who made a suggestion, exactly: what sent the file goes by its own name. */
 export const suggesterName = (s: Schemas['Suggester']) =>
-	`${sourceNames[s.kind]}: ${s.name} ${s.version}`;
+	s.kind === 'agent' ? s.name : `${sourceNames[s.kind]}: ${s.name} ${s.version}`;
 
 /**
  * The other side of a row, as shown: one of your accounts (a transfer), a

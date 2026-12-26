@@ -255,7 +255,11 @@ fn build(state: AppState, web_dir: Option<&Path>) -> Router {
             state.clone(),
             undo::expire,
         ));
-    let mcp = mcp::router(&state, v1.clone().with_state(state.clone())).layer(
+    let followed = v1.clone().layer(axum::middleware::from_fn_with_state(
+        state.clone(),
+        backups::follow,
+    ));
+    let mcp = mcp::router(&state, followed.with_state(state.clone())).layer(
         axum::middleware::from_fn_with_state(state.clone(), agents::require),
     );
     let v1 = v1
