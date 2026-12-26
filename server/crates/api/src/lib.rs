@@ -22,6 +22,7 @@ use utoipa_axum::router::OpenApiRouter;
 pub use valuation_prices::Pricing;
 
 mod accounts;
+mod adjustments;
 pub mod auth;
 mod backups;
 mod balance_checks;

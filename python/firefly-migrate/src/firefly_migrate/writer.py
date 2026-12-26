@@ -332,6 +332,7 @@ class Writer:
         return self.batches[label]
 
     def _body(self, t: PlanTransaction) -> NewTransaction:
+        # A reconciliation has none: its amount comes from the balance check.
         splits = [
             NewSplit(
                 from_=self._leg(s.from_),
@@ -340,7 +341,7 @@ class Writer:
                 category_id=self.categories[s.category] if s.category else UNSET,
                 description=s.description if s.description else UNSET,
             )
-            for s in t.splits
+            for s in ([] if is_reconciliation(t) else t.splits)
         ]
         ids = [i for i in (t.firefly_id, *t.also) if i]
         return NewTransaction(

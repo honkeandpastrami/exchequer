@@ -22,6 +22,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::adjustments::Stored;
 use crate::auth::Principal;
 use crate::common::{audit, write_error};
 use crate::opening_balances::{self as openings, OpeningBalance};
@@ -140,6 +141,19 @@ fn action(a: &str) -> Result<ChangeAction, Problem> {
     }
 }
 
+/// Every entry of these operations, its transactions in the form the API
+/// has now.
+async fn entries(db: &mut PgConnection, xacts: &[i64]) -> Result<Vec<Entry>, Problem> {
+    let mut entries = store::undo::entries(&mut *db, xacts).await?;
+    let stored = Stored::load(db).await?;
+    for e in entries.iter_mut().filter(|e| e.entity == "transaction") {
+        for t in [&mut e.before, &mut e.after].into_iter().flatten() {
+            stored.update_snapshot(t);
+        }
+    }
+    Ok(entries)
+}
+
 /// Whether an operation deleted a balance check and nothing but its
 /// reconciliation with it.
 fn deletes_check(entries: &[Entry]) -> bool {
@@ -165,11 +179,10 @@ fn blocker(entries: &[Entry], deleted: &[&str]) -> Option<String> {
     // Adjustments are a balance check's to make and remove (design §3.2).
     let adjusts = |e: &Entry| {
         e.entity == "transaction"
-            && [&e.before, &e.after].into_iter().flatten().any(|t| {
-                t["splits"]
-                    .as_array()
-                    .is_some_and(|s| s.iter().any(|s| s["kind"] == "adjustment"))
-            })
+            && [&e.before, &e.after]
+                .into_iter()
+                .flatten()
+                .any(|t| t["adjustment"].is_object())
     };
     if entries.iter().any(adjusts) && !deletes_check(entries) {
         Some("it changed an adjustment: reconcile or undo the balance check instead".to_owned())
@@ -224,7 +237,7 @@ async fn list(
     let more = ops.len() > usize::try_from(limit).unwrap_or(usize::MAX);
     ops.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     let xacts: Vec<i64> = ops.iter().map(|(x, _)| *x).collect();
-    let entries = store::undo::entries(&mut *db, &xacts).await?;
+    let entries = entries(&mut db, &xacts).await?;
     let deleted = store::undo::deleted_tables(&mut *db, &xacts).await?;
     let undone = store::undo::undone(&mut *db, &xacts).await?;
     let items = xacts
@@ -298,7 +311,7 @@ async fn undo(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, Problem> {
     let mut tx = state.pool.begin().await?;
-    let entries = store::undo::entries(&mut *tx, &[id]).await?;
+    let entries = entries(&mut tx, &[id]).await?;
     let first = entries.first().ok_or_else(Problem::not_found)?;
     if first.at < since(&state) {
         return Err(Problem::not_found());

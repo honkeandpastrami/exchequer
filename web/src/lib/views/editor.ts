@@ -14,7 +14,7 @@ export const UNSET = '?';
 
 /**
  * One side: an account ID, or `OUTSIDE` with one of your counterparties by
- * name, or a built-in one by ID (`builtin`), never by name; with neither,
+ * name, or the built-in Cash by ID (`builtin`), never by name; with neither,
  * someone outside, unknown who.
  */
 export type LegDraft = { account: string; outside: string; builtin?: string };
@@ -64,22 +64,12 @@ const key = (name: string) => name.trim().toLowerCase();
 export const ordinary = (ref: Reference) =>
 	[...ref.counterparties.values()].filter((c) => !c.system);
 
-/** The built-in counterparties (Cash, Opening balances, Reconciliation), by name. */
-export const builtins = (ref: Reference) =>
-	[...ref.counterparties.values()]
-		.filter((c) => c.system)
-		.sort((a, b) => a.name.localeCompare(b.name));
-
 /** The built-in Cash's ID. */
 export const cashId = (ref: Reference) =>
 	[...ref.counterparties.values()].find((c) => c.system === 'cash')?.id;
 
 /** Your counterparties' IDs by name. */
 const ordinaryIds = (ref: Reference) => new Map(ordinary(ref).map((c) => [key(c.name), c.id]));
-
-/** The side's counterparty, if it's a built-in one. */
-const builtinOf = (l: LegDraft, ref: Reference) =>
-	l.account === OUTSIDE && l.builtin ? ref.counterparties.get(l.builtin) : undefined;
 
 /** A side for a counterparty by ID: a built-in one by ID, yours by name. */
 export function outsideLeg(id: string | null | undefined, ref: Reference): LegDraft {
@@ -171,14 +161,8 @@ export function preview(s: SplitDraft, ref: Reference): Preview {
 		// Into or out of an investment or a loan: an expense or income.
 		if (a.liquid !== b.liquid) kind = a.liquid ? 'expense' : 'income';
 		else kind = same ? 'transfer' : 'conversion';
-	} else if (a || b) {
-		// With Opening balances or Reconciliation: a balance set or corrected.
-		const adjusts = (l: LegDraft) => {
-			const system = builtinOf(l, ref)?.system;
-			return system === 'opening_balances' || system === 'reconciliation';
-		};
-		kind = adjusts(s.from) || adjusts(s.to) ? 'adjustment' : a ? 'expense' : 'income';
-	} else return none;
+	} else if (a || b) kind = a ? 'expense' : 'income';
+	else return none;
 	const flow = kind === 'expense' || kind === 'income';
 	return {
 		kind,

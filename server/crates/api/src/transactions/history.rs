@@ -12,6 +12,7 @@ use super::{
     ExternalRef, Leg, NewSplit, NewTransaction, check_open, classify, duplicate_ref, from_one,
     new_split_from_row, normalize, output, to_full,
 };
+use crate::adjustments::Stored;
 use crate::auth::Principal;
 use crate::common::{audit, write_error};
 use crate::problem::Problem;
@@ -105,7 +106,8 @@ pub(crate) async fn put_back(
     let version = store::transactions::upsert(&mut *db, &to_full(id, batch, &req))
         .await
         .map_err(|e| write_error(e, duplicate_ref))?;
-    let after = output(id, version, batch, req, classified);
+    let stored = Stored::load(&mut *db).await?;
+    let after = output(id, version, batch, req, classified, &stored);
     audit(
         db,
         principal,

@@ -5,6 +5,7 @@
 import type { Schemas } from '../api/client';
 import type { Tone } from '../components/Mark.svelte';
 import { dayName, localDate } from '../dates';
+import { adjustments } from '../labels';
 import type { Reference } from '../reference';
 import { noun, timeOf, type Value } from './history';
 
@@ -85,6 +86,7 @@ function show(v: unknown, ref: Reference): string {
 	if (v === null || v === undefined || v === '') return 'none';
 	if (typeof v === 'object') return JSON.stringify(v);
 	const s = String(v);
+	if (s in adjustments) return adjustments[s as keyof typeof adjustments];
 	if (/^\d{4}-\d\d-\d\d$/.test(s)) return dayName(s);
 	if (/^\d{4}-\d\d-\d\dT/.test(s)) return `${dayName(localDate(s))}, ${timeOf(s)}`;
 	const account = ref.accounts.get(s);

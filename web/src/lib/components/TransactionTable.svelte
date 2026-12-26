@@ -11,6 +11,7 @@
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { api, ok, type Schemas } from '../api/client';
 	import type { Filter } from '../filters';
+	import { adjustments } from '../labels';
 	import { reference, type Reference } from '../reference';
 	import { categoryNames, quantities, runningBalances } from '../views/transactions';
 	import Failure from './Failure.svelte';
@@ -191,7 +192,6 @@
 	after: ReturnType<typeof runningBalances>[number] | undefined
 )}
 	{@const categories = categoryNames(tx.splits, r)}
-	{@const adjusts = tx.splits.some((s) => s.kind === 'adjustment')}
 	{#snippet description()}
 		<div>{tx.description}</div>
 		{#each tx.tags as t (t)}<span class="tag">{t}</span>{/each}
@@ -200,7 +200,11 @@
 	{#snippet amount()}<Quantities items={quantities(tx.matched, r)} />{/snippet}
 	{#snippet values()}
 		<Values>
-			{#if tx.splits.length === 1}
+			{#if tx.adjustment}
+				<dt>{adjustments[tx.adjustment.type]}</dt>
+				<dd><LegName leg={tx.adjustment} ref={r} /></dd>
+				<dd class="aside"></dd>
+			{:else if tx.splits.length === 1}
 				<dt>From</dt>
 				<dd><LegName leg={tx.splits[0].from} ref={r} /></dd>
 				<dd class="aside"></dd>
@@ -263,8 +267,8 @@
 		{amount}
 		status={isAdded ? status : undefined}
 		{values}
-		actions={adjusts ? undefined : actions}
-		form={editing[tx.id] && !adjusts ? form : undefined}
+		actions={tx.adjustment ? undefined : actions}
+		form={editing[tx.id] && !tx.adjustment ? form : undefined}
 	/>
 {/snippet}
 

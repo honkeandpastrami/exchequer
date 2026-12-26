@@ -23,7 +23,8 @@ class NewTransaction:
     Attributes:
         date (datetime.date):
         description (str):
-        splits (list[NewSplit]):
+        splits (list[NewSplit]): At least one, unless it replaces an opening balance or a
+            reconciliation: those have none, and keep their date.
         external_refs (list[ExternalRef] | Unset):
         import_batch_id (None | Unset | UUID): On create: a migration batch to add the transaction to (see
             `POST /import-batches`); omitted, the transaction gets a batch of its

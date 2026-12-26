@@ -99,19 +99,17 @@ def exchequer_view(
     balances: dict[tuple[str, str, date], Decimal] = defaultdict(Decimal)
     totals: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
     for t in txs:
+        moves = []
+        if t.adjustment:
+            a = t.adjustment
+            moves.append((a.account_id, a.commodity_id, exact(a.amount, "")))
         for s in t.splits:
-            moves = []
             if s.from_.account_id:
                 moves.append(
                     (s.from_.account_id, s.from_.commodity_id, -exact(s.from_.quantity, ""))
                 )
             if s.to.account_id:
                 moves.append((s.to.account_id, s.to.commodity_id, exact(s.to.quantity, "")))
-            for account, commodity, qty in moves:
-                key = (accounts[str(account)], commodities[str(commodity)])
-                for d in dates:
-                    if t.date <= d:
-                        balances[(*key, d)] += qty
             category = s.category_id
             if category and t.date >= start:
                 kind = s.kind.value
@@ -122,6 +120,11 @@ def exchequer_view(
                 totals[(f"{categories[str(category)]} [{code}]", month)] += sign * exact(
                     leg.quantity, ""
                 )
+        for account, commodity, qty in moves:
+            key = (accounts[str(account)], commodities[str(commodity)])
+            for d in dates:
+                if t.date <= d:
+                    balances[(*key, d)] += qty
     return balances, totals
 
 

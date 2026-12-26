@@ -13,6 +13,8 @@ pub struct CounterpartyRow {
     pub version: i64,
 }
 
+/// Without the two that adjustments are stored against, which aren't
+/// anyone.
 pub async fn list(
     db: impl PgExecutor<'_>,
     after: Option<Uuid>,
@@ -21,7 +23,8 @@ pub async fn list(
     sqlx::query_as!(
         CounterpartyRow,
         "SELECT id, name, system, version FROM counterparty
-         WHERE $1::uuid IS NULL OR id > $1 ORDER BY id LIMIT $2",
+         WHERE (system IS NULL OR system = 'cash') AND ($1::uuid IS NULL OR id > $1)
+         ORDER BY id LIMIT $2",
         after,
         limit,
     )
@@ -29,7 +32,7 @@ pub async fn list(
     .await
 }
 
-/// With `lock`, the row stays locked until the transaction ends.
+/// One that [`list`] lists. With `lock`, the row stays locked until the transaction ends.
 pub async fn get(
     db: impl PgExecutor<'_>,
     id: Uuid,
@@ -38,7 +41,8 @@ pub async fn get(
     if lock {
         sqlx::query_as!(
             CounterpartyRow,
-            "SELECT id, name, system, version FROM counterparty WHERE id = $1 FOR UPDATE",
+            "SELECT id, name, system, version FROM counterparty
+             WHERE id = $1 AND (system IS NULL OR system = 'cash') FOR UPDATE",
             id
         )
         .fetch_optional(db)
@@ -46,7 +50,8 @@ pub async fn get(
     } else {
         sqlx::query_as!(
             CounterpartyRow,
-            "SELECT id, name, system, version FROM counterparty WHERE id = $1",
+            "SELECT id, name, system, version FROM counterparty
+             WHERE id = $1 AND (system IS NULL OR system = 'cash')",
             id
         )
         .fetch_optional(db)

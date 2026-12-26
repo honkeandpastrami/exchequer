@@ -200,7 +200,7 @@ async fn reconcile_and_undo(pool: PgPool) {
         let body = json!({ "difference": difference });
         async move { h.send(pool, "POST", &url, Some(body)).await }
     };
-    // The split a reconciled check lists.
+    // The adjustment a reconciled check lists.
     let adjustment = |c: &Value| {
         let (h, pool) = (&h, &pool);
         let t = c["reconciled"][0]["transaction_id"]
@@ -210,7 +210,7 @@ async fn reconcile_and_undo(pool: PgPool) {
         async move {
             h.send(pool, "GET", &format!("/api/v1/transactions/{t}"), None)
                 .await
-                .body["splits"][0]
+                .body["adjustment"]
                 .clone()
         }
     };
@@ -235,9 +235,11 @@ async fn reconcile_and_undo(pool: PgPool) {
     assert_eq!(r.body["status"], "matches");
     assert_eq!(r.body["ledger"], "0.05");
     let s = adjustment(&r.body).await;
-    assert_eq!(s["to"]["account_id"], h.alex_checking.as_str(), "{s}");
-    assert_eq!(s["from"]["quantity"], "0.05");
-    assert!(s["purpose_id"].is_null() && s["category_id"].is_null());
+    assert_eq!(
+        s,
+        json!({ "type": "reconciliation", "account_id": h.alex_checking,
+                "commodity_id": h.usd, "amount": "0.05" })
+    );
 
     // Only an open check is reconciled.
     let r = reconcile(c.clone(), "0.00").await;
@@ -283,7 +285,8 @@ async fn reconcile_and_undo(pool: PgPool) {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body["status"], "matches");
     let s = adjustment(&r.body).await;
-    assert_eq!(s["from"]["account_id"], h.alex_credit.as_str(), "{s}");
+    assert_eq!(s["account_id"], h.alex_credit.as_str(), "{s}");
+    assert_eq!(s["amount"], "-0.05", "{s}");
 
     // An adjustment is never what the bank counted on another day: a check
     // the day before, off by its amount, stays open.

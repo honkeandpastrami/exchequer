@@ -11,6 +11,7 @@ from attrs import field as _attrs_field
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
+    from ..models.adjustment import Adjustment
     from ..models.commodity_amount import CommodityAmount
     from ..models.external_ref import ExternalRef
     from ..models.split import Split
@@ -28,8 +29,9 @@ class Transaction:
         external_refs (list[ExternalRef]):
         id (UUID):
         import_batch_id (UUID): Read-only: the import batch the transaction entered with.
-        splits (list[Split]):
+        splits (list[Split]): Empty for an opening balance or a reconciliation.
         tags (list[str]):
+        adjustment (Adjustment | None | Unset):
         matched (list[CommodityAmount] | None | Unset): In a list: what its splits that pass the filter add up to, per
             commodity. Those amounts are what a report or a statement with the
             same filter counted of it.
@@ -43,11 +45,14 @@ class Transaction:
     import_batch_id: UUID
     splits: list[Split]
     tags: list[str]
+    adjustment: Adjustment | None | Unset = UNSET
     matched: list[CommodityAmount] | None | Unset = UNSET
     notes: None | str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.adjustment import Adjustment  # noqa: PLC0415
+
         date = self.date.isoformat()
 
         description = self.description
@@ -67,6 +72,14 @@ class Transaction:
             splits.append(splits_item)
 
         tags = self.tags
+
+        adjustment: dict[str, Any] | None | Unset
+        if isinstance(self.adjustment, Unset):
+            adjustment = UNSET
+        elif isinstance(self.adjustment, Adjustment):
+            adjustment = self.adjustment.to_dict()
+        else:
+            adjustment = self.adjustment
 
         matched: list[dict[str, Any]] | None | Unset
         if isinstance(self.matched, Unset):
@@ -99,6 +112,8 @@ class Transaction:
                 "tags": tags,
             }
         )
+        if adjustment is not UNSET:
+            field_dict["adjustment"] = adjustment
         if matched is not UNSET:
             field_dict["matched"] = matched
         if notes is not UNSET:
@@ -108,6 +123,7 @@ class Transaction:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.adjustment import Adjustment  # noqa: PLC0415
         from ..models.commodity_amount import CommodityAmount  # noqa: PLC0415
         from ..models.external_ref import ExternalRef  # noqa: PLC0415
         from ..models.split import Split  # noqa: PLC0415
@@ -136,6 +152,23 @@ class Transaction:
             splits.append(splits_item)
 
         tags = cast(list[str], d.pop("tags"))
+
+        def _parse_adjustment(data: object) -> Adjustment | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                adjustment_type_0 = Adjustment.from_dict(data)
+
+                return adjustment_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(Adjustment | None | Unset, data)
+
+        adjustment = _parse_adjustment(d.pop("adjustment", UNSET))
 
         def _parse_matched(data: object) -> list[CommodityAmount] | None | Unset:
             if data is None:
@@ -176,6 +209,7 @@ class Transaction:
             import_batch_id=import_batch_id,
             splits=splits,
             tags=tags,
+            adjustment=adjustment,
             matched=matched,
             notes=notes,
         )

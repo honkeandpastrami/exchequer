@@ -22,7 +22,9 @@ T = TypeVar("T", bound="UpgradeRow")
 @_attrs_define
 class UpgradeRow:
     """One row a migration changed, by its columns in the database; numbers are
-    decimal strings.
+    decimal strings. A `split` that is an opening balance or a reconciliation
+    has `adjustment` (which of them), `account_id`, `commodity_id` and a signed
+    `amount` instead of its two sides.
 
         Attributes:
             action (RowAction):
