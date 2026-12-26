@@ -213,10 +213,17 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Whether backups work: the newest one, the last failure, and what's stored. */
+		/**
+		 * Whether backups work: the newest one, the last failure, and what's stored;
+		 *     once no backup is being made or the wait is over.
+		 */
 		get: operations['backups_get'];
 		put?: never;
-		post?: never;
+		/**
+		 * Back up now. It answers at once; `GET /backups` waits for it and tells how
+		 *     it went. While a backup is being made, another isn't started.
+		 */
+		post: operations['backups_create'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1621,6 +1628,8 @@ export interface components {
 			backups: components['schemas']['AvailableBackup'][];
 			last_backup?: components['schemas']['LastBackup'] | null;
 			last_failure?: components['schemas']['BackupFailure'] | null;
+			/** @description A backup is being made: `GET /backups?wait=…` waits for it. */
+			running: boolean;
 			/** @description Anything but `ok` needs attention. */
 			state: components['schemas']['BackupState'];
 			stored?: components['schemas']['StoredBackups'] | null;
@@ -4414,7 +4423,13 @@ export interface operations {
 	};
 	backups_get: {
 		parameters: {
-			query?: never;
+			query?: {
+				/**
+				 * @description Seconds to wait for it to finish, at most 50. Default: 0, answer
+				 *     at once.
+				 */
+				wait?: number;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
@@ -4428,6 +4443,35 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['BackupStatus'];
+				};
+			};
+		};
+	};
+	backups_create: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Accepted */
+			202: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupStatus'];
+				};
+			};
+			/** @description No backup manager is set up, or it doesn't answer */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
 		};

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { alarming, current, place, said, size, stretches, type BackupStatus } from './backups';
+import {
+	alarming,
+	current,
+	ended,
+	place,
+	said,
+	size,
+	stretches,
+	type BackupStatus
+} from './backups';
 
 const status = (state: BackupStatus['state'], unsaved_since: string | null = null) =>
 	({ state, unsaved_since }) as BackupStatus;
@@ -18,6 +27,26 @@ describe('backups', () => {
 		expect(alarming(status('old_container'))).toBe(false);
 		for (const s of ['unreachable', 'upgrade_blocked', 'overdue', 'over_limit'] as const)
 			expect(alarming(status(s))).toBe(true);
+	});
+
+	it('drops a failure once a retry in the same second works', () => {
+		const s = { last_backup: { at: '2026-08-10T12:00:05Z', bytes: 1 } } as BackupStatus;
+		const failed = (at: string) => current({ ...s, last_failure: { at, error: 'full' } });
+		expect(failed('2026-08-10T12:00:05.7Z')).toBe(false);
+		expect(failed('2026-08-10T12:00:06Z')).toBe(true);
+	});
+
+	it('says how a backup ended', () => {
+		const s = (backup: string | null, failure: string | null) =>
+			({
+				last_backup: backup && { at: backup },
+				last_failure: failure && { at: failure }
+			}) as BackupStatus;
+		expect(ended(s(null, null), s('b1', null))).toBe('made');
+		expect(ended(s('b1', 'f1'), s('b2', 'f1'))).toBe('made');
+		expect(ended(s('b1', 'f1'), s('b1', 'f2'))).toBe('failed');
+		expect(ended(s('b1', null), s(null, 'f1'))).toBe('failed');
+		expect(ended(s('b1', 'f1'), s('b1', 'f1'))).toBe(null);
 	});
 
 	it('shows a failure until a backup works', () => {
