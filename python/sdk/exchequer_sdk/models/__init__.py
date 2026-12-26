@@ -7,6 +7,8 @@ from .account_suggestion import AccountSuggestion
 from .account_update import AccountUpdate
 from .adjustment import Adjustment
 from .adjustment_type import AdjustmentType
+from .agent_request import AgentRequest
+from .approved_agent import ApprovedAgent
 from .auth_info import AuthInfo
 from .available_backup import AvailableBackup
 from .backtest import Backtest
@@ -149,6 +151,7 @@ from .ready_outcome import ReadyOutcome
 from .reconcile import Reconcile
 from .refresh_request import RefreshRequest
 from .refreshed import Refreshed
+from .requesting_agent import RequestingAgent
 from .review_state import ReviewState
 from .revoked_all import RevokedAll
 from .row import Row
@@ -164,6 +167,7 @@ from .rule_upload import RuleUpload
 from .rule_version import RuleVersion
 from .score import Score
 from .session import Session
+from .session_access import SessionAccess
 from .session_kind import SessionKind
 from .settlement import Settlement
 from .settlement_params import SettlementParams
@@ -214,6 +218,8 @@ __all__ = (
     "AccountUpdate",
     "Adjustment",
     "AdjustmentType",
+    "AgentRequest",
+    "ApprovedAgent",
     "AuthInfo",
     "AvailableBackup",
     "Backtest",
@@ -356,6 +362,7 @@ __all__ = (
     "Reconcile",
     "Refreshed",
     "RefreshRequest",
+    "RequestingAgent",
     "ReviewState",
     "RevokedAll",
     "Row",
@@ -371,6 +378,7 @@ __all__ = (
     "RuleVersion",
     "Score",
     "Session",
+    "SessionAccess",
     "SessionKind",
     "Settlement",
     "SettlementParams",

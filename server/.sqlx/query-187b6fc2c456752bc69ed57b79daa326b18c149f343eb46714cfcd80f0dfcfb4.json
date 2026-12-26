@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE api_token SET expires_at = $2 WHERE id = $1 AND kind = 'agent'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "187b6fc2c456752bc69ed57b79daa326b18c149f343eb46714cfcd80f0dfcfb4"
+}

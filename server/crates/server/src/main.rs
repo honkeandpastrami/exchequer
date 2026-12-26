@@ -30,6 +30,8 @@ enum Command {
     Serve,
     /// Print the OpenAPI document as JSON.
     Openapi,
+    /// Print the MCP tools as JSON.
+    Mcp,
     /// Print the newest schema migration this binary knows. A restore checks a
     /// dump against it (deploy/restore).
     SchemaVersion,
@@ -64,6 +66,10 @@ async fn main() -> ExitCode {
                     ExitCode::FAILURE
                 }
             }
+        }
+        Command::Mcp => {
+            println!("{:#}", api::mcp_tools());
+            ExitCode::SUCCESS
         }
         Command::SchemaVersion => {
             println!("{}", store::schema_version());
@@ -238,6 +244,10 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let state = api::AppState {
         pool: pool.clone(),
         passkeys,
+        agents: config.origin.as_deref().map(|o| {
+            let identities = external_calls::identity::Client::default();
+            api::Agents::new(o, std::sync::Arc::new(identities))
+        }),
         zone: config.zone,
         suggestions: api::Suggestions::new(
             config

@@ -1,5 +1,5 @@
-//! `/api/v1/sessions`: the clients using tokens (design §10). A browser or
-//! the CLI signed in is a session; so is each tool, on each host, using a
+//! `/api/v1/sessions`: the clients using tokens (design §10). A browser, the
+//! CLI or an AI agent signed in is a session; so is each tool, on each host, using a
 //! script's token. Signing a session out revokes its token.
 
 use std::net::SocketAddr;
@@ -10,7 +10,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode, header};
 use ledger::TokenId;
 use serde::Serialize;
-use store::tokens::{Client, Kind, SessionRow};
+use store::tokens::{Access, Client, Kind, SessionRow};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -41,6 +41,8 @@ pub enum SessionKind {
     Cli,
     /// A script, with a token made for it.
     Script,
+    /// An AI agent, approved in a browser.
+    Agent,
 }
 
 impl From<Kind> for SessionKind {
@@ -49,6 +51,26 @@ impl From<Kind> for SessionKind {
             Kind::Browser => Self::Browser,
             Kind::Cli => Self::Cli,
             Kind::Script => Self::Script,
+            Kind::Agent => Self::Agent,
+        }
+    }
+}
+
+/// What a session's token opens.
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionAccess {
+    /// `/api/v1`.
+    Api,
+    /// `/mcp`.
+    Mcp,
+}
+
+impl From<Access> for SessionAccess {
+    fn from(a: Access) -> Self {
+        match a {
+            Access::Api => Self::Api,
+            Access::Mcp => Self::Mcp,
         }
     }
 }
@@ -62,8 +84,14 @@ pub struct Session {
     token_id: Uuid,
     kind: SessionKind,
     user_id: Option<Uuid>,
-    /// The passkey's name, or the script's token's; none if the passkey was
-    /// deleted, or for a session older than this record.
+    /// An AI agent's name, as its site gives it.
+    agent: Option<String>,
+    access: Vec<SessionAccess>,
+    /// The passkey a browser signed in with, or the CLI's or an agent's
+    /// approver did; none for a script's.
+    passkey_id: Option<Uuid>,
+    /// The passkey's name, or the script's token's; none if the session is
+    /// older than this record.
     signed_in_with: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     started_at: OffsetDateTime,
@@ -91,6 +119,9 @@ impl From<SessionRow> for Session {
             token_id: *r.token_id.as_uuid(),
             kind: r.kind.into(),
             user_id: r.user_id.map(|u| *u.as_uuid()),
+            agent: r.agent_name,
+            access: r.access.into_iter().map(Into::into).collect(),
+            passkey_id: r.passkey_id.map(|p| *p.as_uuid()),
             signed_in_with: r.signed_in_with,
             started_at: r.started_at,
             last_used_at: r.last_used_at,
@@ -219,7 +250,7 @@ async fn sign_out(
     let session = store::tokens::session(&mut *tx, id)
         .await?
         .ok_or_else(Problem::not_found)?;
-    tokens::revoke(&mut tx, principal, session.token_id).await?;
+    tokens::revoke(&mut tx, principal.actor(), session.token_id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

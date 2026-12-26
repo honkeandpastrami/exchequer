@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM device_sign_in WHERE passkey_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7d2ade465a289f2bb834c76f5b35c3e0455e756905fedd1a34dfc5bfcbb3f348"
+}

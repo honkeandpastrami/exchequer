@@ -96,8 +96,8 @@ Run these as the (non-root) user that will own the service, from a clone of this
    Everything else is done signed in, in Setup → Security: invite other people, add your
    other devices, make a script's token. The CLI signs in with `exchequer login`.
 
-   Lost every passkey? Run the same command for a new one, then delete the lost one and
-   sign out its sessions in Setup → Security.
+   Lost every passkey? Run the same command for a new one, then delete the lost one in
+   Setup → Security, which ends its sessions.
 
 The API updates the database at startup, after a backup, and shows a page meanwhile. If that
 fails, the page says so and has a *Try again* button; the data is unchanged
@@ -128,6 +128,35 @@ location /exchequer/ {
 ```
 
 Open the web app with the trailing slash (`/exchequer/`): its paths are relative to it.
+
+## AI agents
+
+An agent that speaks MCP connects to `EXCHEQUER_ORIGIN` followed by `/mcp`. In Claude Code:
+
+```sh
+claude mcp add --transport http exchequer https://books.example.org/exchequer/mcp
+claude    # then /mcp, to sign in
+```
+
+Signing in opens the web app, which asks you to approve it; there is no token to copy.
+Its tools read the ledger, and can't edit, delete or commit anything. What they return goes
+to the agent's AI provider. Setup → Security lists it as a session, *Claude Code for* you, and signs it out.
+
+- Approving one makes the server read the agent's identity document from the agent's own
+  site, so the server needs outbound HTTPS.
+- An agent on your computer needs to reach the server only from there. One that runs in its
+  provider's cloud (Claude on the web or a phone) needs it reachable from the internet.
+
+### MCP sign-in unreachable
+
+If Setup → Security says so, add this next to the location above, with your path at the end
+of the first line:
+
+```nginx
+location = /.well-known/oauth-authorization-server/exchequer {
+    proxy_pass http://127.0.0.1:7438;    # no trailing /
+}
+```
 
 ## Updating
 

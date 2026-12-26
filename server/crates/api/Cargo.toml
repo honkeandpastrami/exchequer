@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 axum = { version = "0.8.9", features = ["macros"] }
 axum-extra = { version = "0.12.6", features = ["query"] }
+base64 = "0.23"
 backup-client = { path = "../backup-client" }
 bank-import = { path = "../bank-import" }
 external-calls = { path = "../external-calls" }
@@ -20,7 +21,9 @@ jiff = { version = "1.1", features = ["tzdb-bundle-always"] }
 ledger = { path = "../ledger" }
 # webauthn-rs's, compiled in: the image is one static binary with no system libraries.
 openssl = { version = "0.10", features = ["vendored"] }
+rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rust_decimal = "1.43.0"
+schemars = { version = "1.2", features = ["uuid1"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.0"
@@ -34,6 +37,7 @@ suggest-rules = { path = "../suggest-rules" }
 thiserror = "2.0.21"
 time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "serde-human-readable", "macros"] }
 tokio = { version = "1.53.2", features = ["full"] }
+tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["fs", "trace"] }
 tracing = "0.1.44"
 utoipa = { version = "6.0.0", features = ["time", "uuid"] }
@@ -45,9 +49,9 @@ webauthn-rs = { version = "0.6.2", features = ["conditional-ui", "danger-allow-s
 
 [dev-dependencies]
 # A software authenticator for the passkey tests.
-base64 = "0.23"
 ciborium = "0.2"
 http-body-util = "0.1.5"
+reqwest = { version = "0.13", default-features = false }
 ring = "0.17.14"
+rmcp = { version = "3.17.0", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
 tokio = { version = "1.53.2", features = ["macros", "rt-multi-thread"] }
-tower = { version = "0.5.3", features = ["util"] }

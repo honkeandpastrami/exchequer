@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, kind, secret_hash, created_at, revoked_at, user_id, expires_at,\n                last_used_at, passkey_id\n         FROM api_token WHERE kind = 'script' ORDER BY id",
+  "query": "DELETE FROM agent_code WHERE id = $1 AND expires_at > now()\n         RETURNING id, secret_hash, client_id, name, redirect_uri, challenge, user_id,\n                   passkey_id, expires_at",
   "describe": {
     "columns": [
       {
@@ -9,63 +9,63 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "api_token",
+            "table": "agent_code",
             "name": "id"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "name",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "api_token",
-            "name": "name"
-          }
-        }
-      },
-      {
-        "ordinal": 2,
-        "name": "kind",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "api_token",
-            "name": "kind"
-          }
-        }
-      },
-      {
-        "ordinal": 3,
         "name": "secret_hash",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "api_token",
+            "table": "agent_code",
             "name": "secret_hash"
           }
         }
       },
       {
-        "ordinal": 4,
-        "name": "created_at",
-        "type_info": "Timestamptz",
+        "ordinal": 2,
+        "name": "client_id",
+        "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "api_token",
-            "name": "created_at"
+            "table": "agent_code",
+            "name": "client_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agent_code",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "redirect_uri",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agent_code",
+            "name": "redirect_uri"
           }
         }
       },
       {
         "ordinal": 5,
-        "name": "revoked_at",
-        "type_info": "Timestamptz",
+        "name": "challenge",
+        "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "api_token",
-            "name": "revoked_at"
+            "table": "agent_code",
+            "name": "challenge"
           }
         }
       },
@@ -75,60 +75,50 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "api_token",
+            "table": "agent_code",
             "name": "user_id"
           }
         }
       },
       {
         "ordinal": 7,
-        "name": "expires_at",
-        "type_info": "Timestamptz",
+        "name": "passkey_id",
+        "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "api_token",
-            "name": "expires_at"
+            "table": "agent_code",
+            "name": "passkey_id"
           }
         }
       },
       {
         "ordinal": 8,
-        "name": "last_used_at",
+        "name": "expires_at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "api_token",
-            "name": "last_used_at"
-          }
-        }
-      },
-      {
-        "ordinal": 9,
-        "name": "passkey_id",
-        "type_info": "Uuid",
-        "origin": {
-          "Table": {
-            "table": "api_token",
-            "name": "passkey_id"
+            "table": "agent_code",
+            "name": "expires_at"
           }
         }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Uuid"
+      ]
     },
     "nullable": [
       false,
-      true,
+      false,
+      false,
+      false,
       false,
       false,
       false,
       true,
-      true,
-      false,
-      true,
-      true
+      false
     ]
   },
-  "hash": "d4d9766ee4e9168239c93d280f39233bb18834b80b98d3f24962196582cde6b6"
+  "hash": "9d8aeba7500e99c6b9115c44ddf14fa738c5f564c9ade9d18baddf0d82169e92"
 }

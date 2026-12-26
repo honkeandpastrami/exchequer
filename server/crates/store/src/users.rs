@@ -248,6 +248,28 @@ pub async fn passkey_used(
     Ok(())
 }
 
+/// Holds the passkey until the transaction ends, so nothing signs in with
+/// it meanwhile, and forgets the sign-ins it approved that no one has
+/// collected yet.
+pub async fn lock_passkey(db: &mut sqlx::PgConnection, id: PasskeyId) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "SELECT id FROM passkey WHERE id = $1 FOR UPDATE",
+        id.as_uuid()
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    sqlx::query!("DELETE FROM agent_code WHERE passkey_id = $1", id.as_uuid())
+        .execute(&mut *db)
+        .await?;
+    sqlx::query!(
+        "DELETE FROM device_sign_in WHERE passkey_id = $1",
+        id.as_uuid()
+    )
+    .execute(&mut *db)
+    .await?;
+    Ok(())
+}
+
 /// Returns the deleted row, or `None` if there's no such passkey.
 pub async fn delete_passkey(
     db: impl PgExecutor<'_>,

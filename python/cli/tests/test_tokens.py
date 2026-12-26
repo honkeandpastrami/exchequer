@@ -16,6 +16,8 @@ CLI_TOKEN = "00000000-0000-0000-0000-000000000004"
 CLI = "0190a000-0000-7000-8000-0000c11c11c1"
 NAS = "0190a000-0000-7000-8000-00000000a5a5"
 DESKTOP = "0190a000-0000-7000-8000-00000011a5a5"
+AGENT_TOKEN = "00000000-0000-0000-0000-000000000005"
+AGENT = "0190a000-0000-7000-8000-0000a6e27a6e"
 
 
 def token(id: str, name: str, **more) -> dict:
@@ -34,6 +36,7 @@ def session(id: str, token_id: str, kind: str, **more) -> dict:
         "id": id,
         "token_id": token_id,
         "kind": kind,
+        "access": ["mcp" if kind == "agent" else "api"],
         "user_id": ALEX,
         "started_at": "2026-10-01T12:00:00Z",
         "last_used_at": "2026-10-24T09:00:00Z",
@@ -52,6 +55,7 @@ SESSIONS = [
     ),
     session(NAS, SCRIPT, "script", signed_in_with="backup", client="backup.py", host="nas"),
     session(DESKTOP, SCRIPT, "script", signed_in_with="backup"),
+    session(AGENT, AGENT_TOKEN, "agent", signed_in_with="iPhone", agent="Claude"),
 ]
 
 
@@ -117,6 +121,7 @@ def test_sessions_show_who_with_what_and_from_where():
     assert "exchequer-cli 1.4.0 · laptop" in lines[1] and lines[1].endswith("this CLI")
     assert "backup.py · nas" in lines[2]
     assert "—" in lines[3], "a client that said nothing"
+    assert "AI agent" in lines[4] and "Claude" in lines[4]
 
 
 def test_a_session_is_signed_out_by_the_end_of_its_id():

@@ -103,7 +103,7 @@ pub(crate) async fn person_of(
     let token = store::tokens::find(db, id).await?.ok_or_else(refused)?;
     match token.kind {
         Kind::Browser | Kind::Cli => Ok((token.user_id.ok_or_else(refused)?, token.passkey_id)),
-        Kind::Script => Err(refused()),
+        Kind::Script | Kind::Agent => Err(refused()),
     }
 }
 
@@ -150,7 +150,7 @@ pub(crate) async fn issue(
 /// already. Returns it as it was, or `None` if there's no such token.
 pub(crate) async fn revoke(
     tx: &mut sqlx::PgConnection,
-    by: Principal,
+    actor: Option<TokenId>,
     id: TokenId,
 ) -> Result<Option<TokenRow>, Problem> {
     let Some(before) = store::tokens::revoke(&mut *tx, id).await? else {
@@ -163,7 +163,7 @@ pub(crate) async fn revoke(
         audit::record(
             &mut *tx,
             audit::Entry {
-                actor: by.actor(),
+                actor,
                 action: Action::Update,
                 entity: "token",
                 entity_id: *id.as_uuid(),
@@ -290,13 +290,13 @@ async fn remove(
         Some(t) if t.kind == Kind::Script => {}
         _ => return Err(Problem::not_found()),
     }
-    revoke(&mut tx, principal, id).await?;
+    revoke(&mut tx, principal.actor(), id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// The kill switch: sign everyone out and revoke every token, this
-/// request's too. Browsers, the CLI and scripts all stop working; passkeys
+/// request's too. Browsers, the CLI, scripts and AI agents all stop working; passkeys
 /// still sign in, and `exchequer login` signs the CLI in again.
 #[utoipa::path(
     post,
@@ -314,6 +314,7 @@ async fn revoke_all(
 ) -> Result<axum::Json<RevokedAll>, Problem> {
     let mut tx = state.pool.begin().await?;
     let revoked = store::tokens::revoke_all(&mut *tx).await?;
+    store::agents::forget_codes(&mut *tx).await?;
     for after in &revoked {
         let before = TokenRow {
             revoked_at: None,

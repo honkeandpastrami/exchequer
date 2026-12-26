@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO api_token (id, name, kind, secret_hash, user_id, expires_at, passkey_id)\n         VALUES ($1, $2, $3, $4, $5, $6, $7)\n         RETURNING id, name, kind, secret_hash, created_at, revoked_at, user_id, expires_at,\n                   last_used_at, passkey_id",
+  "query": "INSERT INTO api_token (id, name, kind, secret_hash, user_id, expires_at, passkey_id,\n                                access)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n         RETURNING id, name, kind, secret_hash, created_at, revoked_at, user_id, expires_at,\n                   last_used_at, passkey_id, access",
   "describe": {
     "columns": [
       {
@@ -112,6 +112,17 @@
             "name": "passkey_id"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "access",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "api_token",
+            "name": "access"
+          }
+        }
       }
     ],
     "parameters": {
@@ -122,7 +133,8 @@
         "Text",
         "Uuid",
         "Timestamptz",
-        "Uuid"
+        "Uuid",
+        "TextArray"
       ]
     },
     "nullable": [
@@ -135,8 +147,9 @@
       true,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "47c8a286e2d36a5356e8f112bb4d65b9daead84431790d6f80655959d172e1df"
+  "hash": "128548aed66316a6ba326d5798d8d4338df9dc0368a804ac8d5ccef28434439f"
 }

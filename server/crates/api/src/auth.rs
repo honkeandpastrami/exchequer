@@ -4,7 +4,8 @@
 //! hex digits (256 bits) of random secret. The server stores only the SHA-256
 //! of the secret, finds the token by its ID, and compares hashes in constant
 //! time. Invites (`exi_`) and the CLI's device codes (`exd_`) are made and
-//! checked the same way.
+//! checked the same way, and so are an AI agent's: the code it collects once
+//! approved (`exc_`), and its access (`exa_`) and refresh (`exr_`) tokens.
 //!
 //! SHA-256 rather than a password hash (argon2, bcrypt) on purpose: those are
 //! deliberately slow to protect *guessable* passwords. A 256-bit random secret
@@ -18,11 +19,13 @@
 use std::net::SocketAddr;
 
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::header;
+use axum::http::{HeaderMap, header};
 use axum::middleware::Next;
 use axum::response::Response;
 use ledger::TokenId;
 use sha2::{Digest, Sha256};
+use store::agents::SecretKind;
+use store::tokens::{Access, TokenRow};
 use subtle::ConstantTimeEq;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -52,6 +55,9 @@ pub enum Kind {
     Token,
     Invite,
     Device,
+    AgentCode,
+    AgentAccess,
+    AgentRefresh,
 }
 
 impl Kind {
@@ -60,6 +66,9 @@ impl Kind {
             Self::Token => "exq_",
             Self::Invite => "exi_",
             Self::Device => "exd_",
+            Self::AgentCode => "exc_",
+            Self::AgentAccess => "exa_",
+            Self::AgentRefresh => "exr_",
         }
     }
 }
@@ -122,6 +131,62 @@ fn parse(kind: Kind, presented: &str) -> Option<(Uuid, &str)> {
         .flatten()
 }
 
+/// The request's bearer token.
+pub(crate) fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = value.split_once(' ')?;
+    scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
+}
+
+/// The address the request came from.
+pub(crate) fn peer(req: &Request) -> Option<SocketAddr> {
+    req.extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0)
+}
+
+/// Who is asking to use `door`, for the API and `/mcp` alike: the holder of a
+/// working token that opens it. `None` for anyone else.
+pub(crate) async fn authenticate(
+    state: &AppState,
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+    door: Access,
+) -> Result<Option<Principal>, Problem> {
+    let Some(token) = presented_token(state, headers).await? else {
+        return Ok(None);
+    };
+    if !token.active(OffsetDateTime::now_utc()) || !token.access.contains(&door) {
+        return Ok(None);
+    }
+    store::tokens::used(&state.pool, token.id).await?;
+    let client = crate::sessions::client(headers, peer);
+    let session = store::tokens::session_used(&state.pool, token.id, token.kind, &client).await?;
+    Ok(Some(Principal {
+        token: token.id,
+        session,
+    }))
+}
+
+/// The token a request's bearer secret belongs to: the token's own, or an
+/// access token of an agent's.
+async fn presented_token(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Option<TokenRow>, Problem> {
+    let Some(presented) = bearer(headers) else {
+        return Ok(None);
+    };
+    if let Some(id) = id_of(Kind::Token, presented) {
+        let row = store::tokens::find(&state.pool, TokenId::from_uuid(id)).await?;
+        return Ok(row.filter(|t| check(Kind::Token, presented, |_| Some(t.secret_hash.clone()))));
+    }
+    match crate::agents::holder(state, presented, Kind::AgentAccess, SecretKind::Access).await? {
+        Some(id) => Ok(store::tokens::find(&state.pool, id).await?),
+        None => Ok(None),
+    }
+}
+
 /// Middleware for every `/api/v1` route.
 pub async fn require(
     State(state): State<AppState>,
@@ -133,36 +198,9 @@ pub async fn require(
     if path == "/auth" || path.starts_with("/auth/") {
         return Ok(next.run(req).await);
     }
-    let presented = req
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| {
-            let (scheme, token) = v.split_once(' ')?;
-            scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
-        })
-        .ok_or_else(Problem::unauthorized)?;
-
-    let id = id_of(Kind::Token, presented).ok_or_else(Problem::unauthorized)?;
-    let row = store::tokens::find(&state.pool, TokenId::from_uuid(id))
+    let principal = authenticate(&state, req.headers(), peer(&req), Access::Api)
         .await?
-        .filter(|t| t.active(OffsetDateTime::now_utc()))
         .ok_or_else(Problem::unauthorized)?;
-    if !check(Kind::Token, presented, |_| Some(row.secret_hash)) {
-        return Err(Problem::unauthorized());
-    }
-    store::tokens::used(&state.pool, row.id).await?;
-    let peer = req
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|c| c.0);
-    let client = crate::sessions::client(req.headers(), peer);
-    let session = store::tokens::session_used(&state.pool, row.id, row.kind, &client).await?;
-    let principal = Principal {
-        token: row.id,
-        session,
-    };
-
     req.extensions_mut().insert(principal);
     Ok(next.run(req).await)
 }

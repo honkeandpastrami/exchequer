@@ -5,12 +5,14 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+pub use agents::Agents;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::Response;
 pub use backups::{Backups, Waits};
 pub use health::{release, version};
+pub use mcp::mcp_tools;
 pub use sign_in::passkeys;
 use sqlx::PgPool;
 pub use suggestions::Suggestions;
@@ -23,6 +25,7 @@ pub use valuation_prices::Pricing;
 
 mod accounts;
 mod adjustments;
+mod agents;
 pub mod auth;
 mod backups;
 mod balance_checks;
@@ -37,6 +40,7 @@ mod health;
 mod import_batches;
 mod imports;
 mod ledger_from_store;
+mod mcp;
 mod opening_balances;
 mod params;
 mod parties;
@@ -65,6 +69,8 @@ pub struct AppState {
     pub pool: PgPool,
     /// Passkey sign-in, bound to the server's origin; `None`, tokens only.
     pub passkeys: Option<Arc<webauthn_rs::Webauthn>>,
+    /// AI agents' sign-in and `/mcp`; `None` without the server's origin.
+    pub agents: Option<Agents>,
     /// The server's time zone: what "today" and a bank file's dates mean.
     pub zone: jiff::tz::TimeZone,
     /// The suggestion stack (design §8).
@@ -128,6 +134,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(users::routes())
         .merge(tokens::routes())
         .merge(sessions::routes())
+        .merge(agents::routes())
         .merge(parties::routes())
         .merge(commodities::routes())
         .merge(prices::routes())
@@ -249,7 +256,11 @@ fn build(state: AppState, web_dir: Option<&Path>) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             undo::expire,
-        ))
+        ));
+    let mcp = mcp::router(&state, v1.clone().with_state(state.clone())).layer(
+        axum::middleware::from_fn_with_state(state.clone(), agents::require),
+    );
+    let v1 = v1
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             conventions::idempotency,
@@ -262,7 +273,10 @@ fn build(state: AppState, web_dir: Option<&Path>) -> Router {
             state.clone(),
             auth::require,
         ));
-    let router = operations.nest("/api/v1", v1);
+    let router = operations
+        .nest("/api/v1", v1)
+        .merge(agents::oauth())
+        .merge(mcp);
     let router = match web_dir {
         Some(dir) => router.fallback_service(web::service(dir)),
         None => router.fallback(not_found),

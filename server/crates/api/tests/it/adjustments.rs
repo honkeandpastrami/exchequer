@@ -24,7 +24,7 @@ fn adjustment(h: &H, kind: &str, account: &str, amount: &str) -> Value {
 
 /// An opening balance of 100.00 on Alex's checking account, and a
 /// reconciliation taking 20.00 from it; returns the reconciled check.
-async fn set_up(h: &H, pool: &PgPool) -> Value {
+pub async fn set_up(h: &H, pool: &PgPool) -> Value {
     let a = h.alex_checking.as_str();
     let path = format!("/api/v1/accounts/{a}");
     let etag = h.send(pool, "GET", &path, None).await.etag();
