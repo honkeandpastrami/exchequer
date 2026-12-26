@@ -6,7 +6,7 @@
 	import Mark from '#lib/components/Mark.svelte';
 	import NoValue from '#lib/components/NoValue.svelte';
 	import { stampName } from '#lib/dates.ts';
-	import { current, MOVING, said, size, unmoved } from '#lib/views/backups.ts';
+	import { current, MOVING, said, size, unmoved, upToDate } from '#lib/views/backups.ts';
 
 	refresh();
 
@@ -35,6 +35,7 @@
 					<td>
 						{#if s.last_backup}
 							{stampName(s.last_backup.at)} · {size(s.last_backup.bytes)}
+							{#if upToDate(s)}· Still up to date{/if}
 						{:else}<NoValue kind={s.stored ? 'none' : 'unknown'} />{/if}
 					</td>
 				</tr>

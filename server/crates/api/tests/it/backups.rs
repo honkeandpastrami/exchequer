@@ -151,6 +151,19 @@ async fn status_says_what_needs_attention(pool: PgPool) {
         (&json!("ok"), &Value::Null)
     );
 
+    // Nor since a later one was skipped, having the same data.
+    changed(&pool, time::Duration::days(3)).await;
+    assert_eq!(read(&pool, &h.t, &m.backups).await["state"], "overdue");
+    m.status.lock().unwrap()["local"]["unchanged_at"] = json!(ago(time::Duration::days(2)));
+    let r = read(&pool, &h.t, &m.backups).await;
+    assert_eq!(
+        (&r["state"], &r["unsaved_since"]),
+        (&json!("ok"), &Value::Null)
+    );
+    assert!(r["last_backup"]["unchanged_at"].is_string());
+    changed(&pool, time::Duration::days(9)).await;
+    *m.status.lock().unwrap() = status(Some(time::Duration::days(5)));
+
     // A failure is shown, but only one that blocked an upgrade is urgent,
     // and only until a backup works.
     for (reason, at, state) in [

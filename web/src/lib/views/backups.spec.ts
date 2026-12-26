@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { alarming, current, place, said, size, stretches, type BackupStatus } from './backups';
+import {
+	alarming,
+	current,
+	place,
+	said,
+	size,
+	stretches,
+	upToDate,
+	type BackupStatus
+} from './backups';
 
 const status = (state: BackupStatus['state'], unsaved_since: string | null = null) =>
 	({ state, unsaved_since }) as BackupStatus;
@@ -29,6 +38,17 @@ describe('backups', () => {
 			} as BackupStatus);
 		expect([both(10, 11), both(null, 11)]).toEqual([true, true]);
 		expect([both(12, 11), both(12, null)]).toEqual([false, false]);
+		// One that was skipped worked too.
+		const skipped = { ...at(10), unchanged_at: at(12).at };
+		const s = { ...status('ok'), last_backup: skipped, last_failure: at(11) };
+		expect(current(s)).toBe(false);
+	});
+
+	it('says the last backup is up to date until something changes', () => {
+		const last = (unchanged_at: string | null, unsaved_since: string | null) =>
+			upToDate({ last_backup: { unchanged_at }, unsaved_since } as BackupStatus);
+		const at = '2026-08-14T12:00:00Z';
+		expect([last(at, null), last(at, at), last(null, null)]).toEqual([true, false, false]);
 	});
 
 	it('places backups on the timeline', () => {

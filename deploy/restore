@@ -56,8 +56,13 @@ systemctl --user stop exchequer-server.service
 stopped="the API is stopped (systemctl --user start exchequer-server.service)"
 
 if [ -n "$safety" ]; then
+    # Kept even if only the audit log changed: the restore replaces that too.
+    # Managers up to 5.1 always keep it, and don't know the option.
+    always=""
+    ! podman exec exchequer-backup-manager exchequer-backup-manager backup --help | grep -q -- --always ||
+        always=--always
     # After stopping the API, so nothing changes between this dump and the restore.
-    dump=$(podman exec exchequer-backup-manager exchequer-backup-manager backup) ||
+    dump=$(podman exec exchequer-backup-manager exchequer-backup-manager backup $always) ||
         die "the safety dump failed, nothing was restored; $stopped. If the database can't be dumped, rerun with --no-safety-dump"
     echo "safety dump, in the backup directory: ${dump#wrote }"
 fi

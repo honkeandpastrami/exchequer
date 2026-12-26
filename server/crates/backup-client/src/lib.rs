@@ -8,7 +8,10 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+mod done;
 pub mod versions;
+
+pub use done::Done;
 
 /// The longest a dump may take: the manager stops it then.
 pub const DUMP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -32,11 +35,15 @@ pub enum Reason {
     Manual,
 }
 
-/// `POST /backups`: back up now. Answered once that's done ([`Backup`]) or
+/// `POST /backups`: back up now. Answered once that's done ([`Done`]) or
 /// has failed ([`Failed`]).
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Request {
     pub reason: Reason,
+    /// Keep the backup even if it holds the same data as the newest one. One
+    /// before a migration always is.
+    #[serde(default)]
+    pub always: bool,
 }
 
 /// A stored backup.
@@ -73,6 +80,10 @@ pub struct Failed {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Stored {
     pub newest: Option<Backup>,
+    /// When the database was last found to hold the same data as `newest`;
+    /// `None` if it hasn't been since.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub unchanged_at: Option<OffsetDateTime>,
     pub last_failure: Option<Failed>,
     pub count: u64,
     pub bytes: u64,
@@ -82,6 +93,14 @@ pub struct Stored {
     /// where it deletes all but the newest 30.
     #[serde(default)]
     pub old_container: bool,
+}
+
+impl Stored {
+    /// Everything that counts and was saved before then is backed up.
+    #[must_use]
+    pub fn covers(&self) -> Option<OffsetDateTime> {
+        self.unchanged_at.max(self.newest.as_ref().map(|b| b.at))
+    }
 }
 
 /// `GET /status`.
@@ -125,11 +144,20 @@ impl Client {
 
     /// Backs up now, and waits until it's done or has failed. A manager that
     /// doesn't answer is tried again for 2 minutes.
-    pub async fn backup(&self, reason: Reason) -> Result<Backup, Error> {
+    pub async fn backup(&self, reason: Reason) -> Result<Done, Error> {
+        self.ask(reason, false).await
+    }
+
+    /// The same, and keeps the backup even if nothing changed.
+    pub async fn backup_always(&self, reason: Reason) -> Result<Done, Error> {
+        self.ask(reason, true).await
+    }
+
+    async fn ask(&self, reason: Reason, always: bool) -> Result<Done, Error> {
         let mut silent_since = None;
         loop {
             let client = self.clone();
-            let tried = blocking(move || client.post_backup(reason)).await;
+            let tried = blocking(move || client.post_backup(reason, always)).await;
             match tried {
                 Err(Error::Unreachable(_))
                     if silent_since.get_or_insert_with(Instant::now).elapsed() < RESTARTING =>
@@ -169,8 +197,8 @@ impl Client {
         .await
     }
 
-    fn post_backup(&self, reason: Reason) -> Result<Backup, Error> {
-        let body = serde_json::to_vec(&Request { reason }).map_err(unreachable)?;
+    fn post_backup(&self, reason: Reason, always: bool) -> Result<Done, Error> {
+        let body = serde_json::to_vec(&Request { reason, always }).map_err(unreachable)?;
         let r = self
             .agent
             .post(format!("{}/backups", self.url))

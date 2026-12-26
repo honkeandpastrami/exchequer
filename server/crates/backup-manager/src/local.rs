@@ -106,6 +106,11 @@ impl Local {
         Ok(out)
     }
 
+    /// Where a backup is.
+    pub fn path(&self, b: &Backup) -> PathBuf {
+        self.dir.join(&b.file)
+    }
+
     pub fn list(&self) -> io::Result<Vec<Backup>> {
         Ok(self.entries()?.into_iter().map(|e| e.backup).collect())
     }
@@ -120,7 +125,7 @@ impl Local {
             .any(|b| b.at > self.since && !made.contains(&b.file))
     }
 
-    /// Deletes what the limits don't keep; called only after a new backup,
+    /// Deletes what the limits don't keep; called only after a backup worked,
     /// so failing ones never use up the good ones.
     pub fn expire(&self, now: OffsetDateTime) -> io::Result<()> {
         let entries = self.entries()?;

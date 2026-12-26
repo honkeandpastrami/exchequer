@@ -92,6 +92,11 @@ INSERT INTO split (transaction_id, position,
      12345678901234567890.12,
      '01900000-0000-7000-8000-000000000004', '01900000-0000-7000-8000-000000000002',
      0.000001);
+INSERT INTO app_user (id, name) VALUES
+    ('01900000-0000-7000-8000-000000000008', 'Alex');
+INSERT INTO passkey (id, user_id, credential_id, name, credential) VALUES
+    ('01900000-0000-7000-8000-000000000009', '01900000-0000-7000-8000-000000000008',
+     'x', 'Phone', '{"counter": 0}');
 SQL
 
 # What the server notes when it runs.
@@ -115,6 +120,44 @@ case $name in
     exchequer-[0-9]*T[0-9]*Z"$expected_suffix") ;;
     *) fail "unexpected dump name $name" ;;
 esac
+
+# Again: only what doesn't count changed (a sign-in), so no second one.
+backups() {
+    find "$work/backups" -name '*.dump' | wc -l
+}
+psql -XAq -v ON_ERROR_STOP=1 -d $src <<'SQL'
+UPDATE installation SET ran = '4.0.1';
+UPDATE passkey SET last_used_at = now(), credential = '{"counter": 1}';
+INSERT INTO api_token (id, kind, secret_hash, user_id, expires_at) VALUES
+    ('01900000-0000-7000-8000-00000000000a', 'browser', 'x',
+     '01900000-0000-7000-8000-000000000008', now());
+INSERT INTO audit_log (id, action, entity, entity_id) VALUES
+    ('01900000-0000-7000-8000-00000000000b', 'create', 'token',
+     '01900000-0000-7000-8000-00000000000a');
+SQL
+status | grep -q '"unchanged_at":null' || fail "unchanged before it was checked: $(status)"
+"$manager" backup > "$work/out"
+grep -q "^nothing changed since $name$" "$work/out" || fail "said $(cat "$work/out")"
+[ "$(backups)" -eq 1 ] || fail "kept a backup of nothing new"
+status | grep -q '"unchanged_at":"' || fail "doesn't say it's up to date: $(status)"
+stop_manager
+start_manager PGDATABASE=$src
+status | grep -q '"unchanged_at":"' || fail "forgot it's up to date: $(status)"
+"$manager" backup --always | grep -q '^wrote ' || fail "--always didn't keep it"
+[ "$(backups)" -eq 2 ] || fail "--always didn't keep it"
+status | grep -q '"unchanged_at":null' || fail "unchanged since a new backup: $(status)"
+# An edit counts, and so does a newest backup that can't be read.
+psql -XAq -v ON_ERROR_STOP=1 -d $src -c "UPDATE transaction SET notes = 'tab	and\\ slash'"
+"$manager" backup | grep -q '^wrote ' || fail "missed an edit"
+[ "$(backups)" -eq 3 ] || fail "missed an edit"
+newest=$(find "$work/backups" -name '*.dump' | sort | tail -1)
+cp "$newest" "$work/newest"
+head -c 100 "$work/newest" > "$newest"
+"$manager" backup | grep -q '^wrote ' || fail "trusted a damaged backup"
+# Back to one, holding what the database does.
+mv "$(find "$work/backups" -name '*.dump' | sort | tail -1)" "$work/newest"
+rm "$work/backups"/*.dump
+mv "$work/newest" "$dump"
 
 status | grep -q "\"backups\":\[{\"file\":\"$name\".*\"location\":\"local\"}\]" || fail "not listed: $(status)"
 
@@ -211,9 +254,11 @@ case "$*" in
     "container exists exchequer-backup-manager") exit "${NO_MANAGER:-0}" ;;
     "run --rm "*"/exchequer-server:latest schema-version") echo "$SCHEMA" ;;
     "run --rm "*"/exchequer-server:latest release") [ -z "${NO_RELEASE:-}" ] && echo 4.0.0 ;;
-    "exec exchequer-backup-manager exchequer-backup-manager backup")
+    "exec exchequer-backup-manager exchequer-backup-manager backup --help")
+        exec "$MANAGER" backup --help ;;
+    "exec exchequer-backup-manager exchequer-backup-manager backup --always")
         echo backup >> "$CALLS"
-        exec "$MANAGER" backup ;;
+        exec "$MANAGER" backup --always ;;
     "run --rm --network exchequer "*"/exchequer-backup-manager:latest exchequer-backup-manager restore "*)
         echo restore >> "$CALLS"
         while [ "$1" != exchequer-backup-manager ]; do
@@ -270,7 +315,7 @@ stop_manager
 # The old backup container, still on its timer, is noticed; its earlier
 # backups, and the manager's own, aren't mistaken for it.
 start_manager PGDATABASE=$src
-"$manager" backup > /dev/null
+"$manager" backup --always > /dev/null
 status | grep -q '"old_container":false' || fail "took its own backup for another's: $(status)"
 sleep 1
 cp "$dump" "$work/backups/exchequer-$(date -u +%Y%m%dT%H%M%SZ)-v$latest.dump"
