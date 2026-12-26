@@ -612,16 +612,15 @@
 		</p>
 		{#if agents.blockedBy}
 			<p class="blocked" role="alert">
-				Agents can’t find the sign-in: <code>{agents.blockedBy}</code> doesn’t reach Exchequer. The
-				nginx block that fixes it is in
+				Sign-in unreachable: <code>{agents.blockedBy}</code> doesn’t reach Exchequer.
 				<a
-					href="https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md#agents-cant-find-the-sign-in"
+					href="https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md#mcp-sign-in-unreachable"
 				>
-					the deployment guide
-				</a>.
+					nginx fix
+				</a>
 			</p>
 		{:else}
-			<p class="muted">Agents can find the sign-in from there.</p>
+			<p class="muted">Sign-in reachable.</p>
 		{/if}
 	{/if}
 

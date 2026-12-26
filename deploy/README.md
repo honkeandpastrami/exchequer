@@ -147,19 +147,16 @@ to the agent's AI provider. Setup → Security lists it as a session, *Claude Co
 - An agent on your computer needs to reach the server only from there. One that runs in its
   provider's cloud (Claude on the web or a phone) needs it reachable from the internet.
 
-### Agents can't find the sign-in
+### MCP sign-in unreachable
 
-Setup → Security says so when it happens. Add this next to the location above, with your
-path at the end of the first line:
+If Setup → Security says so, add this next to the location above, with your path at the end
+of the first line:
 
 ```nginx
 location = /.well-known/oauth-authorization-server/exchequer {
     proxy_pass http://127.0.0.1:7438;    # no trailing /
 }
 ```
-
-Agents look at the domain's root before they look under the path. If the root answers every
-address with a page of its own, they stop there; this passes that one address on.
 
 ## Updating
 
