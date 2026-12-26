@@ -90,8 +90,8 @@ check the repository rule requires, so a pull request merges only when all of th
    (`deploy/exchequer-cli-formula`). Both use the `RELEASE_PUBLISH_TOKEN` secret, a
    fine-grained token with *Contents: read & write* on those two repos; it expires yearly.
 
-Pull requests check that the `.deb` installs on Debian 13 and the formula installs on macOS
-(`deploy/tests/cli-formula-smoke.sh`), so a release doesn't find out first.
+Pull requests check that the `.deb` installs on Debian 13 and the formula installs with
+Homebrew on Linux (`deploy/tests/cli-formula-smoke.sh`), so a release doesn't find out first.
 
 The tag is pushed only after everything is built and tested, so a failed release leaves
 no tag behind. Running the failed workflow again picks the same version; a run on a commit

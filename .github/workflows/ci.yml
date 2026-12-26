@@ -199,16 +199,21 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: deploy/tests/cli-deb-smoke.sh "$(deploy/build-cli-deb)"
 
-  # The CLI's Homebrew formula, installed from a tarball of this commit.
+  # The CLI's Homebrew formula, installed from a tarball of this commit. On
+  # Linux: GitHub often has no macOS runner to give.
   brew:
     needs: changes
     if: needs.changes.outputs.python == 'true'
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - run: deploy/tests/cli-formula-smoke.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # The image ships Homebrew but leaves it off PATH.
+      - run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          deploy/tests/cli-formula-smoke.sh
 
   # The one required check: every job above succeeded or was skipped (its area
   # didn't change). Runs even when one failed, so a failure blocks the merge
