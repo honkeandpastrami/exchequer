@@ -2,11 +2,10 @@
 	// Which backups exist: a mark for each, on a line from the age limit to
 	// today. The stretches between its labels are equally wide, so recent
 	// backups, the most frequent, get room.
-	import type { Schemas } from '../api/client';
 	import { stampName } from '../dates';
-	import { place, size, stretches } from '../views/backups';
+	import { place, size, stretches, type Mark } from '../views/backups';
 
-	let { backups, maxAge }: { backups: Schemas['AvailableBackup'][]; maxAge: number } = $props();
+	let { backups, maxAge }: { backups: Mark[]; maxAge: number } = $props();
 
 	const stops = $derived(stretches(maxAge));
 	const marks = $derived.by(() => {
@@ -39,12 +38,12 @@
 		{#each stops.slice(1, -1) as days, i (days)}
 			<span class="stop" style:left="{((i + 1) / (stops.length - 1)) * 100}%"></span>
 		{/each}
-		{#each marks as m (m.location + m.file)}
-			<span class="mark" class:near={near?.file === m.file} style:left="{m.x}%"></span>
+		{#each marks as m (m.at)}
+			<span class="mark" class:near={near?.at === m.at} style:left="{m.x}%"></span>
 		{/each}
 		{#if near}
 			<span class="tip" style:left="{near.x}%" style:transform="translateX(-{near.x}%)">
-				{stampName(near.at)} · {size(near.bytes)}
+				{stampName(near.at)} · {size(near.bytes)}{near.where ? ` · ${near.where}` : ''}
 			</span>
 		{/if}
 	</div>

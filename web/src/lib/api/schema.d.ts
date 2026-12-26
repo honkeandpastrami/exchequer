@@ -1615,10 +1615,19 @@ export interface components {
 		};
 		/** @enum {string} */
 		BackupState:
-			'ok' | 'off' | 'unreachable' | 'upgrade_blocked' | 'overdue' | 'old_container' | 'over_limit';
+			| 'ok'
+			| 'off'
+			| 'unreachable'
+			| 'upgrade_blocked'
+			| 'overdue'
+			| 'old_container'
+			| 'over_limit'
+			| 'copy_overdue'
+			| 'copies_kept';
 		BackupStatus: {
-			/** @description Every stored backup, newest first. */
+			/** @description Every stored backup and copy, newest first. */
 			backups: components['schemas']['AvailableBackup'][];
+			copies?: components['schemas']['CloudCopies'] | null;
 			last_backup?: components['schemas']['LastBackup'] | null;
 			last_failure?: components['schemas']['BackupFailure'] | null;
 			/** @description Anything but `ok` needs attention. */
@@ -1781,6 +1790,19 @@ export interface components {
 		 * @enum {string}
 		 */
 		CheckStatus: 'matches' | 'resolved' | 'ambiguous' | 'open' | 'too_busy';
+		/** @description The encrypted copies in the cloud. */
+		CloudCopies: {
+			failure?: components['schemas']['BackupFailure'] | null;
+			last_copy?: components['schemas']['LastBackup'] | null;
+			/** @description The vendor and container, e.g. `azure:books/exchequer`. */
+			location: string;
+			stored: components['schemas']['StoredBackups'];
+			/**
+			 * Format: date-time
+			 * @description When the oldest backup newer than every copy was made.
+			 */
+			waiting_since?: string | null;
+		};
 		CommitReady: {
 			/** @description The imports you saw as ready. */
 			ids: string[];
@@ -3482,7 +3504,7 @@ export interface components {
 			/** Format: uuid */
 			party_id: string;
 		};
-		/** @description What's stored on the local drive, and its limits. */
+		/** @description What's stored in one place, and its limits. */
 		StoredBackups: {
 			/** Format: int64 */
 			bytes: number;

@@ -1,5 +1,5 @@
 //! `exchequer-backup-manager` (design §14.2): makes a backup when asked,
-//! stores it, and deletes old ones. It has no schedule: the server decides
+//! stores it, copies it to Azure if that's set up, and deletes old ones. It has no schedule: the server decides
 //! when. It's reachable only on the containers' private network, and nothing
 //! it answers can delete a backup.
 
@@ -18,10 +18,13 @@ use time::OffsetDateTime;
 use tokio::sync::Mutex;
 use tracing_subscriber::EnvFilter;
 
+use copies::Copies;
 use dump::Postgres;
 use local::Local;
 use retention::Limits;
 
+mod azure;
+mod copies;
 mod dump;
 mod local;
 mod restore;
@@ -129,6 +132,8 @@ fn port() -> u16 {
 struct Manager {
     postgres: Postgres,
     local: Local,
+    /// `None` if Azure isn't set up.
+    copies: Option<Arc<Copies>>,
     failure_file: PathBuf,
     last_failure: std::sync::Mutex<Option<Failed>>,
     /// Held while dumping: one at a time.
@@ -154,6 +159,7 @@ async fn serve() -> Result<(), String> {
         postgres: Postgres {
             passfile: dump::passfile()?,
         },
+        copies: Copies::from_env(&dir).map(Arc::new),
         local: Local::new(dir, limits, OffsetDateTime::now_utc()),
         failure_file,
         last_failure: std::sync::Mutex::new(last_failure),
@@ -161,6 +167,9 @@ async fn serve() -> Result<(), String> {
     });
     if let Err(e) = manager.local.tidy() {
         tracing::error!(error = %e, "can't tidy the backup directory");
+    }
+    if let Some(c) = &manager.copies {
+        tokio::spawn(c.clone().run());
     }
     let app = Router::new()
         .route("/backups", post(backup))
@@ -214,8 +223,8 @@ async fn backup(State(m): State<Arc<Manager>>, Json(r): Json<Request>) -> Respon
 async fn status(State(m): State<Arc<Manager>>) -> Response {
     let limits = m.local.limits();
     match m.local.list() {
-        Ok(all) => Json(Status {
-            local: Stored {
+        Ok(all) => {
+            let local = Stored {
                 count: all.len() as u64,
                 bytes: all.iter().map(|b| b.bytes).sum(),
                 newest: all.first().cloned(),
@@ -223,10 +232,20 @@ async fn status(State(m): State<Arc<Manager>>) -> Response {
                 max_age_days: limits.max_age_days,
                 max_bytes: limits.max_bytes,
                 old_container: m.local.others(&all),
-            },
-            backups: all,
-        })
-        .into_response(),
+            };
+            let copies = m.copies.as_ref().map(|c| c.status(&all));
+            let mut backups = all;
+            if let Some(c) = &m.copies {
+                backups.extend(c.list());
+                backups.sort_by_key(|b| std::cmp::Reverse(b.at));
+            }
+            Json(Status {
+                local,
+                copies,
+                backups,
+            })
+            .into_response()
+        }
         Err(e) => {
             tracing::error!(error = %e, "can't read the backup directory");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -250,6 +269,10 @@ impl Manager {
                 tracing::info!(file = b.file, bytes = b.bytes, ?reason, "backed up");
                 if let Err(e) = self.local.expire(OffsetDateTime::now_utc()) {
                     tracing::error!(error = %e, "can't delete old backups");
+                }
+                // In the background: whoever asked waits for the local one only.
+                if let Some(c) = &self.copies {
+                    c.ask();
                 }
                 Ok(b)
             }
@@ -295,7 +318,7 @@ impl Manager {
     }
 }
 
-/// A dump being written: deleted unless it became a backup.
+/// A file being written: deleted unless it became a backup.
 struct Partial(PathBuf);
 
 impl Drop for Partial {

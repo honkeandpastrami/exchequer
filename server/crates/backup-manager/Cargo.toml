@@ -14,11 +14,18 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+# Encrypts what leaves the host; the `age` tool decrypts it. legacy: the keys
+# that `age-keygen` makes unless told otherwise.
+age = { version = "0.13.0", default-features = false, features = ["legacy"] }
 axum = "0.8.9"
 backup-client = { path = "../backup-client" }
 clap = { version = "4.6.7", features = ["derive"] }
+quick-xml = { version = "0.43.0", features = ["serialize"] }
+serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
 tokio = { version = "1.53.2", features = ["full"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+# rustls with bundled root certificates: the postgres image has none.
+ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }

@@ -246,6 +246,9 @@ psql -XAq -v ON_ERROR_STOP=1 -d $src -c 'DELETE FROM split'
 start_manager PGDATABASE=$src
 refuses "nothing was changed" host_restore NO_MANAGER=1 "$here/../restore" "$old"
 called ""
+touch "$work/$(basename "$old").age"
+refuses "is encrypted, nothing was changed" host_restore "$here/../restore" "$work/$(basename "$old").age"
+called ""
 refuses "This server, 4.0.0, can't use it" host_restore SCHEMA=$((latest - 1)) "$here/../restore" "$old"
 called "$stop,backup,restore,"
 [ "$(splits)" -eq 0 ] || fail "deploy/restore restored a dump it refused"

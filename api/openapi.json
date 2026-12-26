@@ -7479,7 +7479,9 @@
           "upgrade_blocked",
           "overdue",
           "old_container",
-          "over_limit"
+          "over_limit",
+          "copy_overdue",
+          "copies_kept"
         ]
       },
       "BackupStatus": {
@@ -7494,7 +7496,18 @@
             "items": {
               "$ref": "#/components/schemas/AvailableBackup"
             },
-            "description": "Every stored backup, newest first."
+            "description": "Every stored backup and copy, newest first."
+          },
+          "copies": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CloudCopies",
+                "description": "`None` if no cloud storage is set up, or it isn't known."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "last_backup": {
             "oneOf": [
@@ -7526,7 +7539,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/StoredBackups",
-                "description": "`None` if the backup manager doesn't answer or isn't set up."
+                "description": "On the local drive; `None` if the backup manager doesn't answer or isn't\nset up."
               },
               {
                 "type": "null"
@@ -7891,6 +7904,53 @@
           "open",
           "too_busy"
         ]
+      },
+      "CloudCopies": {
+        "type": "object",
+        "description": "The encrypted copies in the cloud.",
+        "required": [
+          "location",
+          "stored"
+        ],
+        "properties": {
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupFailure",
+                "description": "Why the last try failed; `None` once one works."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_copy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastBackup",
+                "description": "The newest backup copied."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "type": "string",
+            "description": "The vendor and container, e.g. `azure:books/exchequer`."
+          },
+          "stored": {
+            "$ref": "#/components/schemas/StoredBackups"
+          },
+          "waiting_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the oldest backup newer than every copy was made."
+          }
+        }
       },
       "CommitReady": {
         "type": "object",
@@ -12024,7 +12084,7 @@
       },
       "StoredBackups": {
         "type": "object",
-        "description": "What's stored on the local drive, and its limits.",
+        "description": "What's stored in one place, and its limits.",
         "required": [
           "count",
           "bytes",

@@ -31,6 +31,15 @@ export function said(s: BackupStatus): { tone: Tone; words: string } {
 			return { tone: 'error', words: 'Old backup container still running: it deletes backups' };
 		case 'over_limit':
 			return { tone: 'warning', words: 'Newest backup is over the size limit' };
+		case 'copy_overdue':
+			return {
+				tone: 'error',
+				words: s.copies?.waiting_since
+					? `Not copied to Azure since ${stampName(s.copies.waiting_since)}`
+					: 'Not copied to Azure'
+			};
+		case 'copies_kept':
+			return { tone: 'warning', words: 'Azure keeps deleted copies: blob versioning is on' };
 	}
 }
 
@@ -47,6 +56,25 @@ export const MOVING =
 /** Whether the last failure still stands: no backup has worked since. */
 export const current = (s: BackupStatus): boolean =>
 	!!s.last_failure && (!s.last_backup || new Date(s.last_backup.at) < new Date(s.last_failure.at));
+
+/** A backup on the timeline: one mark, wherever it's stored. */
+export interface Mark {
+	at: string;
+	bytes: number;
+	/** Where it is, if some are in the cloud. */
+	where: string | null;
+}
+
+/** One mark for a backup and its copy. */
+export function marks(s: BackupStatus): Mark[] {
+	const byTime = new Map<string, Schemas['AvailableBackup'][]>();
+	for (const b of s.backups) byTime.set(b.at, [...(byTime.get(b.at) ?? []), b]);
+	return [...byTime.values()].map((same) => {
+		const local = same.find((b) => b.location === 'local');
+		const where = local ? (same.length > 1 ? 'local and Azure' : 'local') : 'Azure';
+		return { at: same[0].at, bytes: (local ?? same[0]).bytes, where: s.copies ? where : null };
+	});
+}
 
 const DAY = 86_400_000;
 

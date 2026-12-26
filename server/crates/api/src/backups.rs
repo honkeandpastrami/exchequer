@@ -44,7 +44,8 @@ impl Default for Waits {
 const LOOK: Duration = Duration::from_secs(30);
 /// How often a backup is tried; after that, the next change asks again.
 const TRIES: u32 = 3;
-/// Changes without a backup for longer than this are a warning.
+/// Changes without a backup, or a backup without a copy in the cloud, for
+/// longer than this are a warning.
 const OVERDUE: time::Duration = time::Duration::days(2);
 /// A change is dated when its transaction began, but a dump holds only those
 /// committed before it: changes this close before one count as missed.
@@ -217,6 +218,11 @@ pub enum BackupState {
     OldContainer,
     /// The newest backup alone is over the size limit.
     OverLimit,
+    /// Backups work, but copying them to the cloud has failed for over 2 days.
+    CopyOverdue,
+    /// Backups work, but the cloud storage keeps the copies that are deleted
+    /// (Azure's blob versioning), so nothing limits them.
+    CopiesKept,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -233,13 +239,28 @@ pub struct BackupFailure {
     error: String,
 }
 
-/// What's stored on the local drive, and its limits.
+/// What's stored in one place, and its limits.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct StoredBackups {
     count: u64,
     bytes: u64,
     max_age_days: u32,
     max_bytes: u64,
+}
+
+/// The encrypted copies in the cloud.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CloudCopies {
+    /// The vendor and container, e.g. `azure:books/exchequer`.
+    location: String,
+    /// The newest backup copied.
+    last_copy: Option<LastBackup>,
+    /// Why the last try failed; `None` once one works.
+    failure: Option<BackupFailure>,
+    /// When the oldest backup newer than every copy was made.
+    #[serde(with = "time::serde::rfc3339::option")]
+    waiting_since: Option<OffsetDateTime>,
+    stored: StoredBackups,
 }
 
 /// A backup that can be restored.
@@ -268,9 +289,12 @@ pub struct BackupStatus {
     /// When the first change that isn't backed up yet was made.
     #[serde(with = "time::serde::rfc3339::option")]
     unsaved_since: Option<OffsetDateTime>,
-    /// `None` if the backup manager doesn't answer or isn't set up.
+    /// On the local drive; `None` if the backup manager doesn't answer or isn't
+    /// set up.
     stored: Option<StoredBackups>,
-    /// Every stored backup, newest first.
+    /// `None` if no cloud storage is set up, or it isn't known.
+    copies: Option<CloudCopies>,
+    /// Every stored backup and copy, newest first.
     backups: Vec<AvailableBackup>,
 }
 
@@ -285,6 +309,7 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
             last_failure,
             unsaved_since: None,
             stored: None,
+            copies: None,
             backups: Vec::new(),
         })
     };
@@ -292,8 +317,8 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
         return Ok(nothing(BackupState::Off, None));
     };
     let now = OffsetDateTime::now_utc();
-    let (local, backups) = match inner.client.status().await {
-        Ok(s) => (s.local, s.backups),
+    let (local, copies, backups) = match inner.client.status().await {
+        Ok(s) => (s.local, s.copies, s.backups),
         Err(e) => {
             let failure = BackupFailure {
                 at: now,
@@ -316,6 +341,12 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
         BackupState::OldContainer
     } else if local.bytes > local.max_bytes {
         BackupState::OverLimit
+    } else if copies.as_ref().is_some_and(|c| {
+        c.failure.is_some() && c.waiting_since.is_some_and(|at| now - at > OVERDUE)
+    }) {
+        BackupState::CopyOverdue
+    } else if copies.as_ref().is_some_and(|c| c.keeps_deleted) {
+        BackupState::CopiesKept
     } else {
         BackupState::Ok
     };
@@ -335,6 +366,24 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
             bytes: local.bytes,
             max_age_days: local.max_age_days,
             max_bytes: local.max_bytes,
+        }),
+        copies: copies.map(|c| CloudCopies {
+            location: c.location,
+            last_copy: c.newest.map(|b| LastBackup {
+                at: b.at,
+                bytes: b.bytes,
+            }),
+            failure: c.failure.map(|f| BackupFailure {
+                at: f.at,
+                error: f.error,
+            }),
+            waiting_since: c.waiting_since,
+            stored: StoredBackups {
+                count: c.count,
+                bytes: c.bytes,
+                max_age_days: c.max_age_days,
+                max_bytes: c.max_bytes,
+            },
         }),
         backups: backups
             .into_iter()

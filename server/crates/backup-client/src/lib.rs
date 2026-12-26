@@ -53,7 +53,7 @@ pub struct Backup {
     /// The release that last ran on the database; `None` in older ones.
     #[serde(default)]
     pub release: Option<String>,
-    /// Where it is: [`LOCAL`]; for a cloud copy (#38), its vendor and bucket.
+    /// Where it is: [`LOCAL`]; for a cloud copy, its vendor and container.
     pub location: String,
 }
 
@@ -84,11 +84,39 @@ pub struct Stored {
     pub old_container: bool,
 }
 
+/// The encrypted copies in the cloud, and their limits.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Copies {
+    pub location: String,
+    pub newest: Option<Backup>,
+    pub count: u64,
+    pub bytes: u64,
+    pub max_age_days: u32,
+    pub max_bytes: u64,
+    /// Why the last try failed; `None` once one works.
+    pub failure: Option<CopyFailed>,
+    /// When the oldest local backup newer than every copy was made.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub waiting_since: Option<OffsetDateTime>,
+    /// Blob versioning is on: Azure keeps what the manager deletes.
+    pub keeps_deleted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyFailed {
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    pub error: String,
+}
+
 /// `GET /status`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Status {
-    /// The local drive. A cloud copy (#38) would be a second [`Stored`].
+    /// The local drive.
     pub local: Stored,
+    /// `None` if no cloud storage is set up.
+    #[serde(default)]
+    pub copies: Option<Copies>,
     /// Every stored backup, newest first.
     pub backups: Vec<Backup>,
 }

@@ -1,18 +1,25 @@
 <script lang="ts">
 	// Whether backups work (design §14.2), and what's stored.
+	import type { Schemas } from '#lib/api/client.ts';
 	import { backups, refresh } from '#lib/backups.svelte.ts';
 	import BackupTimeline from '#lib/charts/BackupTimeline.svelte';
 	import Failure from '#lib/components/Failure.svelte';
 	import Mark from '#lib/components/Mark.svelte';
 	import NoValue from '#lib/components/NoValue.svelte';
 	import { stampName } from '#lib/dates.ts';
-	import { current, MOVING, said, size, unmoved } from '#lib/views/backups.ts';
+	import { current, marks, MOVING, said, size, unmoved } from '#lib/views/backups.ts';
 
 	refresh();
 
 	const s = $derived(backups.status);
 	const status = $derived(s && said(s));
 </script>
+
+{#snippet stored(of: Schemas['StoredBackups'], one: string, many: string)}
+	{of.count}
+	{of.count === 1 ? one : many} · {size(of.bytes)} of {size(of.max_bytes)} · kept up to {of.max_age_days}
+	days
+{/snippet}
 
 <h1>Backups</h1>
 
@@ -48,17 +55,40 @@
 					<th scope="row">Stored</th>
 					<td>
 						{#if s.stored}
-							{s.stored.count}
-							{s.stored.count === 1 ? 'backup' : 'backups'} · {size(s.stored.bytes)} of
-							{size(s.stored.max_bytes)} · kept up to {s.stored.max_age_days} days
+							{@render stored(s.stored, 'backup', 'backups')}
 						{:else}<NoValue kind="unknown" />{/if}
 					</td>
 				</tr>
+				{#if s.copies}
+					<tr>
+						<th scope="row">Last Azure copy</th>
+						<td>
+							{#if s.copies.last_copy}
+								{stampName(s.copies.last_copy.at)} · {size(s.copies.last_copy.bytes)}
+							{:else}<NoValue kind="none" />{/if}
+						</td>
+					</tr>
+					{#if s.copies.failure}
+						<tr>
+							<th scope="row">Azure error</th>
+							<td class="error">
+								{stampName(s.copies.failure.at)} · {s.copies.failure.error}
+							</td>
+						</tr>
+					{/if}
+					<tr>
+						<th scope="row">Stored in Azure</th>
+						<td>{@render stored(s.copies.stored, 'copy', 'copies')}</td>
+					</tr>
+				{/if}
 				{#if s.stored}
 					<tr>
 						<th scope="row">Timeline</th>
 						<td class="timeline">
-							<BackupTimeline backups={s.backups} maxAge={s.stored.max_age_days} />
+							<BackupTimeline
+								backups={marks(s)}
+								maxAge={Math.max(s.stored.max_age_days, s.copies?.stored.max_age_days ?? 0)}
+							/>
 						</td>
 					</tr>
 				{/if}
