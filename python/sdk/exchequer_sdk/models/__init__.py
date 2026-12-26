@@ -83,6 +83,7 @@ from .match_kind import MatchKind
 from .me import Me
 from .measure import Measure
 from .metrics import Metrics
+from .migration import Migration
 from .new_account import NewAccount
 from .new_balance_check import NewBalanceCheck
 from .new_category import NewCategory
@@ -148,9 +149,12 @@ from .refreshed import Refreshed
 from .review_state import ReviewState
 from .revoked_all import RevokedAll
 from .row import Row
+from .row_action import RowAction
+from .row_count import RowCount
 from .row_ref import RowRef
 from .row_split import RowSplit
 from .row_status import RowStatus
+from .row_transaction import RowTransaction
 from .row_update import RowUpdate
 from .rule_script import RuleScript
 from .rule_upload import RuleUpload
@@ -186,6 +190,12 @@ from .transaction_page import TransactionPage
 from .transfer_pair import TransferPair
 from .undone_by import UndoneBy
 from .unpriced import Unpriced
+from .upgrade import Upgrade
+from .upgrade_row import UpgradeRow
+from .upgrade_row_after_type_0 import UpgradeRowAfterType0
+from .upgrade_row_before_type_0 import UpgradeRowBeforeType0
+from .upgrade_row_key import UpgradeRowKey
+from .upgrade_row_page import UpgradeRowPage
 from .user import User
 from .user_update import UserUpdate
 from .valuation_out import ValuationOut
@@ -277,6 +287,7 @@ __all__ = (
     "Me",
     "Measure",
     "Metrics",
+    "Migration",
     "NewAccount",
     "NewBalanceCheck",
     "NewCategory",
@@ -342,9 +353,12 @@ __all__ = (
     "ReviewState",
     "RevokedAll",
     "Row",
+    "RowAction",
+    "RowCount",
     "RowRef",
     "RowSplit",
     "RowStatus",
+    "RowTransaction",
     "RowUpdate",
     "RuleScript",
     "RuleUpload",
@@ -380,6 +394,12 @@ __all__ = (
     "TransferPair",
     "UndoneBy",
     "Unpriced",
+    "Upgrade",
+    "UpgradeRow",
+    "UpgradeRowAfterType0",
+    "UpgradeRowBeforeType0",
+    "UpgradeRowKey",
+    "UpgradeRowPage",
     "User",
     "UserUpdate",
     "ValuationOut",

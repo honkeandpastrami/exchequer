@@ -49,6 +49,8 @@ RUN cargo build --release --locked -p server -p backup-manager \
 # pg_restore: the same major version as the database's, or newer.
 FROM docker.io/library/postgres:17 AS backup-manager
 COPY --from=build /exchequer-backup-manager /usr/local/bin/
+ARG EXCHEQUER_VERSIONS=""
+ENV EXCHEQUER_VERSIONS=${EXCHEQUER_VERSIONS}
 EXPOSE 7439
 HEALTHCHECK --interval=30s --timeout=15s --retries=3 \
     CMD ["exchequer-backup-manager", "healthcheck"]
@@ -62,8 +64,11 @@ USER 65532:65532
 ENV EXCHEQUER_BIND=0.0.0.0:7438 EXCHEQUER_WEB_DIR=/web
 ARG EXCHEQUER_VERSION=0.0.0-dev
 ENV EXCHEQUER_VERSION=${EXCHEQUER_VERSION}
+# Which releases work with each version of the database (deploy/versions).
+ARG EXCHEQUER_VERSIONS=""
+ENV EXCHEQUER_VERSIONS=${EXCHEQUER_VERSIONS}
 EXPOSE 7438
-# Up and reaching the database; the image has no shell, so the binary checks.
+# The image has no shell, so the binary checks.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD ["/exchequer-server", "healthcheck"]
 ENTRYPOINT ["/exchequer-server"]

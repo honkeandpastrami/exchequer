@@ -14,8 +14,8 @@ Image=ghcr.io/honkeandpastrami/exchequer-server:latest
 AutoUpdate=registry
 Network=exchequer.network
 PublishPort=127.0.0.1:7438:7438
-# Healthy once it answers /healthz and reaches the database (`podman ps`
-# shows it); the unit counts as started only then, and three failures in a
+# Healthy once it answers /healthz, also while it updates the database or
+# waits after a failed update (`podman ps` shows it); the unit counts as started only then, and three failures in a
 # row restart it.
 # Exec form: a plain string runs under /bin/sh, which the image doesn't have.
 HealthCmd=["/exchequer-server", "healthcheck"]

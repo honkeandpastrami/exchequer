@@ -25,11 +25,30 @@ const auth: Middleware = {
 	}
 };
 
+/** What the server answers until its database is ready (server/crates/server/src/gate.rs). */
+const CLOSED = new Set(
+	['updating', 'update-failed', 'version-too-old', 'database-unavailable'].map(
+		(t) => `urn:exchequer:problem:${t}`
+	)
+);
+
+/** A reload shows the server's own page, and then the app, maybe a newer one. */
+const updating: Middleware = {
+	async onResponse({ response }) {
+		if (response.status !== 503) return;
+		const problem = await response
+			.clone()
+			.json()
+			.catch(() => undefined);
+		if (CLOSED.has(problem?.type)) location.reload();
+	}
+};
+
 export const api = createClient<paths>({
 	baseUrl: baseUrl(),
 	fetch: (request) => idempotentFetch(request)
 });
-api.use(auth);
+api.use(auth, updating);
 
 export class ApiError extends Error {
 	constructor(

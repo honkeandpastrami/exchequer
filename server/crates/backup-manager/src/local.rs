@@ -1,5 +1,6 @@
 //! Backups on the local drive: a directory of dumps named
-//! `exchequer-<UTC time>-v<schema>[-migration].dump`. The names say all there
+//! `exchequer-<UTC time>-v<schema>-<release>[-migration].dump`, the release
+//! being the last that ran on the database. The names say all there
 //! is to know, so the directory is the only record: files moved in or
 //! deleted by hand count as such.
 
@@ -50,10 +51,16 @@ impl Local {
     /// An empty file for a dump to fill, readable by its owner only. Under a
     /// temporary name until [`Self::keep`], so an unfinished one never looks
     /// like a backup.
-    pub fn start(&self, at: OffsetDateTime, schema: i64, reason: Reason) -> io::Result<PathBuf> {
+    pub fn start(
+        &self,
+        at: OffsetDateTime,
+        schema: i64,
+        release: Option<&str>,
+        reason: Reason,
+    ) -> io::Result<PathBuf> {
         let path = self
             .dir
-            .join(format!("{}{PARTIAL}", name(at, schema, reason)));
+            .join(format!("{}{PARTIAL}", name(at, schema, release, reason)));
         File::options()
             .write(true)
             .create(true)
@@ -158,19 +165,30 @@ impl Local {
     }
 }
 
-fn name(at: OffsetDateTime, schema: i64, reason: Reason) -> String {
+fn name(at: OffsetDateTime, schema: i64, release: Option<&str>, reason: Reason) -> String {
     let stamp = at.format(STAMP).expect("a UTC time formats");
     let suffix = if reason == Reason::Migration {
         "-migration"
     } else {
         ""
     };
-    format!("exchequer-{stamp}-v{schema:04}{suffix}.dump")
+    let release = release
+        .filter(|r| is_release(r))
+        .map(|r| format!("-{r}"))
+        .unwrap_or_default();
+    format!("exchequer-{stamp}-v{schema:04}{release}{suffix}.dump")
 }
 
-/// The schema version in a backup's name.
-pub fn schema(file: &str) -> Option<i64> {
-    parse(file, 0).map(|e| e.backup.schema)
+/// Whether it can be part of a file's name: `4.0.0`, `4.0.1-dev.2+g1a2b3c4`.
+fn is_release(s: &str) -> bool {
+    s.starts_with(|c: char| c.is_ascii_digit())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))
+}
+
+/// The backup a file's name describes.
+pub fn named(file: &str) -> Option<Backup> {
+    parse(file, 0).map(|e| e.backup)
 }
 
 fn parse(file: &str, bytes: u64) -> Option<Entry> {
@@ -179,7 +197,12 @@ fn parse(file: &str, bytes: u64) -> Option<Entry> {
         Some(r) => (r, true),
         None => (rest, false),
     };
-    let (stamp, schema) = rest.split_once("-v")?;
+    let (stamp, rest) = rest.split_once("-v")?;
+    let (schema, release) = match rest.split_once('-') {
+        Some((s, r)) if is_release(r) => (s, Some(r.to_owned())),
+        Some(_) => return None,
+        None => (rest, None),
+    };
     if !schema.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -190,6 +213,7 @@ fn parse(file: &str, bytes: u64) -> Option<Entry> {
             at: at.assume_utc(),
             bytes,
             schema: schema.parse().ok()?,
+            release,
             location: LOCAL.to_owned(),
         },
         before_migration,

@@ -13,7 +13,8 @@ T = TypeVar("T", bound="Health")
 class Health:
     """
     Attributes:
-        status (str): `ok`, or `database unavailable`.
+        status (str): `ok`, or `database unavailable`. Until the database is ready for this
+            version: `updating`, `update failed` or `version too old`.
     """
 
     status: str

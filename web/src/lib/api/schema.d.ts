@@ -1414,6 +1414,46 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/upgrades': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Every upgrade that changed the database, and every one that failed,
+		 *     newest first.
+		 */
+		get: operations['history_upgrades'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/upgrades/{id}/rows': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Every row an upgrade added, changed or deleted, with its old and new
+		 *     values. Erased after the undo window.
+		 */
+		get: operations['history_upgrade_rows'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/users': {
 		parameters: {
 			query?: never;
@@ -1460,7 +1500,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Whether the server is up and can reach its database. */
+		/**
+		 * Whether the server is up and can reach its database. Also healthy while it
+		 *     updates the database, and if that fails: restarting it wouldn't help.
+		 */
 		get: operations['operations_healthz'];
 		put?: never;
 		post?: never;
@@ -1569,6 +1612,11 @@ export interface components {
 			file: string;
 			/** @description `local`, or the cloud storage it's in. */
 			location: string;
+			/**
+			 * @description The version that last ran on the database it holds; `None` if it's not
+			 *     known.
+			 */
+			release?: string | null;
 		};
 		Backtest: {
 			/** @description The method measured (`<name>-v<version>`). */
@@ -2099,7 +2147,10 @@ export interface components {
 		/** @enum {string} */
 		GroupBy: 'account' | 'owner' | 'purpose' | 'category' | 'counterparty' | 'kind' | 'tag';
 		Health: {
-			/** @description `ok`, or `database unavailable`. */
+			/**
+			 * @description `ok`, or `database unavailable`. Until the database is ready for this
+			 *     version: `updating`, `update failed` or `version too old`.
+			 */
 			status: string;
 		};
 		History: {
@@ -2371,6 +2422,13 @@ export interface components {
 			 * @description Rows (or statements).
 			 */
 			samples: number;
+		};
+		Migration: {
+			description: string;
+			/** @description Absent if it ran before changes were recorded. */
+			rows?: components['schemas']['RowCount'][] | null;
+			/** Format: int64 */
+			version: number;
 		};
 		NewAccount: {
 			archived?: boolean;
@@ -3134,6 +3192,15 @@ export interface components {
 			purpose_id?: string | null;
 			tag?: string | null;
 		};
+		/** @enum {string} */
+		RowAction: 'add' | 'change' | 'delete' | 'drop';
+		/** @description How many rows of a table a migration changed one way. */
+		RowCount: {
+			action: components['schemas']['RowAction'];
+			/** Format: int64 */
+			count: number;
+			table: string;
+		};
 		/** @description A staged row of the import. */
 		RowRef: {
 			/** Format: int32 */
@@ -3182,6 +3249,14 @@ export interface components {
 		 * @enum {string}
 		 */
 		RowStatus: 'new' | 'duplicate' | 'possible_duplicate' | 'transfer_pair' | 'no_account';
+		/** @description The transaction a changed row is or belongs to, as it is now. */
+		RowTransaction: {
+			/** Format: date */
+			date: string;
+			description: string;
+			/** Format: uuid */
+			id: string;
+		};
 		/** @description Fields to change; omitted ones stay as they are, `null` clears one. */
 		RowUpdate: {
 			/** Format: uuid */
@@ -3765,6 +3840,58 @@ export interface components {
 		Unpriced: components['schemas']['SplitPointer'] & {
 			/** Format: date */
 			date: string;
+		};
+		/** @description A release's changes to the database, made together when it first started. */
+		Upgrade: {
+			/** Format: date-time */
+			at: string;
+			/**
+			 * Format: int32
+			 * @description How many times in a row it failed this way.
+			 */
+			attempts: number;
+			/** @description The backup made before it. */
+			backup?: string | null;
+			/** @description Why it failed; erased after the undo window. */
+			error?: string | null;
+			/** @description It changed nothing: the database stayed as it was. */
+			failed: boolean;
+			/**
+			 * @description Whether `/upgrades/{id}/rows` has anything: the rows are erased after
+			 *     the undo window.
+			 */
+			has_rows: boolean;
+			/** Format: int64 */
+			id: number;
+			migrations: components['schemas']['Migration'][];
+			release: string;
+		};
+		/**
+		 * @description One row a migration changed, by its columns in the database; numbers are
+		 *     decimal strings.
+		 */
+		UpgradeRow: {
+			action: components['schemas']['RowAction'];
+			after?: Record<string, never> | null;
+			/** @description Its values before; for a change, only those that changed. */
+			before?: Record<string, never> | null;
+			/** Format: int64 */
+			id: number;
+			/** @description Its primary key, before the change. */
+			key: Record<string, never>;
+			table: string;
+			transaction?: components['schemas']['RowTransaction'] | null;
+			/**
+			 * Format: int64
+			 * @description The migration.
+			 */
+			version: number;
+		};
+		/** @description One page of the rows an upgrade changed, in the order it changed them. */
+		UpgradeRowPage: {
+			items: components['schemas']['UpgradeRow'][];
+			/** @description Pass as `cursor` to get the next page; absent on the last page. */
+			next_cursor?: string | null;
 		};
 		/** @description A household member who signs in. */
 		User: {
@@ -8196,6 +8323,62 @@ export interface operations {
 			};
 			/** @description Not Found */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	history_upgrades: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Upgrade'][];
+				};
+			};
+		};
+	};
+	history_upgrade_rows: {
+		parameters: {
+			query?: {
+				/** @description Items per page (default 50, max 200). */
+				limit?: number;
+				/** @description `next_cursor` from the previous page. Opaque. */
+				cursor?: string;
+			};
+			header?: never;
+			path: {
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['UpgradeRowPage'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

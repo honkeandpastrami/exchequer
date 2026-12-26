@@ -6847,6 +6847,102 @@
         ]
       }
     },
+    "/api/v1/upgrades": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Every upgrade that changed the database, and every one that failed,\nnewest first.",
+        "operationId": "history_upgrades",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Upgrade"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/upgrades/{id}/rows": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Every row an upgrade added, changed or deleted, with its old and new\nvalues. Erased after the undo window.",
+        "operationId": "history_upgrade_rows",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page (default 50, max 200).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` from the previous page. Opaque.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpgradeRowPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/users": {
       "get": {
         "tags": [
@@ -7127,7 +7223,7 @@
         "tags": [
           "operations"
         ],
-        "summary": "Whether the server is up and can reach its database.",
+        "summary": "Whether the server is up and can reach its database. Also healthy while it\nupdates the database, and if that fails: restarting it wouldn't help.",
         "operationId": "operations_healthz",
         "responses": {
           "200": {
@@ -7400,6 +7496,13 @@
           "location": {
             "type": "string",
             "description": "`local`, or the cloud storage it's in."
+          },
+          "release": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version that last ran on the database it holds; `None` if it's not\nknown."
           }
         }
       },
@@ -8648,7 +8751,7 @@
         "properties": {
           "status": {
             "type": "string",
-            "description": "`ok`, or `database unavailable`."
+            "description": "`ok`, or `database unavailable`. Until the database is ready for this\nversion: `updating`, `update failed` or `version too old`."
           }
         }
       },
@@ -9297,6 +9400,32 @@
             "format": "int32",
             "description": "Rows (or statements).",
             "minimum": 0
+          }
+        }
+      },
+      "Migration": {
+        "type": "object",
+        "required": [
+          "version",
+          "description"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "rows": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RowCount"
+            },
+            "description": "Absent if it ran before changes were recorded."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -11313,6 +11442,36 @@
           }
         }
       },
+      "RowAction": {
+        "type": "string",
+        "enum": [
+          "add",
+          "change",
+          "delete",
+          "drop"
+        ]
+      },
+      "RowCount": {
+        "type": "object",
+        "description": "How many rows of a table a migration changed one way.",
+        "required": [
+          "table",
+          "action",
+          "count"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/RowAction"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "table": {
+            "type": "string"
+          }
+        }
+      },
       "RowRef": {
         "type": "object",
         "description": "A staged row of the import.",
@@ -11396,6 +11555,28 @@
           "transfer_pair",
           "no_account"
         ]
+      },
+      "RowTransaction": {
+        "type": "object",
+        "description": "The transaction a changed row is or belongs to, as it is now.",
+        "required": [
+          "id",
+          "date",
+          "description"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "RowUpdate": {
         "type": "object",
@@ -12789,6 +12970,142 @@
           }
         ],
         "description": "A split the settlement couldn't value: neither leg is in USD, and no\nprice connects its commodity to USD."
+      },
+      "Upgrade": {
+        "type": "object",
+        "description": "A release's changes to the database, made together when it first started.",
+        "required": [
+          "id",
+          "at",
+          "release",
+          "failed",
+          "attempts",
+          "migrations",
+          "has_rows"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many times in a row it failed this way."
+          },
+          "backup": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The backup made before it."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed; erased after the undo window."
+          },
+          "failed": {
+            "type": "boolean",
+            "description": "It changed nothing: the database stayed as it was."
+          },
+          "has_rows": {
+            "type": "boolean",
+            "description": "Whether `/upgrades/{id}/rows` has anything: the rows are erased after\nthe undo window."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "migrations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Migration"
+            }
+          },
+          "release": {
+            "type": "string"
+          }
+        }
+      },
+      "UpgradeRow": {
+        "type": "object",
+        "description": "One row a migration changed, by its columns in the database; numbers are\ndecimal strings.",
+        "required": [
+          "id",
+          "version",
+          "table",
+          "action",
+          "key"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/RowAction"
+          },
+          "after": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "before": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Its values before; for a change, only those that changed."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "key": {
+            "type": "object",
+            "description": "Its primary key, before the change."
+          },
+          "table": {
+            "type": "string"
+          },
+          "transaction": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RowTransaction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The migration."
+          }
+        }
+      },
+      "UpgradeRowPage": {
+        "type": "object",
+        "description": "One page of the rows an upgrade changed, in the order it changed them.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UpgradeRow"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` to get the next page; absent on the last page."
+          }
+        }
       },
       "User": {
         "type": "object",

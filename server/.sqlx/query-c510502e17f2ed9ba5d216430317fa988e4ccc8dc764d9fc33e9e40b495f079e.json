@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT upgrade_id, version, description, counts FROM upgrade_migration ORDER BY version",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "upgrade_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "upgrade_migration",
+            "name": "upgrade_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "upgrade_migration",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upgrade_migration",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "counts",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "upgrade_migration",
+            "name": "counts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "c510502e17f2ed9ba5d216430317fa988e4ccc8dc764d9fc33e9e40b495f079e"
+}

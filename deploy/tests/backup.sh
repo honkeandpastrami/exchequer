@@ -94,6 +94,12 @@ INSERT INTO split (transaction_id, position,
      0.000001);
 SQL
 
+# What the server notes when it runs.
+psql -XAq -v ON_ERROR_STOP=1 -d $src <<'SQL'
+CREATE TABLE installation (ran text);
+INSERT INTO installation VALUES ('4.0.0');
+SQL
+
 # Back up.
 mkdir "$work/backups"
 touch "$work/backups/exchequer-20260101T000000Z-v0001.dump.partial" # from a killed dump
@@ -104,7 +110,7 @@ set -- "$work/backups"/*
 dump=$1
 [ -n "$(find "$dump" -perm 600)" ] || fail "the dump is readable by others: $(ls -l "$dump")"
 name=$(basename "$dump")
-expected_suffix=-v$(printf '%04d' "$latest").dump
+expected_suffix=-v$(printf '%04d' "$latest")-4.0.0.dump
 case $name in
     exchequer-[0-9]*T[0-9]*Z"$expected_suffix") ;;
     *) fail "unexpected dump name $name" ;;
@@ -123,7 +129,8 @@ refuses "use PGPASSWORD_FILE" env PGPASSWORD=x PGDATABASE=$dst "$manager" restor
 # Restore, through a password file (ignored by the dev database's trust auth,
 # but the file handling runs). The copy matches the original exactly.
 printf 'pa:ss\\word' > "$work/password"
-PGDATABASE=$dst PGPASSWORD_FILE="$work/password" "$manager" restore "$dump" "$latest" > /dev/null
+PGDATABASE=$dst PGPASSWORD_FILE="$work/password" "$manager" restore "$dump" "$latest" > "$work/out"
+grep -q "from Exchequer 4.0.0. It works with this version" "$work/out" || fail "said $(cat "$work/out")"
 snapshot $src > "$work/src.sql"
 snapshot $dst > "$work/dst.sql"
 diff -u "$work/src.sql" "$work/dst.sql" || fail "the restored database differs"
@@ -203,6 +210,7 @@ cat > "$work/bin/podman" <<'SH'
 case "$*" in
     "container exists exchequer-backup-manager") exit "${NO_MANAGER:-0}" ;;
     "run --rm "*"/exchequer-server:latest schema-version") echo "$SCHEMA" ;;
+    "run --rm "*"/exchequer-server:latest release") [ -z "${NO_RELEASE:-}" ] && echo 4.0.0 ;;
     "exec exchequer-backup-manager exchequer-backup-manager backup")
         echo backup >> "$CALLS"
         exec "$MANAGER" backup ;;
@@ -212,7 +220,9 @@ case "$*" in
             [ "$1" != -v ] || dir=${2%%:*}
             shift
         done
-        exec "$MANAGER" restore "$3" "$dir/${4#/backups/}" "$5" ;;
+        file=$dir/${4#/backups/}
+        shift 4
+        exec "$MANAGER" restore --replace "$file" "$@" ;;
     *) echo "unexpected: podman $*" >&2; exit 1 ;;
 esac
 SH
@@ -236,7 +246,7 @@ psql -XAq -v ON_ERROR_STOP=1 -d $src -c 'DELETE FROM split'
 start_manager PGDATABASE=$src
 refuses "nothing was changed" host_restore NO_MANAGER=1 "$here/../restore" "$old"
 called ""
-refuses "newer than this server" host_restore SCHEMA=$((latest - 1)) "$here/../restore" "$old"
+refuses "This server, 4.0.0, can't use it" host_restore SCHEMA=$((latest - 1)) "$here/../restore" "$old"
 called "$stop,backup,restore,"
 [ "$(splits)" -eq 0 ] || fail "deploy/restore restored a dump it refused"
 host_restore "$here/../restore" "$old" > "$work/out"
@@ -250,7 +260,8 @@ start_manager PGDATABASE=exchequer_backup_missing
 refuses "the safety dump failed, nothing was restored" host_restore "$here/../restore" "$old"
 called "$stop,backup,"
 [ "$(splits)" -eq 0 ] || fail "deploy/restore went on without a safety dump"
-host_restore "$here/../restore" --no-safety-dump "$old" > /dev/null
+# A server from before it could tell its release.
+host_restore NO_RELEASE=1 "$here/../restore" --no-safety-dump "$old" > /dev/null
 called "$stop,restore,$start,"
 [ "$(splits)" -eq 1 ] || fail "deploy/restore --no-safety-dump didn't restore"
 rm "$old"

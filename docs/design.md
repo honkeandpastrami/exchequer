@@ -58,9 +58,9 @@ Sam, and the *Household* itself. Amounts are round and illustrative.
                     │  (stateless) │ ─────▶ remote AI (suggestions, §8; optional)
                     └──────┬───────┘
                     ┌──────▼───────┐
-                    │  PostgreSQL  │  ◀── pg_dump timer (host systemd)
+                    │  PostgreSQL  │  ◀── backup manager, when the API server asks (§14.2)
                     └──────────────┘
-   podman (user-level quadlets): api + db on a private network
+   podman (user-level quadlets): api + db + backup manager on a private network
 ```
 
 Outside data arrives two ways: **prices** the server fetches itself, lazily, when a
@@ -500,7 +500,7 @@ operating it is in [`deploy/README.md`](../deploy/README.md); releasing in
 - Rootless podman quadlets on a private network: the server (API and web app), PostgreSQL
   (no published port) and the backup manager. The API listens on localhost, behind the
   operator's reverse proxy.
-- Schema migrations run at startup; `/healthz` backs the container's health check;
+- Schema migrations run at startup (§14.3); `/healthz` backs the container's health check;
   `/version` reports the release and schema version. Logs go to journald.
 - The server runs released images and updates through `podman auto-update`; nothing is
   built on it.
@@ -515,17 +515,41 @@ commands are in `deploy/README.md`.
 
 ### 14.2 Backups
 
-- **The server decides when,** by what changed, never on a schedule: after a settlement is
-  closed or files are imported, and once other changes have stopped for an hour
-  ([`backups.rs`](../server/crates/api/src/backups.rs)).
+- **The server decides when,** by what changed, never on a schedule: before an upgrade's
+  migrations (§14.3), after a settlement is closed or files are imported, and once other
+  changes have stopped for an hour ([`backups.rs`](../server/crates/api/src/backups.rs)).
 - **The backup manager,** its own container, makes, stores and expires them; the server
-  can't delete one. A dump's name has its time and schema version.
+  can't delete one. A dump's name has its time, database version and release.
 - **Limits:** an age and a total size
   ([`retention.rs`](../server/crates/backup-manager/src/retention.rs)).
 - **Failing backups** show on every page of the web app; Setup → Backups has the details.
 
-Restore is an admin command, never an endpoint, and is tested in CI. It's for losing the
+Restore is an admin command, never an endpoint, and is tested in CI. It says whether the
+server can use the dump, from a table of releases and database versions built from the git
+tags ([`deploy/versions`](../deploy/versions)). It's for losing the
 database; a wrong edit or delete is undone from History (§3.1). No offsite copy yet: #38.
+
+### 14.3 Upgrading the database
+
+A release's migrations run once, when it first starts
+([`upgrade.rs`](../server/crates/store/src/upgrade.rs)):
+
+- **Backup first** (§14.2). Without one, nothing runs.
+- **All or nothing:** every pending migration, in one transaction. On a failure the
+  database stays as it was, so the release before still runs on it.
+- **Recorded:** every row a migration adds, changes or deletes, with old and new values.
+- **Declared:** a migration says which tables and columns it changes; anything else cancels
+  the upgrade.
+- **Checked:** daily balances and existing balance checks stay the same, unless the
+  migration says why not.
+- **The server stays up:** a page shows the update, or that it failed, with *Try again*
+  ([`gate.rs`](../server/crates/server/src/gate.rs)). It has no sign-in, so the error itself
+  is only in the log. A restart doesn't repeat an update that failed on the same data
+  ([`upgrade.rs`](../server/crates/server/src/upgrade.rs)).
+
+History shows each upgrade, what it changed, and those that failed. The values are erased
+with the undo data (§3.1); what ran and how much it changed stays. How to write a migration
+is in [`deployment.md`](deployment.md#migrations).
 
 ## 15. Stack
 

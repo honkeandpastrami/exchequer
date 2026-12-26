@@ -49,7 +49,7 @@ const nouns: Record<string, string> = {
 	balance_check: 'Balance check',
 	import_batch: 'Import batch'
 };
-const noun = (entity: string) => nouns[entity] ?? entity.replaceAll('_', ' ');
+export const noun = (entity: string) => nouns[entity] ?? entity.replaceAll('_', ' ');
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const snap = (v: Change['before']) => (v ?? {}) as Snapshot;
