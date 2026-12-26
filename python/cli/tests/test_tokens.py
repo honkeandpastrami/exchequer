@@ -36,6 +36,7 @@ def session(id: str, token_id: str, kind: str, **more) -> dict:
         "id": id,
         "token_id": token_id,
         "kind": kind,
+        "access": ["mcp" if kind == "agent" else "api"],
         "user_id": ALEX,
         "started_at": "2026-10-01T12:00:00Z",
         "last_used_at": "2026-10-24T09:00:00Z",

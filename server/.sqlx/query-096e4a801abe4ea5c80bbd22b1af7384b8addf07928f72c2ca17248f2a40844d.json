@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE api_token SET revoked_at = now()\n         WHERE revoked_at IS NULL AND expires_at > now()\n         RETURNING id, name, kind, secret_hash, created_at, revoked_at, user_id, expires_at,\n                   last_used_at, passkey_id",
+  "query": "UPDATE api_token SET revoked_at = now()\n         WHERE revoked_at IS NULL AND expires_at > now()\n         RETURNING id, name, kind, secret_hash, created_at, revoked_at, user_id, expires_at,\n                   last_used_at, passkey_id, access",
   "describe": {
     "columns": [
       {
@@ -112,6 +112,17 @@
             "name": "passkey_id"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "access",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "api_token",
+            "name": "access"
+          }
+        }
       }
     ],
     "parameters": {
@@ -127,8 +138,9 @@
       true,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "d77c8e7ad414e84fa81f90f5cf110b1e0367f09c671fa1a4f27c28fe0dab5616"
+  "hash": "096e4a801abe4ea5c80bbd22b1af7384b8addf07928f72c2ca17248f2a40844d"
 }

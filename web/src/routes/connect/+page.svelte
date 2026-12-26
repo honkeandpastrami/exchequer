@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { api, ok, type Schemas } from '#lib/api/client.ts';
 	import Failure from '#lib/components/Failure.svelte';
+	import UserName from '#lib/components/UserName.svelte';
 	import { hashQuery } from '#lib/query.ts';
 
 	// An AI agent sends people here, through `/oauth/authorize`, to sign in.
@@ -52,7 +53,7 @@
 	{:else}
 		<p>
 			<strong>{a.name}</strong> ({a.host}) requests access to Exchequer for
-			<strong>{m.user?.name}</strong>.
+			<UserName name={m.user?.name ?? 'nobody'} />.
 		</p>
 		<ul>
 			<li>Access is through MCP: it reads all data in the ledger, and can’t change any.</li>

@@ -227,6 +227,35 @@ async fn an_agents_token_opens_mcp_alone(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_token_opens_what_its_access_says(pool: PgPool) {
+    let (id, script) = script_token(&pool, "backup").await;
+    let (agent, _) = sign_in(&pool, &new_token(&pool).await.1).await;
+    let api = async |t: &str| {
+        let r = call(&pool, "GET", "/api/v1/accounts").token(t).send().await;
+        r.status == StatusCode::OK
+    };
+    assert!(api(&script).await && !admitted(&pool, &script).await);
+    assert!(!api(&agent).await && admitted(&pool, &agent).await);
+
+    sqlx::query("UPDATE api_token SET access = '{api,mcp}'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for t in [&script, &agent] {
+        assert!(api(t).await && admitted(&pool, t).await);
+    }
+    let listed = sessions(&pool, &script).await;
+    assert!(listed.iter().all(|s| s["access"] == json!(["api", "mcp"])));
+
+    sqlx::query("UPDATE api_token SET access = '{mcp}' WHERE id = $1::uuid")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!api(&script).await && admitted(&pool, &script).await);
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
 async fn a_code_works_once_for_whoever_asked(pool: PgPool) {
     let (_, t) = new_token(&pool).await;
     let refused = |r: Response| {

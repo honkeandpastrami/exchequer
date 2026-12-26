@@ -165,6 +165,7 @@ from .rule_upload import RuleUpload
 from .rule_version import RuleVersion
 from .score import Score
 from .session import Session
+from .session_access import SessionAccess
 from .session_kind import SessionKind
 from .settlement import Settlement
 from .settlement_params import SettlementParams
@@ -373,6 +374,7 @@ __all__ = (
     "RuleVersion",
     "Score",
     "Session",
+    "SessionAccess",
     "SessionKind",
     "Settlement",
     "SettlementParams",

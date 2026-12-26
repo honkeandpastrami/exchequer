@@ -456,8 +456,11 @@ server that would let a thief sign in.
   can't outlive itself.
 - **AI agents sign in through the browser**, by OAuth 2.1 as MCP asks for it
   ([`agents.rs`](../server/crates/api/src/agents.rs)): a signed-in person approves the agent,
-  known by the identity document on its own site, and it acts as them. Its access token is
-  short-lived and opens `/mcp` alone; unused for `IDLE_LIFE`, the agent is signed out.
+  known by the identity document on its own site, and it acts for them. It renews its own
+  short-lived access token; unused for `IDLE_LIFE`, it is signed out.
+- **One check for the API and MCP** ([`auth.rs`](../server/crates/api/src/auth.rs)): each
+  token says which it opens (`api_token.access`). People's and scripts' open the API,
+  agents' open MCP.
 - **Sessions** are the clients using tokens. Each shows who (a person, or what acts
   for them, by the name it gave), the passkey or token that authorizes it, whether it reaches
   the API or MCP, and from what (as the client reports it: for people to read, never a

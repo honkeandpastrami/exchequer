@@ -1,7 +1,10 @@
 -- AI agents signed in through the browser (design §10). An agent is a token,
 -- like any other session, plus its short-lived secrets: OAuth's access and
--- refresh tokens. The API refuses it; only `/mcp` takes its access tokens.
+-- refresh tokens.
 ALTER TABLE api_token
+    -- What it opens.
+    ADD COLUMN access text[] NOT NULL DEFAULT '{api}'
+        CHECK (access <@ '{api,mcp}' AND access <> '{}'),
     DROP CONSTRAINT api_token_kind_check,
     ADD CONSTRAINT api_token_kind_check
         CHECK (kind IN ('browser', 'cli', 'script', 'agent'));

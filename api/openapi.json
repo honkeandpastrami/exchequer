@@ -12164,11 +12164,18 @@
           "id",
           "token_id",
           "kind",
+          "access",
           "started_at",
           "last_used_at",
           "expires_at"
         ],
         "properties": {
+          "access": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionAccess"
+            }
+          },
           "agent": {
             "type": [
               "string",
@@ -12246,6 +12253,14 @@
             "format": "uuid"
           }
         }
+      },
+      "SessionAccess": {
+        "type": "string",
+        "description": "What a session's token opens.",
+        "enum": [
+          "api",
+          "mcp"
+        ]
       },
       "SessionKind": {
         "type": "string",

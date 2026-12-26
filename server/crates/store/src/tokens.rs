@@ -41,6 +41,32 @@ impl Kind {
     }
 }
 
+/// What a token opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// `/api/v1`.
+    Api,
+    /// `/mcp`.
+    Mcp,
+}
+
+impl Access {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Api => "api",
+            Self::Mcp => "mcp",
+        }
+    }
+
+    fn parse(all: &[String]) -> Vec<Self> {
+        [Self::Api, Self::Mcp]
+            .into_iter()
+            .filter(|a| all.iter().any(|s| s == a.as_str()))
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TokenRow {
     pub id: TokenId,
@@ -57,6 +83,7 @@ pub struct TokenRow {
     /// The passkey a browser signed in with, or the CLI's or an agent's
     /// approver did.
     pub passkey_id: Option<PasskeyId>,
+    pub access: Vec<Access>,
 }
 
 impl TokenRow {
@@ -79,6 +106,7 @@ struct Raw {
     expires_at: OffsetDateTime,
     last_used_at: Option<OffsetDateTime>,
     passkey_id: Option<Uuid>,
+    access: Vec<String>,
 }
 
 impl From<Raw> for TokenRow {
@@ -94,6 +122,7 @@ impl From<Raw> for TokenRow {
             expires_at: r.expires_at,
             last_used_at: r.last_used_at,
             passkey_id: r.passkey_id.map(PasskeyId::from_uuid),
+            access: Access::parse(&r.access),
         }
     }
 }
@@ -123,12 +152,17 @@ pub async fn insert(
         NewToken::Cli(p) => (Kind::Cli, None, p),
         NewToken::Agent(p) => (Kind::Agent, None, p),
     };
+    let access = match kind {
+        Kind::Browser | Kind::Cli | Kind::Script => Access::Api,
+        Kind::Agent => Access::Mcp,
+    };
     sqlx::query_as!(
         Raw,
-        "INSERT INTO api_token (id, name, kind, secret_hash, user_id, expires_at, passkey_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "INSERT INTO api_token (id, name, kind, secret_hash, user_id, expires_at, passkey_id,
+                                access)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING id, name, kind, secret_hash, created_at, revoked_at, user_id, expires_at,
-                   last_used_at, passkey_id",
+                   last_used_at, passkey_id, access",
         id.as_uuid(),
         name,
         kind.as_str(),
@@ -136,6 +170,7 @@ pub async fn insert(
         user.as_uuid(),
         expires_at,
         passkey.map(|p| *p.as_uuid()),
+        &[access.as_str().to_owned()],
     )
     .fetch_one(db)
     .await
@@ -146,7 +181,7 @@ pub async fn find(db: impl PgExecutor<'_>, id: TokenId) -> Result<Option<TokenRo
     sqlx::query_as!(
         Raw,
         "SELECT id, name, kind, secret_hash, created_at, revoked_at, user_id, expires_at,
-                last_used_at, passkey_id
+                last_used_at, passkey_id, access
          FROM api_token WHERE id = $1",
         id.as_uuid(),
     )
@@ -160,7 +195,7 @@ pub async fn scripts(db: impl PgExecutor<'_>) -> Result<Vec<TokenRow>, sqlx::Err
     let rows = sqlx::query_as!(
         Raw,
         "SELECT id, name, kind, secret_hash, created_at, revoked_at, user_id, expires_at,
-                last_used_at, passkey_id
+                last_used_at, passkey_id, access
          FROM api_token WHERE kind = 'script' ORDER BY id"
     )
     .fetch_all(db)
@@ -192,7 +227,7 @@ pub async fn revoke(db: impl PgExecutor<'_>, id: TokenId) -> Result<Option<Token
            FROM api_token old WHERE new.id = old.id AND new.id = $1
            RETURNING old.id, old.name, old.kind, old.secret_hash, old.created_at,
                      old.revoked_at, old.user_id, old.expires_at, old.last_used_at,
-                     old.passkey_id"#,
+                     old.passkey_id, old.access"#,
         id.as_uuid(),
     )
     .fetch_optional(db)
@@ -207,7 +242,7 @@ pub async fn revoke_all(db: impl PgExecutor<'_>) -> Result<Vec<TokenRow>, sqlx::
         "UPDATE api_token SET revoked_at = now()
          WHERE revoked_at IS NULL AND expires_at > now()
          RETURNING id, name, kind, secret_hash, created_at, revoked_at, user_id, expires_at,
-                   last_used_at, passkey_id"
+                   last_used_at, passkey_id, access"
     )
     .fetch_all(db)
     .await?;
@@ -226,7 +261,7 @@ pub async fn revoke_all_of(
         "UPDATE api_token SET revoked_at = now()
          WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
          RETURNING id, name, kind, secret_hash, created_at, revoked_at, user_id, expires_at,
-                   last_used_at, passkey_id",
+                   last_used_at, passkey_id, access",
         user.as_uuid(),
     )
     .fetch_all(db)
@@ -277,6 +312,7 @@ pub struct SessionRow {
     pub signed_in_with: Option<String>,
     /// An agent's name.
     pub agent_name: Option<String>,
+    pub access: Vec<Access>,
     pub started_at: OffsetDateTime,
     pub last_used_at: OffsetDateTime,
     pub expires_at: OffsetDateTime,
@@ -293,6 +329,7 @@ struct RawSession {
     passkey_id: Option<Uuid>,
     signed_in_with: Option<String>,
     agent_name: Option<String>,
+    access: Vec<String>,
     started_at: OffsetDateTime,
     last_used_at: OffsetDateTime,
     expires_at: OffsetDateTime,
@@ -311,6 +348,7 @@ impl From<RawSession> for SessionRow {
             passkey_id: r.passkey_id.map(PasskeyId::from_uuid),
             signed_in_with: r.signed_in_with,
             agent_name: r.agent_name,
+            access: Access::parse(&r.access),
             started_at: r.started_at,
             last_used_at: r.last_used_at,
             expires_at: r.expires_at,
@@ -382,7 +420,7 @@ pub async fn sessions(db: impl PgExecutor<'_>) -> Result<Vec<SessionRow>, sqlx::
         RawSession,
         r#"SELECT s.id, s.token_id, t.kind, t.user_id, t.passkey_id,
                   CASE WHEN t.kind = 'script' THEN t.name ELSE p.name END AS signed_in_with,
-                  a.name AS "agent_name?",
+                  a.name AS "agent_name?", t.access,
                   CASE WHEN t.kind = 'script' THEN s.started_at ELSE t.created_at END
                       AS "started_at!",
                   s.last_used_at, t.expires_at, s.agent, s.host, s.ip
@@ -404,7 +442,7 @@ pub async fn session(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Session
         RawSession,
         r#"SELECT s.id, s.token_id, t.kind, t.user_id, t.passkey_id,
                   CASE WHEN t.kind = 'script' THEN t.name ELSE p.name END AS signed_in_with,
-                  a.name AS "agent_name?",
+                  a.name AS "agent_name?", t.access,
                   CASE WHEN t.kind = 'script' THEN s.started_at ELSE t.created_at END
                       AS "started_at!",
                   s.last_used_at, t.expires_at, s.agent, s.host, s.ip

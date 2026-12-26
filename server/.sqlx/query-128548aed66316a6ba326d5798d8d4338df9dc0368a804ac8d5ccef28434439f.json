@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, kind, secret_hash, created_at, revoked_at, user_id, expires_at,\n                last_used_at, passkey_id\n         FROM api_token WHERE kind = 'script' ORDER BY id",
+  "query": "INSERT INTO api_token (id, name, kind, secret_hash, user_id, expires_at, passkey_id,\n                                access)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n         RETURNING id, name, kind, secret_hash, created_at, revoked_at, user_id, expires_at,\n                   last_used_at, passkey_id, access",
   "describe": {
     "columns": [
       {
@@ -112,10 +112,30 @@
             "name": "passkey_id"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "access",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "api_token",
+            "name": "access"
+          }
+        }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        "TextArray"
+      ]
     },
     "nullable": [
       false,
@@ -127,8 +147,9 @@
       true,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "d4d9766ee4e9168239c93d280f39233bb18834b80b98d3f24962196582cde6b6"
+  "hash": "128548aed66316a6ba326d5798d8d4338df9dc0368a804ac8d5ccef28434439f"
 }

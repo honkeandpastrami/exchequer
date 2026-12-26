@@ -9,6 +9,7 @@
 	import Failure from '#lib/components/Failure.svelte';
 	import NoValue from '#lib/components/NoValue.svelte';
 	import RowForm from '#lib/components/RowForm.svelte';
+	import UserName from '#lib/components/UserName.svelte';
 	import { stampName } from '#lib/dates.ts';
 	import { signOut } from '#lib/session.svelte.ts';
 
@@ -53,16 +54,19 @@
 		({ browser: null, cli: s.client ?? 'exchequer-cli', script: s.signed_in_with, agent: s.agent })[
 			s.kind
 		];
+	/** The same as plain text, for labels and confirmations. */
 	const who = (s: Session) =>
-		[delegate(s), nameOf(s.user_id) ?? 'nobody'].filter(Boolean).join(' for ');
+		[delegate(s), nameOf(s.user_id) ?? 'nobody']
+			.filter(Boolean)
+			.map((n) => `“${n}”`)
+			.join(' for ');
 	/** The credential behind a session; none for one older than that record. */
 	const credential = (s: Session) =>
 		s.kind === 'script'
-			? `Token ${short(s.token_id)}`
+			? { type: 'Token', id: s.token_id }
 			: s.passkey_id
-				? `Passkey ${short(s.passkey_id)}`
+				? { type: 'Passkey', id: s.passkey_id }
 				: null;
-	const access = (s: Session) => (s.kind === 'agent' ? 'MCP' : 'API');
 	const userForm = $derived(open?.what === 'user' ? open.form : null);
 	const tokenForm = $derived(open?.what === 'token' ? open.form : null);
 
@@ -267,6 +271,15 @@
 	const time = (t: string) => new Date(t).toLocaleString();
 </script>
 
+{#snippet user(id: string | null | undefined)}
+	{@const name = nameOf(id)}
+	{#if name}<UserName {name} />{:else}<NoValue kind="none" />{/if}
+{/snippet}
+
+{#snippet shortId(id: string)}
+	<code class="id" title={id}>{short(id)}</code>
+{/snippet}
+
 {#snippet dateOrNone(t: string | null | undefined)}
 	{#if t}{stampName(t)}{:else}<NoValue kind="none" />{/if}
 {/snippet}
@@ -424,7 +437,7 @@
 				{#each users as u (u.id)}
 					<tr>
 						<td>
-							{u.name}{#if u.id === me}<span class="muted aside">(you)</span>{/if}
+							<UserName name={u.name} />{#if u.id === me}<span class="muted aside">(you)</span>{/if}
 						</td>
 						<td>{u.passkeys.length}</td>
 						<td>{stampName(u.created_at)}</td>
@@ -456,8 +469,8 @@
 				{#each passkeys as p (p.id)}
 					<tr>
 						<td>{p.name}</td>
-						<td>{short(p.id)}</td>
-						<td>{p.user.name}</td>
+						<td>{@render shortId(p.id)}</td>
+						<td><UserName name={p.user.name} /></td>
 						<td>{stampName(p.created_at)}</td>
 						<td>{@render dateOrNone(p.last_used_at)}</td>
 						<td class="actions">
@@ -506,9 +519,9 @@
 				{#each shown as t (t.id)}
 					<tr>
 						<td>{t.name}</td>
-						<td>{short(t.id)}</td>
+						<td>{@render shortId(t.id)}</td>
 						<td>
-							{#if nameOf(t.user_id)}{nameOf(t.user_id)}{:else}<NoValue kind="none" />{/if}
+							{@render user(t.user_id)}
 						</td>
 						<td>{stampName(t.created_at)}</td>
 						<td>{@render dateOrNone(t.last_used_at)}</td>
@@ -544,14 +557,19 @@
 			</thead>
 			<tbody>
 				{#each sessions as s (s.id)}
+					{@const c = credential(s)}
 					<tr>
 						<td>
-							{who(s)}{#if s.id === mine}<span class="muted aside"> (this browser) </span>{/if}
+							{#if delegate(s)}{delegate(s)}<span class="muted for">for</span>{/if}{@render user(
+								s.user_id
+							)}{#if s.id === mine}<span class="muted aside"> (this browser) </span>{/if}
 						</td>
 						<td>
-							{#if credential(s)}{credential(s)}{:else}<NoValue kind="unknown" />{/if}
+							{#if c}<span class="muted type">{c.type}</span>{@render shortId(c.id)}{:else}<NoValue
+									kind="unknown"
+								/>{/if}
 						</td>
-						<td>{access(s)}</td>
+						<td>{s.access.map((a) => a.toUpperCase()).join(', ')}</td>
 						<td>
 							{#if s.client || s.host}
 								{[s.client, s.host].filter(Boolean).join(' · ')}
@@ -631,6 +649,19 @@
 	/* "(you)", "(this browser)": apart from the name before it. */
 	.aside {
 		margin-left: 0.3em;
+	}
+	.for {
+		margin: 0 0.35em;
+	}
+	.type {
+		margin-right: 0.4em;
+	}
+	.id {
+		padding: 0.1em 0.4em;
+		border-radius: var(--radius-sm);
+		background: var(--color-bg);
+		font-family: var(--font-mono);
+		font-size: 0.9em;
 	}
 	.secret {
 		overflow-wrap: anywhere;

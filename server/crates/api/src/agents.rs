@@ -6,14 +6,14 @@
 //!
 //! An agent's client ID is the address of its identity document, read when a
 //! person signed in looks at the request, never before: nobody else can make
-//! the server call out. Its tokens work on `/mcp` alone.
+//! the server call out. Its tokens open what its
+//! row in `api_token` says: `/mcp` alone, for now.
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::extract::rejection::FormRejection;
 use axum::extract::{RawQuery, Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -25,18 +25,17 @@ use ledger::TokenId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use store::agents::{Code, SecretKind};
-use store::tokens::Client;
+use store::tokens::{Access, Client};
 use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
-use uuid::Uuid;
 use webauthn_rs::prelude::Url;
 
 use crate::AppState;
 use crate::auth::{self, Kind, Principal};
 use crate::problem::{Json, Problem};
-use crate::sessions::{self, ClientOf};
+use crate::sessions::ClientOf;
 use crate::tokens::{self, person_of};
 
 /// How long an approval waits for its agent.
@@ -620,7 +619,7 @@ async fn revoke(
 }
 
 /// The agent holding this secret, if it's right.
-async fn holder(
+pub(crate) async fn holder(
     state: &AppState,
     presented: &str,
     kind: Kind,
@@ -635,15 +634,17 @@ async fn holder(
         .map(|s| s.token_id))
 }
 
-/// Middleware for `/mcp`: only an agent's access token opens it. Without one,
-/// the answer says where to get it.
+/// Middleware for `/mcp`. Without a token that opens it, the answer says where
+/// to get one.
 pub async fn require(
     State(state): State<AppState>,
     mut req: Request,
     next: Next,
 ) -> Result<Response, Problem> {
     let agents = enabled(&state)?;
-    let Some(principal) = principal(&state, req.headers(), auth::peer(&req)).await? else {
+    let principal =
+        auth::authenticate(&state, req.headers(), auth::peer(&req), Access::Mcp).await?;
+    let Some(principal) = principal else {
         let mut res = Problem::unauthorized().into_response();
         let challenge = format!(
             "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource\"",
@@ -657,29 +658,6 @@ pub async fn require(
     };
     req.extensions_mut().insert(principal);
     Ok(next.run(req).await)
-}
-
-async fn principal(
-    state: &AppState,
-    headers: &HeaderMap,
-    peer: Option<SocketAddr>,
-) -> Result<Option<Principal>, Problem> {
-    let Some(presented) = auth::bearer(headers) else {
-        return Ok(None);
-    };
-    let Some(id) = holder(state, presented, Kind::AgentAccess, SecretKind::Access).await? else {
-        return Ok(None);
-    };
-    let Some(row) = store::tokens::find(&state.pool, id)
-        .await?
-        .filter(|t| t.active(OffsetDateTime::now_utc()))
-    else {
-        return Ok(None);
-    };
-    store::tokens::used(&state.pool, id).await?;
-    let client = sessions::client(headers, peer);
-    let session: Uuid = store::tokens::session_used(&state.pool, id, row.kind, &client).await?;
-    Ok(Some(Principal { token: id, session }))
 }
 
 #[cfg(test)]

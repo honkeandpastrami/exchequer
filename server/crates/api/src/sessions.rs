@@ -10,7 +10,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode, header};
 use ledger::TokenId;
 use serde::Serialize;
-use store::tokens::{Client, Kind, SessionRow};
+use store::tokens::{Access, Client, Kind, SessionRow};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -41,7 +41,7 @@ pub enum SessionKind {
     Cli,
     /// A script, with a token made for it.
     Script,
-    /// An AI agent, approved in a browser; it reaches `/mcp` alone.
+    /// An AI agent, approved in a browser.
     Agent,
 }
 
@@ -52,6 +52,25 @@ impl From<Kind> for SessionKind {
             Kind::Cli => Self::Cli,
             Kind::Script => Self::Script,
             Kind::Agent => Self::Agent,
+        }
+    }
+}
+
+/// What a session's token opens.
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionAccess {
+    /// `/api/v1`.
+    Api,
+    /// `/mcp`.
+    Mcp,
+}
+
+impl From<Access> for SessionAccess {
+    fn from(a: Access) -> Self {
+        match a {
+            Access::Api => Self::Api,
+            Access::Mcp => Self::Mcp,
         }
     }
 }
@@ -67,6 +86,7 @@ pub struct Session {
     user_id: Option<Uuid>,
     /// An AI agent's name, as its site gives it.
     agent: Option<String>,
+    access: Vec<SessionAccess>,
     /// The passkey a browser signed in with, or the CLI's or an agent's
     /// approver did; none for a script's.
     passkey_id: Option<Uuid>,
@@ -100,6 +120,7 @@ impl From<SessionRow> for Session {
             kind: r.kind.into(),
             user_id: r.user_id.map(|u| *u.as_uuid()),
             agent: r.agent_name,
+            access: r.access.into_iter().map(Into::into).collect(),
             passkey_id: r.passkey_id.map(|p| *p.as_uuid()),
             signed_in_with: r.signed_in_with,
             started_at: r.started_at,

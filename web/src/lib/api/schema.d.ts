@@ -3478,6 +3478,7 @@ export interface components {
 		};
 		/** @description A client using a token that still works. */
 		Session: {
+			access: components['schemas']['SessionAccess'][];
 			/** @description An AI agent's name, as its site gives it. */
 			agent?: string | null;
 			/**
@@ -3530,6 +3531,11 @@ export interface components {
 			/** Format: uuid */
 			user_id?: string | null;
 		};
+		/**
+		 * @description What a session's token opens.
+		 * @enum {string}
+		 */
+		SessionAccess: 'api' | 'mcp';
 		/**
 		 * @description What signed a session in.
 		 * @enum {string}

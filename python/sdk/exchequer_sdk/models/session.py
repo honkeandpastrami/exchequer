@@ -8,6 +8,7 @@ from uuid import UUID
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..models.session_access import SessionAccess
 from ..models.session_kind import SessionKind
 from ..types import UNSET, Unset
 
@@ -19,6 +20,7 @@ class Session:
     """A client using a token that still works.
 
     Attributes:
+        access (list[SessionAccess]):
         expires_at (datetime.datetime): When its token stops working, unless revoked first.
         id (UUID):
         kind (SessionKind): What signed a session in.
@@ -40,6 +42,7 @@ class Session:
         user_id (None | Unset | UUID):
     """
 
+    access: list[SessionAccess]
     expires_at: datetime.datetime
     id: UUID
     kind: SessionKind
@@ -56,6 +59,11 @@ class Session:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        access = []
+        for access_item_data in self.access:
+            access_item = access_item_data.value
+            access.append(access_item)
+
         expires_at = self.expires_at.isoformat()
 
         id = str(self.id)
@@ -118,6 +126,7 @@ class Session:
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
+                "access": access,
                 "expires_at": expires_at,
                 "id": id,
                 "kind": kind,
@@ -146,6 +155,13 @@ class Session:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
+        access = []
+        _access = d.pop("access")
+        for access_item_data in _access:
+            access_item = SessionAccess(access_item_data)
+
+            access.append(access_item)
+
         expires_at = datetime.datetime.fromisoformat(d.pop("expires_at"))
 
         id = UUID(d.pop("id"))
@@ -238,6 +254,7 @@ class Session:
         user_id = _parse_user_id(d.pop("user_id", UNSET))
 
         session = cls(
+            access=access,
             expires_at=expires_at,
             id=id,
             kind=kind,

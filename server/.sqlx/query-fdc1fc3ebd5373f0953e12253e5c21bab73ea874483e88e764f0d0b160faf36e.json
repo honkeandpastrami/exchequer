@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.token_id, t.kind, t.user_id, t.passkey_id,\n                  CASE WHEN t.kind = 'script' THEN t.name ELSE p.name END AS signed_in_with,\n                  a.name AS \"agent_name?\",\n                  CASE WHEN t.kind = 'script' THEN s.started_at ELSE t.created_at END\n                      AS \"started_at!\",\n                  s.last_used_at, t.expires_at, s.agent, s.host, s.ip\n           FROM token_session s\n           JOIN api_token t ON t.id = s.token_id\n           LEFT JOIN passkey p ON p.id = t.passkey_id\n           LEFT JOIN agent a ON a.token_id = t.id\n           WHERE t.revoked_at IS NULL AND t.expires_at > now()\n           ORDER BY s.last_used_at DESC, s.id",
+  "query": "SELECT s.id, s.token_id, t.kind, t.user_id, t.passkey_id,\n                  CASE WHEN t.kind = 'script' THEN t.name ELSE p.name END AS signed_in_with,\n                  a.name AS \"agent_name?\", t.access,\n                  CASE WHEN t.kind = 'script' THEN s.started_at ELSE t.created_at END\n                      AS \"started_at!\",\n                  s.last_used_at, t.expires_at, s.agent, s.host, s.ip\n           FROM token_session s\n           JOIN api_token t ON t.id = s.token_id\n           LEFT JOIN passkey p ON p.id = t.passkey_id\n           LEFT JOIN agent a ON a.token_id = t.id\n           WHERE s.id = $1 AND t.revoked_at IS NULL AND t.expires_at > now()",
   "describe": {
     "columns": [
       {
@@ -77,12 +77,23 @@
       },
       {
         "ordinal": 7,
+        "name": "access",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "api_token",
+            "name": "access"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "started_at!",
         "type_info": "Timestamptz",
         "origin": "Expression"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "last_used_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -93,7 +104,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "expires_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -104,7 +115,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "agent",
         "type_info": "Text",
         "origin": {
@@ -115,7 +126,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "host",
         "type_info": "Text",
         "origin": {
@@ -126,7 +137,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "ip",
         "type_info": "Text",
         "origin": {
@@ -138,7 +149,9 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Uuid"
+      ]
     },
     "nullable": [
       false,
@@ -147,6 +160,7 @@
       true,
       true,
       null,
+      true,
       false,
       null,
       false,
@@ -156,5 +170,5 @@
       true
     ]
   },
-  "hash": "d74de8a4ee7c505feca5498b9b7db22b407b99eff1ded37c3e4b9a09f489c421"
+  "hash": "fdc1fc3ebd5373f0953e12253e5c21bab73ea874483e88e764f0d0b160faf36e"
 }
