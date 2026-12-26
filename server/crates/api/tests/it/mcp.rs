@@ -1,0 +1,383 @@
+//! `/mcp`, as an agent uses it: a real MCP client over HTTP, signed in
+//! through the browser. Needs `just db-up`.
+
+use std::sync::Arc;
+
+use crate::agents::sign_in;
+use crate::common;
+
+use common::household::{H, create};
+use common::{Known, ORIGIN, call};
+use rmcp::ServiceExt;
+use rmcp::model::{CallToolRequestParams, ProtocolVersion};
+use rmcp::service::{ClientLifecycleMode, ClientServiceExt, RoleClient, RunningService};
+use rmcp::transport::StreamableHttpClientTransport;
+use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+/// Serves the app and returns its MCP address.
+async fn serve(pool: &PgPool) -> String {
+    let app = api::app(api::AppState {
+        pool: pool.clone(),
+        passkeys: None,
+        agents: Some(api::Agents::new(ORIGIN, Arc::new(Known))),
+        zone: jiff::tz::TimeZone::get("America/New_York").unwrap(),
+        suggestions: api::Suggestions::default(),
+        pricing: api::Pricing::default(),
+        undo_days: 90,
+        backups: api::Backups::default(),
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    format!("http://{address}/mcp")
+}
+
+fn transport(url: String, token: &str) -> StreamableHttpClientTransport<reqwest::Client> {
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let config = StreamableHttpClientTransportConfig::with_uri(url).auth_header(token);
+    StreamableHttpClientTransport::with_client(http, config)
+}
+
+struct Agent(RunningService<RoleClient, ()>);
+
+impl Agent {
+    async fn new(pool: &PgPool, t: &str) -> Self {
+        let (access, _) = sign_in(pool, t).await;
+        let transport = transport(serve(pool).await, &access);
+        let mode = ClientLifecycleMode::Discover {
+            preferred_versions: vec![ProtocolVersion::LATEST],
+        };
+        Self(().serve_with_lifecycle(transport, mode).await.unwrap())
+    }
+
+    /// A tool's answer, or its error.
+    async fn try_call(&self, tool: &'static str, args: Value) -> Result<Value, String> {
+        let mut req = CallToolRequestParams::new(tool);
+        req.arguments = args.as_object().cloned();
+        let r = self.0.call_tool(req).await.unwrap();
+        let text = r.content[0].as_text().unwrap().text.clone();
+        if r.is_error == Some(true) {
+            Err(text)
+        } else {
+            Ok(serde_json::from_str(&text).unwrap())
+        }
+    }
+
+    async fn call(&self, tool: &'static str, args: Value) -> Value {
+        self.try_call(tool, args).await.unwrap()
+    }
+}
+
+/// Alex spends $80 of their own on the household, and $5 on Alex.
+async fn household(pool: &PgPool) -> (H, String) {
+    let h = H::new(pool).await;
+    let mut ids = Vec::new();
+    for (date, qty, purpose) in [
+        ("2026-03-02", "80.00", &h.household),
+        ("2026-04-02", "5.00", &h.alex),
+    ] {
+        let extra = json!({ "category_id": h.shopping, "purpose_id": purpose });
+        let (from, to) = (h.acct(&h.alex_checking), ("counterparty_id", &*h.store));
+        let r = h.tx(pool, date, from, to, qty, extra).await;
+        assert_eq!(r.status, axum::http::StatusCode::CREATED, "{}", r.body);
+        ids.push(r.id());
+    }
+    (h, ids.remove(0))
+}
+
+/// The committed list must match the code. Regenerate it with `just spec`.
+#[test]
+fn committed_tools_are_current() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../api/mcp.json");
+    let committed = std::fs::read_to_string(path).unwrap_or_default();
+    assert!(
+        committed == format!("{:#}\n", api::mcp_tools()),
+        "api/mcp.json is out of date: run `just spec`"
+    );
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn lists_its_tools(pool: PgPool) {
+    let (_, t) = common::new_token(&pool).await;
+    let agent = Agent::new(&pool, &t).await;
+    let tools = agent.0.list_all_tools().await.unwrap();
+    assert_eq!(json!(tools), api::mcp_tools()["tools"]);
+    for tool in &tools {
+        let hints = tool.annotations.as_ref().unwrap();
+        assert_eq!(hints.destructive_hint, Some(false), "{}", tool.name);
+    }
+}
+
+/// Clients older than the stateless protocol start with `initialize`.
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn older_clients_work(pool: PgPool) {
+    let (_, t) = common::new_token(&pool).await;
+    let (access, _) = sign_in(&pool, &t).await;
+    let client = ().serve(transport(serve(&pool).await, &access)).await.unwrap();
+    let r = client
+        .call_tool(CallToolRequestParams::new("get_overview"))
+        .await
+        .unwrap();
+    assert_ne!(r.is_error, Some(true));
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn overview(pool: PgPool) {
+    let (h, _) = household(&pool).await;
+    let path = format!("/api/v1/accounts/{}", h.alex_credit);
+    let etag = h.send(&pool, "GET", &path, None).await.etag();
+    let r = call(&pool, "POST", format!("{path}/numbers"))
+        .token(&h.t)
+        .if_match(&etag)
+        .json(json!({ "number": "4111000011112222" }))
+        .send()
+        .await;
+    assert!(r.status.is_success(), "{}", r.body);
+    let agent = Agent::new(&pool, &h.t).await;
+    let o = agent.call("get_overview", json!({})).await;
+    let accounts = o["accounts"].as_array().unwrap();
+    let credit = accounts
+        .iter()
+        .find(|a| a["name"] == "Alex Credit")
+        .unwrap();
+    assert_eq!(credit["owner"], "Alex");
+    assert_eq!(credit["numbers"], json!(["2222"]));
+    assert_eq!(o["categories"], json!(["Shopping"]));
+    assert_eq!(o["commodities"][0]["code"], "USD");
+    assert_eq!(o["parties"].as_array().unwrap().len(), 3);
+    assert!(!o.to_string().contains("4111000011112222"));
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn transactions(pool: PgPool) {
+    let (h, id) = household(&pool).await;
+    let agent = Agent::new(&pool, &h.t).await;
+    let found = agent
+        .call(
+            "search_transactions",
+            json!({ "account": ["alex checking"], "purpose": ["Household"], "kind": ["expense"] }),
+        )
+        .await;
+    assert_eq!(found["items"].as_array().unwrap().len(), 1, "{found}");
+    assert_eq!(
+        found["totals"],
+        json!([{ "commodity": "USD", "amount": "-80.00" }])
+    );
+    let split = &found["items"][0]["splits"][0];
+    assert_eq!(split["from"]["account"], "Alex · Alex Checking");
+    assert_eq!(split["to"]["counterparty"], "Store");
+    assert_eq!(split["category"], "Shopping");
+    assert_eq!(split["purpose"], "Household");
+
+    // Every page adds up to the same.
+    let first = agent
+        .call("search_transactions", json!({ "limit": 1 }))
+        .await;
+    assert_eq!(first["totals"][0]["amount"], "-85.00");
+    let next = json!({ "limit": 1, "cursor": first["next_cursor"] });
+    let second = agent.call("search_transactions", next).await;
+    assert_eq!(second["items"][0]["id"], id.as_str());
+    assert_eq!(second["totals"], first["totals"]);
+
+    let none = json!({ "category": ["none"] });
+    let found = agent.call("search_transactions", none).await;
+    assert_eq!(found["items"], json!([]));
+
+    // Edited, it says so.
+    let path = format!("/api/v1/transactions/{id}");
+    let before = h.send(&pool, "GET", &path, None).await;
+    let splits = before.body["splits"].as_array().unwrap().iter().map(|s| {
+        json!({ "from": s["from"], "to": s["to"], "category_id": s["category_id"],
+                "purpose_id": s["purpose_id"] })
+    });
+    let r = call(&pool, "PUT", &path)
+        .token(&h.t)
+        .if_match(&before.etag())
+        .json(json!({
+            "date": "2026-03-02",
+            "description": "Groceries",
+            "splits": splits.collect::<Vec<_>>(),
+        }))
+        .send()
+        .await;
+    assert!(r.status.is_success(), "{}", r.body);
+    let one = agent.call("get_transaction", json!({ "id": id })).await;
+    assert_eq!(one["description"], "Groceries");
+    assert_eq!(one["bank_rows"], json!([]));
+    let edit = &one["edits"][0];
+    assert_eq!(edit["by"], common::TESTER);
+    assert_eq!(edit["changes"][0]["before"]["description"], "x");
+    let history = agent.call("get_history", json!({})).await;
+    assert_eq!(history["items"][0], *edit);
+    assert_eq!(
+        edit["changes"][0]["after"]["splits"][0]["category"],
+        "Shopping"
+    );
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn summaries_and_balances(pool: PgPool) {
+    let (h, _) = household(&pool).await;
+    let agent = Agent::new(&pool, &h.t).await;
+    let by = json!({ "kind": ["expense"], "group_by": ["purpose", "category"], "bucket": "month" });
+    let s = agent.call("summarize_transactions", by).await;
+    assert_eq!(
+        s["rows"],
+        json!([
+            { "bucket": "2026-03-01", "purpose": "Household", "category": "Shopping",
+              "commodity": "USD", "amount": "-80.00" },
+            { "bucket": "2026-04-01", "purpose": "Alex", "category": "Shopping",
+              "commodity": "USD", "amount": "-5.00" },
+        ])
+    );
+
+    let on = json!({ "date": "2026-03-31", "value_in": "usd" });
+    let b = agent.call("get_balances", on).await;
+    assert_eq!(b["balances"][0]["account"], "Alex · Alex Checking");
+    assert_eq!(b["balances"][0]["balance"], "-80.00");
+    assert_eq!(b["total"], "-80.00");
+    assert_eq!(b["without_value"], 0);
+
+    let over = json!({ "from": "2026-03-01", "date": "2026-04-30", "bucket": "month" });
+    let b = agent.call("get_balances", over).await;
+    let amounts: Vec<_> = b["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["amount"])
+        .collect();
+    assert_eq!(amounts, ["-80.00", "-85.00"], "{b}");
+    let valued = json!({
+        "from": "2026-03-01", "date": "2026-04-15", "bucket": "month", "value_in": "USD",
+        "account": ["Alex Checking"],
+    });
+    let b = agent.call("get_balances", valued).await;
+    let dates = b["dates"].as_array().unwrap();
+    assert_eq!(dates[0]["date"], "2026-03-31");
+    assert_eq!(dates[1]["date"], "2026-04-15");
+    assert_eq!(dates[1]["total"], "-85.00");
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn balance_checks(pool: PgPool) {
+    let (h, id) = household(&pool).await;
+    // The bank never saw the $80.
+    let check = json!({
+        "account_id": h.alex_checking, "commodity_id": h.usd, "date": "2026-03-31",
+        "amount": "0.00",
+    });
+    let check = create(&pool, &h.t, "/api/v1/balance-checks", check).await;
+    let agent = Agent::new(&pool, &h.t).await;
+    let open = json!({ "account": "Alex · Alex Checking", "open": true });
+    let list = agent.call("get_balance_checks", open).await;
+    assert_eq!(list["items"][0]["difference"], "-80.00");
+    let one = agent
+        .call("get_balance_checks", json!({ "id": check }))
+        .await;
+    assert_eq!(one["account"], "Alex · Alex Checking");
+    assert_eq!(
+        one["candidates"][0]["splits"][0]["transaction_id"],
+        id.as_str()
+    );
+    assert_eq!(one["transactions"][0]["id"], id.as_str());
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn settlement(pool: PgPool) {
+    let (h, id) = household(&pool).await;
+    let agent = Agent::new(&pool, &h.t).await;
+    let march = json!({ "month": "2026-03", "party": "Alex" });
+    let s = agent.call("get_settlement", march).await;
+    let edge = &s["edges"][0];
+    assert_eq!(
+        (&edge["child"], &edge["parent"]),
+        (&json!("Alex"), &json!("Household"))
+    );
+    assert_eq!(edge["outstanding"], "-80.00");
+    assert_eq!(edge["lines"][0]["transaction_id"], id.as_str());
+    assert_eq!(edge["lines"][0]["description"], "x");
+    assert_eq!(s["household"]["expenses"][0]["category"], "Shopping");
+    assert_eq!(s["currency"], "USD");
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn imports(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let file = "Date,Description,Amount,Account Number\n\
+                03/01/2026,COFFEE,-4.50,4111000011112222\n\
+                03/02/2026,PAYROLL,1500.00,4111000011112222\n";
+    let r = call(
+        &pool,
+        "POST",
+        format!("/api/v1/imports?account_id={}", h.alex_checking),
+    )
+    .token(&h.t)
+    .bytes(file)
+    .send()
+    .await;
+    assert!(r.status.is_success(), "{}", r.body);
+    let agent = Agent::new(&pool, &h.t).await;
+    let list = agent.call("get_imports", json!({})).await;
+    assert_eq!(list["items"][0]["id"], r.id());
+    let one = agent
+        .call("get_imports", json!({ "id": r.id(), "limit": 1 }))
+        .await;
+    assert_eq!(one["statements"][0]["account"], "Alex · Alex Checking");
+    let row = &one["rows"][0];
+    assert_eq!(row["description"], "COFFEE");
+    assert_eq!(row["state"], "incomplete");
+    assert_eq!(row["raw"]["Account Number"], "…2222", "{row}");
+    let next = json!({ "id": r.id(), "limit": 1, "cursor": one["next_cursor"] });
+    let rest = agent.call("get_imports", next).await;
+    assert_eq!(rest["rows"][0]["description"], "PAYROLL");
+    assert!(!one.to_string().contains("4111000011112222"));
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn mistakes_are_explained(pool: PgPool) {
+    let (h, _) = household(&pool).await;
+    let agent = Agent::new(&pool, &h.t).await;
+    for (tool, args, why) in [
+        (
+            "search_transactions",
+            json!({ "category": ["Shop"] }),
+            "no category named \"Shop\"; similar: \"Shopping\"",
+        ),
+        (
+            "search_transactions",
+            json!({ "categories": ["Shopping"] }),
+            "search_transactions takes no \"categories\"",
+        ),
+        (
+            "search_transactions",
+            json!({ "from": "2026-05-01", "to": "2026-04-01" }),
+            "`from` is after `to`",
+        ),
+        (
+            "get_transaction",
+            json!({ "id": "00000000-0000-0000-0000-000000000000" }),
+            "Not found",
+        ),
+        (
+            "get_balances",
+            json!({ "bucket": "month" }),
+            "`from` and `bucket` go together",
+        ),
+        (
+            "get_balances",
+            json!({ "from": "2016-01-01", "date": "2026-01-01", "bucket": "month", "value_in": "USD" }),
+            "that's over 60 periods to value: use a longer bucket or a later `from`",
+        ),
+    ] {
+        assert_eq!(agent.try_call(tool, args).await.unwrap_err(), why);
+    }
+    assert!(
+        agent
+            .0
+            .call_tool(CallToolRequestParams::new("delete_all"))
+            .await
+            .is_err()
+    );
+}

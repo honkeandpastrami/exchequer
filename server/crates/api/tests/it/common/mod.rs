@@ -3,8 +3,11 @@
 pub mod authenticator;
 pub mod household;
 
+use std::sync::Arc;
+
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header};
+use external_calls::identity::{Error, Identify, Identity};
 use http_body_util::BodyExt;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -12,6 +15,34 @@ use tower::ServiceExt;
 
 /// Where the web app is served, for passkeys.
 pub const ORIGIN: &str = "https://books.example.org";
+
+/// The identity document of the agent the tests sign in.
+pub const AGENT: &str = "https://agent.example/id.json";
+
+/// Stands in for the web: `AGENT`'s document, one that claims to be it, and
+/// nothing else.
+pub struct Known;
+
+impl Identify for Known {
+    fn identity(&self, url: &str) -> Result<Identity, Error> {
+        if ![
+            "https://agent.example/id.json",
+            "https://evil.example/id.json",
+        ]
+        .contains(&url)
+        {
+            return Err(Error::Status(404));
+        }
+        Ok(Identity {
+            client_id: AGENT.to_owned(),
+            client_name: Some("Test Agent".to_owned()),
+            redirect_uris: vec![
+                "https://agent.example/callback".to_owned(),
+                "http://localhost/callback".to_owned(),
+            ],
+        })
+    }
+}
 
 pub struct Response {
     pub status: StatusCode,
@@ -41,6 +72,7 @@ pub struct Call<'a> {
     pricing: Option<api::Pricing>,
     backups: api::Backups,
     passkeys_off: bool,
+    form: Option<String>,
 }
 
 pub fn call<'a>(pool: &'a PgPool, method: &'a str, path: impl Into<String>) -> Call<'a> {
@@ -55,6 +87,7 @@ pub fn call<'a>(pool: &'a PgPool, method: &'a str, path: impl Into<String>) -> C
         pricing: None,
         backups: api::Backups::default(),
         passkeys_off: false,
+        form: None,
     }
 }
 
@@ -103,6 +136,13 @@ impl Call<'_> {
         self
     }
 
+    /// A form's fields, already escaped.
+    pub fn form(mut self, fields: &[(&str, &str)]) -> Self {
+        let fields: Vec<String> = fields.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        self.form = Some(fields.join("&"));
+        self
+    }
+
     /// A raw body, e.g. an uploaded file.
     pub fn bytes(mut self, body: impl Into<Vec<u8>>) -> Self {
         self.bytes = Some(body.into());
@@ -113,6 +153,7 @@ impl Call<'_> {
         let app = api::app(api::AppState {
             pool: self.pool.clone(),
             passkeys: (!self.passkeys_off).then(|| api::passkeys(ORIGIN).unwrap()),
+            agents: (!self.passkeys_off).then(|| api::Agents::new(ORIGIN, Arc::new(Known))),
             zone: jiff::tz::TimeZone::get("America/New_York").unwrap(),
             suggestions: self.suggestions.unwrap_or_default(),
             pricing: self.pricing.unwrap_or_default(),
@@ -123,7 +164,10 @@ impl Call<'_> {
         for (k, v) in &self.headers {
             req = req.header(k, v);
         }
-        let req = match (self.body, self.bytes) {
+        let req = match (self.body.or(self.form.map(Value::String)), self.bytes) {
+            (Some(Value::String(form)), _) => req
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(form)),
             (Some(b), _) => req
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(b.to_string())),
@@ -140,7 +184,8 @@ impl Call<'_> {
         let body = if bytes.is_empty() {
             Value::Null
         } else {
-            serde_json::from_slice(&bytes).unwrap()
+            serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&bytes)))
         };
         Response {
             status,

@@ -1,6 +1,6 @@
 """`exchequer tokens` and `exchequer sessions` (design §10). A token is made
-for a script; a session is a browser, the CLI or a script using a token. Each
-token belongs to a user and expires; any can be revoked, or all at once."""
+for a script; a session is a browser, the CLI, a script or an AI agent using a
+token. Each token belongs to a user and expires; any can be revoked, or all at once."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from exchequer_sdk.api.tokens import tokens_create, tokens_list, tokens_remove, 
 from exchequer_sdk.api.users import users_list, users_me
 from exchequer_sdk.models import CreatedToken, NewToken, Session, Token
 
-KINDS = {"browser": "Browser", "cli": "CLI", "script": "Script"}
+KINDS = {"browser": "Browser", "cli": "CLI", "script": "Script", "agent": "AI agent"}
 
 
 def _day(t: object) -> str:
@@ -114,7 +114,7 @@ def short(s: Session) -> str:
 
 
 def _from(s: Session) -> str:
-    return " · ".join(v for v in (s.client, s.host) if isinstance(v, str) and v) or "—"
+    return " · ".join(v for v in (s.agent, s.client, s.host) if isinstance(v, str) and v) or "—"
 
 
 def sessions(client: AuthenticatedClient) -> list[str]:

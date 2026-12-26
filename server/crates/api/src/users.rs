@@ -497,7 +497,7 @@ async fn sign_out(
     if let Some(token) = store::tokens::find(&mut *tx, principal.token).await?
         && token.kind == store::tokens::Kind::Browser
     {
-        crate::tokens::revoke(&mut tx, principal, token.id).await?;
+        crate::tokens::revoke(&mut tx, principal.actor(), token.id).await?;
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

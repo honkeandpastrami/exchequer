@@ -87,6 +87,8 @@ backup-test:
 spec:
     cd server && cargo run -q -p server -- openapi > ../api/openapi.json.tmp
     mv api/openapi.json.tmp api/openapi.json
+    cd server && cargo run -q -p server -- mcp > ../api/mcp.json.tmp
+    mv api/mcp.json.tmp api/mcp.json
 
 # Regenerate the committed Python SDK (python/sdk) from api/openapi.json.
 sdk:

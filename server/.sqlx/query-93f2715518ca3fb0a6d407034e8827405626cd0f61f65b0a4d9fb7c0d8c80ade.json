@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_secret SET used_at = coalesce(used_at, now()) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "93f2715518ca3fb0a6d407034e8827405626cd0f61f65b0a4d9fb7c0d8c80ade"
+}

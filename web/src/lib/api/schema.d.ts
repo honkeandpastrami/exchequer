@@ -78,6 +78,43 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/approve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Approve an AI agent: it signs in as you, to `/mcp` alone. */
+		post: operations['agents_approve'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/check': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Look at an AI agent's request to sign in, before approving it. The server
+		 *     reads the agent's identity document from the site that vouches for it.
+		 */
+		post: operations['agents_check'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/auth': {
 		parameters: {
 			query?: never;
@@ -1023,7 +1060,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * The kill switch: sign everyone out and revoke every token, this
-		 *     request's too. Browsers, the CLI and scripts all stop working; passkeys
+		 *     request's too. Browsers, the CLI, scripts and AI agents all stop working; passkeys
 		 *     still sign in, and `exchequer login` signs the CLI in again.
 		 */
 		post: operations['tokens_revoke_all'];
@@ -1610,6 +1647,25 @@ export interface components {
 			 *     under a resolved balance check.
 			 */
 			opening_balances?: components['schemas']['OpeningBalance'][] | null;
+		};
+		/** @description What an agent asks for: `/oauth/authorize`'s parameters. */
+		AgentRequest: {
+			/** @description The address of the agent's identity document. */
+			client_id: string;
+			code_challenge: string;
+			/** @description `S256`. */
+			code_challenge_method: string;
+			redirect_uri: string;
+			/** @description The MCP server's address. */
+			resource?: string | null;
+			/** @description `code`. */
+			response_type: string;
+			/** @description Handed back to the agent as is. */
+			state?: string | null;
+		};
+		/** @description An agent approved: send the browser to `redirect_url`. */
+		ApprovedAgent: {
+			redirect_url: string;
 		};
 		/** @description What this server offers. */
 		AuthInfo: {
@@ -3189,6 +3245,27 @@ export interface components {
 			/** @description Prices stored or replaced. */
 			stored: number;
 		};
+		/** @description Who is asking, for the person to approve. */
+		RequestingAgent: {
+			/** @description Where declining sends the browser. */
+			decline_url: string;
+			/** @description The site that vouches for it. */
+			host: string;
+			/**
+			 * Format: int64
+			 * @description How many days without use end its access.
+			 */
+			idle_days: number;
+			/**
+			 * @description It runs on the approver's own computer: any program there could be
+			 *     the one asking.
+			 */
+			local: boolean;
+			/** @description What it calls itself. */
+			name: string;
+			/** @description Where approving sends the browser. */
+			redirect_host: string;
+		};
 		/**
 		 * @description What a row, a statement or an import needs (design §6.7), shown as its
 		 *     colour.
@@ -3398,6 +3475,8 @@ export interface components {
 		};
 		/** @description A client using a token that still works. */
 		Session: {
+			/** @description An AI agent's name, as its site gives it. */
+			agent?: string | null;
 			/**
 			 * @description What it last used: `Safari on iPhone`, `exchequer-cli 1.4.0`. As the
 			 *     client reports it (`User-Agent`).
@@ -3446,7 +3525,7 @@ export interface components {
 		 * @description What signed a session in.
 		 * @enum {string}
 		 */
-		SessionKind: 'browser' | 'cli' | 'script';
+		SessionKind: 'browser' | 'cli' | 'script' | 'agent';
 		/** @description A month's parameters and state. */
 		Settlement: {
 			closed: boolean;
@@ -4310,6 +4389,126 @@ export interface operations {
 			};
 			/** @description Precondition Failed */
 			412: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	agents_approve: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AgentRequest'];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApprovedAgent'];
+				};
+			};
+			/** @description Unauthorized */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Not a browser's or the CLI's token */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Agents can't sign in: no `EXCHEQUER_ORIGIN` */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	agents_check: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AgentRequest'];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RequestingAgent'];
+				};
+			};
+			/** @description Unauthorized */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Not a browser's or the CLI's token */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Agents can't sign in: no `EXCHEQUER_ORIGIN` */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

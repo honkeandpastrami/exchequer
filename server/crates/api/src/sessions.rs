@@ -1,5 +1,5 @@
-//! `/api/v1/sessions`: the clients using tokens (design §10). A browser or
-//! the CLI signed in is a session; so is each tool, on each host, using a
+//! `/api/v1/sessions`: the clients using tokens (design §10). A browser, the
+//! CLI or an AI agent signed in is a session; so is each tool, on each host, using a
 //! script's token. Signing a session out revokes its token.
 
 use std::net::SocketAddr;
@@ -41,6 +41,8 @@ pub enum SessionKind {
     Cli,
     /// A script, with a token made for it.
     Script,
+    /// An AI agent, approved in a browser; it reaches `/mcp` alone.
+    Agent,
 }
 
 impl From<Kind> for SessionKind {
@@ -49,6 +51,7 @@ impl From<Kind> for SessionKind {
             Kind::Browser => Self::Browser,
             Kind::Cli => Self::Cli,
             Kind::Script => Self::Script,
+            Kind::Agent => Self::Agent,
         }
     }
 }
@@ -62,6 +65,8 @@ pub struct Session {
     token_id: Uuid,
     kind: SessionKind,
     user_id: Option<Uuid>,
+    /// An AI agent's name, as its site gives it.
+    agent: Option<String>,
     /// The passkey's name, or the script's token's; none if the passkey was
     /// deleted, or for a session older than this record.
     signed_in_with: Option<String>,
@@ -91,6 +96,7 @@ impl From<SessionRow> for Session {
             token_id: *r.token_id.as_uuid(),
             kind: r.kind.into(),
             user_id: r.user_id.map(|u| *u.as_uuid()),
+            agent: r.agent_name,
             signed_in_with: r.signed_in_with,
             started_at: r.started_at,
             last_used_at: r.last_used_at,
@@ -219,7 +225,7 @@ async fn sign_out(
     let session = store::tokens::session(&mut *tx, id)
         .await?
         .ok_or_else(Problem::not_found)?;
-    tokens::revoke(&mut tx, principal, session.token_id).await?;
+    tokens::revoke(&mut tx, principal.actor(), session.token_id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

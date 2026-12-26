@@ -4,6 +4,7 @@
 mod common;
 
 mod account_numbers;
+mod agents;
 mod auth;
 mod backups;
 mod balance_checks;
@@ -11,6 +12,7 @@ mod import_batches;
 mod import_commit;
 mod import_suggestions;
 mod imports;
+mod mcp;
 mod opening_balances;
 mod operations;
 mod parties;

@@ -129,6 +129,33 @@ location /exchequer/ {
 
 Open the web app with the trailing slash (`/exchequer/`): its paths are relative to it.
 
+Under a path, AI agents need one more location, where they look up how to sign in. Without
+it nothing else is affected.
+
+```nginx
+location = /.well-known/oauth-authorization-server/exchequer {
+    proxy_pass http://127.0.0.1:7438;    # no trailing /: the path is passed on as is
+}
+```
+
+## AI agents
+
+An agent that speaks MCP connects to `EXCHEQUER_ORIGIN` followed by `/mcp`. In Claude Code:
+
+```sh
+claude mcp add --transport http exchequer https://books.example.org/exchequer/mcp
+claude    # then /mcp, to sign in
+```
+
+Signing in opens the web app, which asks you to approve the agent; there is no token to copy.
+Its tools read the ledger, and can't edit, delete or commit anything. What they return goes
+to the agent's AI provider. Setup → Security lists the agents signed in, and signs them out.
+
+- Approving one makes the server read the agent's identity document from the agent's own
+  site, so the server needs outbound HTTPS.
+- An agent on your computer needs to reach the server only from there. One that runs in its
+  provider's cloud (Claude on the web or a phone) needs it reachable from the internet.
+
 ## Updating
 
 Every pull request merged to `main` is a release, published as

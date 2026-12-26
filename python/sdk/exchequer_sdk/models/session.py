@@ -26,6 +26,7 @@ class Session:
         started_at (datetime.datetime):
         token_id (UUID): The token it uses: signing out revokes it, ending every session
             using it.
+        agent (None | str | Unset): An AI agent's name, as its site gives it.
         client (None | str | Unset): What it last used: `Safari on iPhone`, `exchequer-cli 1.4.0`. As the
             client reports it (`User-Agent`).
         host (None | str | Unset): The host it last used it from, as the client reports it
@@ -43,6 +44,7 @@ class Session:
     last_used_at: datetime.datetime
     started_at: datetime.datetime
     token_id: UUID
+    agent: None | str | Unset = UNSET
     client: None | str | Unset = UNSET
     host: None | str | Unset = UNSET
     ip: None | str | Unset = UNSET
@@ -62,6 +64,12 @@ class Session:
         started_at = self.started_at.isoformat()
 
         token_id = str(self.token_id)
+
+        agent: None | str | Unset
+        if isinstance(self.agent, Unset):
+            agent = UNSET
+        else:
+            agent = self.agent
 
         client: None | str | Unset
         if isinstance(self.client, Unset):
@@ -107,6 +115,8 @@ class Session:
                 "token_id": token_id,
             }
         )
+        if agent is not UNSET:
+            field_dict["agent"] = agent
         if client is not UNSET:
             field_dict["client"] = client
         if host is not UNSET:
@@ -134,6 +144,15 @@ class Session:
         started_at = datetime.datetime.fromisoformat(d.pop("started_at"))
 
         token_id = UUID(d.pop("token_id"))
+
+        def _parse_agent(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        agent = _parse_agent(d.pop("agent", UNSET))
 
         def _parse_client(data: object) -> None | str | Unset:
             if data is None:
@@ -195,6 +214,7 @@ class Session:
             last_used_at=last_used_at,
             started_at=started_at,
             token_id=token_id,
+            agent=agent,
             client=client,
             host=host,
             ip=ip,

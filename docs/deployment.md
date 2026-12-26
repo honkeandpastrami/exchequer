@@ -17,8 +17,9 @@ branch ─▶ pull request ─▶ checks ─▶ merge to main ─▶ release vX.
 - **Merges go through the merge queue.** *Merge when ready* queues a pull request; the
   queue puts it on top of the latest `main` (and whatever is ahead of it), runs the checks
   there, and merges it if they pass. Nobody rebases by hand.
-- **Everything that belongs together lands together:** an API change, the regenerated spec
-  and SDKs (`just spec`, `just sdk`) and the clients that use them (design §16.1).
+- **Everything that belongs together lands together:** an API or MCP tool change, the
+  regenerated spec, tools and SDKs (`just spec`, `just sdk`) and the clients that use them
+  (design §16.1).
 - **Docs change with the code.** A pull request that changes behavior updates
   [`design.md`](design.md), which describes what's built, and [`ai.md`](ai.md) or
   [`ux.md`](ux.md) where they're affected.

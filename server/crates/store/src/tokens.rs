@@ -15,6 +15,9 @@ pub enum Kind {
     Cli,
     /// Made by hand, for a script.
     Script,
+    /// An AI agent approved in a browser. The API refuses it: only `/mcp`
+    /// takes its access tokens (`agents`).
+    Agent,
 }
 
 impl Kind {
@@ -24,6 +27,7 @@ impl Kind {
             Self::Browser => "browser",
             Self::Cli => "cli",
             Self::Script => "script",
+            Self::Agent => "agent",
         }
     }
 
@@ -31,6 +35,7 @@ impl Kind {
         match s {
             "browser" => Self::Browser,
             "cli" => Self::Cli,
+            "agent" => Self::Agent,
             _ => Self::Script,
         }
     }
@@ -49,7 +54,8 @@ pub struct TokenRow {
     pub user_id: Option<UserId>,
     pub expires_at: OffsetDateTime,
     pub last_used_at: Option<OffsetDateTime>,
-    /// The passkey a browser signed in with, or the CLI's approver did.
+    /// The passkey a browser signed in with, or the CLI's or an agent's
+    /// approver did.
     pub passkey_id: Option<PasskeyId>,
 }
 
@@ -99,6 +105,7 @@ pub enum NewToken<'a> {
     Script(&'a str),
     Browser(Option<PasskeyId>),
     Cli(Option<PasskeyId>),
+    Agent(Option<PasskeyId>),
 }
 
 /// Fails with a unique violation if a script's token's name is taken.
@@ -114,6 +121,7 @@ pub async fn insert(
         NewToken::Script(name) => (Kind::Script, Some(name), None),
         NewToken::Browser(p) => (Kind::Browser, None, p),
         NewToken::Cli(p) => (Kind::Cli, None, p),
+        NewToken::Agent(p) => (Kind::Agent, None, p),
     };
     sqlx::query_as!(
         Raw,
@@ -248,6 +256,8 @@ pub struct SessionRow {
     pub user_id: Option<UserId>,
     /// The passkey's name, or the script's token's.
     pub signed_in_with: Option<String>,
+    /// An agent's name.
+    pub agent_name: Option<String>,
     pub started_at: OffsetDateTime,
     pub last_used_at: OffsetDateTime,
     pub expires_at: OffsetDateTime,
@@ -262,6 +272,7 @@ struct RawSession {
     kind: String,
     user_id: Option<Uuid>,
     signed_in_with: Option<String>,
+    agent_name: Option<String>,
     started_at: OffsetDateTime,
     last_used_at: OffsetDateTime,
     expires_at: OffsetDateTime,
@@ -278,6 +289,7 @@ impl From<RawSession> for SessionRow {
             kind: Kind::parse(&r.kind),
             user_id: r.user_id.map(UserId::from_uuid),
             signed_in_with: r.signed_in_with,
+            agent_name: r.agent_name,
             started_at: r.started_at,
             last_used_at: r.last_used_at,
             expires_at: r.expires_at,
@@ -289,8 +301,8 @@ impl From<RawSession> for SessionRow {
 }
 
 /// What tells a script's sessions apart: its tool (the `User-Agent`'s first
-/// word, without its version) and host. A browser or the CLI is one session
-/// per token, whatever it reports.
+/// word, without its version) and host. A browser, the CLI or an agent is one
+/// session per token, whatever it reports.
 fn session_key(kind: Kind, client: &Client) -> String {
     if kind != Kind::Script {
         return String::new();
@@ -349,12 +361,14 @@ pub async fn sessions(db: impl PgExecutor<'_>) -> Result<Vec<SessionRow>, sqlx::
         RawSession,
         r#"SELECT s.id, s.token_id, t.kind, t.user_id,
                   CASE WHEN t.kind = 'script' THEN t.name ELSE p.name END AS signed_in_with,
+                  a.name AS "agent_name?",
                   CASE WHEN t.kind = 'script' THEN s.started_at ELSE t.created_at END
                       AS "started_at!",
                   s.last_used_at, t.expires_at, s.agent, s.host, s.ip
            FROM token_session s
            JOIN api_token t ON t.id = s.token_id
            LEFT JOIN passkey p ON p.id = t.passkey_id
+           LEFT JOIN agent a ON a.token_id = t.id
            WHERE t.revoked_at IS NULL AND t.expires_at > now()
            ORDER BY s.last_used_at DESC, s.id"#
     )
@@ -369,12 +383,14 @@ pub async fn session(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Session
         RawSession,
         r#"SELECT s.id, s.token_id, t.kind, t.user_id,
                   CASE WHEN t.kind = 'script' THEN t.name ELSE p.name END AS signed_in_with,
+                  a.name AS "agent_name?",
                   CASE WHEN t.kind = 'script' THEN s.started_at ELSE t.created_at END
                       AS "started_at!",
                   s.last_used_at, t.expires_at, s.agent, s.host, s.ip
            FROM token_session s
            JOIN api_token t ON t.id = s.token_id
            LEFT JOIN passkey p ON p.id = t.passkey_id
+           LEFT JOIN agent a ON a.token_id = t.id
            WHERE s.id = $1 AND t.revoked_at IS NULL AND t.expires_at > now()"#,
         id,
     )

@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Who can sign in and how (design §10): users, their passkeys, the
-	// sessions signed in, and scripts' tokens. Rows and forms as in
+	// sessions signed in (AI agents' too), and scripts' tokens. Rows and forms as in
 	// docs/ux.md §7: Add or Edit opens the row's form; what acts on an item
 	// is in its form.
 	import { goto } from '$app/navigation';
@@ -32,7 +32,8 @@
 	const KINDS: Record<Session['kind'], string> = {
 		browser: 'Browser',
 		cli: 'CLI',
-		script: 'Script'
+		script: 'Script',
+		agent: 'AI agent'
 	};
 
 	let users: User[] | null = $state(null);
@@ -185,7 +186,7 @@
 
 	/** Who a session is and what it is, for a confirmation. */
 	const described = (s: Session) =>
-		[nameOf(s.user_id), KINDS[s.kind], s.client, s.host].filter(Boolean).join(' · ');
+		[nameOf(s.user_id), KINDS[s.kind], s.agent, s.client, s.host].filter(Boolean).join(' · ');
 
 	function endSession(s: Session) {
 		const others = sessions?.filter((o) => o.token_id === s.token_id && o.id !== s.id) ?? [];
@@ -232,7 +233,7 @@
 	function revokeAll() {
 		if (
 			!confirm(
-				'Sign everyone out and revoke all tokens? Every browser, CLI and script stops working, this browser too. Passkeys still sign in.'
+				'Sign everyone out and revoke all tokens? Every browser, CLI, script and AI agent stops working, this browser too. Passkeys still sign in.'
 			)
 		)
 			return;
@@ -337,6 +338,7 @@
 		{/snippet}
 		{#snippet facts()}
 			<span>{KINDS[s.kind]}</span>
+			{#if s.agent && s.client}<span>{s.client}</span>{/if}
 			<span>
 				IP {#if s.ip}{s.ip}{:else}<NoValue kind="unknown" />{/if}
 			</span>
@@ -490,7 +492,9 @@
 						<td>{stampName(s.started_at)}</td>
 						<td>{stampName(s.last_used_at)}</td>
 						<td>
-							{#if s.client || s.host}
+							{#if s.agent}
+								{s.agent}
+							{:else if s.client || s.host}
 								{[s.client, s.host].filter(Boolean).join(' · ')}
 							{:else}
 								<NoValue kind="unknown" />

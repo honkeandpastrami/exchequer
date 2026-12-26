@@ -15,6 +15,7 @@ pub fn schema_version() -> i64 {
 
 pub mod account_numbers;
 pub mod accounts;
+pub mod agents;
 pub mod audit;
 pub mod balance_checks;
 pub mod categories;

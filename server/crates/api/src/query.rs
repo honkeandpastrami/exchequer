@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use axum::extract::State;
 use ledger::query::{self, Bucket, Dimension, Filter, Key, KindKey, Value};
 use ledger::{AccountId, Amount, CategoryId, CommodityId, CounterpartyId, Kind, PartyId};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use time::Date;
@@ -42,7 +43,7 @@ pub enum Measure {
     Balance,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BucketName {
     Day,
@@ -65,7 +66,7 @@ impl From<BucketName> for Bucket {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum GroupBy {
     Account,
@@ -93,7 +94,7 @@ impl From<GroupBy> for Dimension {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum KindName {
     Expense,

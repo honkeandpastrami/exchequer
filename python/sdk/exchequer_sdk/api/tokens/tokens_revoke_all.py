@@ -53,7 +53,7 @@ def sync_detailed(
     client: AuthenticatedClient,
 ) -> Response[Problem | RevokedAll]:
     """The kill switch: sign everyone out and revoke every token, this
-    request's too. Browsers, the CLI and scripts all stop working; passkeys
+    request's too. Browsers, the CLI, scripts and AI agents all stop working; passkeys
     still sign in, and `exchequer login` signs the CLI in again.
 
     Raises:
@@ -78,7 +78,7 @@ def sync(
     client: AuthenticatedClient,
 ) -> Problem | RevokedAll | None:
     """The kill switch: sign everyone out and revoke every token, this
-    request's too. Browsers, the CLI and scripts all stop working; passkeys
+    request's too. Browsers, the CLI, scripts and AI agents all stop working; passkeys
     still sign in, and `exchequer login` signs the CLI in again.
 
     Raises:
@@ -99,7 +99,7 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
 ) -> Response[Problem | RevokedAll]:
     """The kill switch: sign everyone out and revoke every token, this
-    request's too. Browsers, the CLI and scripts all stop working; passkeys
+    request's too. Browsers, the CLI, scripts and AI agents all stop working; passkeys
     still sign in, and `exchequer login` signs the CLI in again.
 
     Raises:
@@ -122,7 +122,7 @@ async def asyncio(
     client: AuthenticatedClient,
 ) -> Problem | RevokedAll | None:
     """The kill switch: sign everyone out and revoke every token, this
-    request's too. Browsers, the CLI and scripts all stop working; passkeys
+    request's too. Browsers, the CLI, scripts and AI agents all stop working; passkeys
     still sign in, and `exchequer login` signs the CLI in again.
 
     Raises:

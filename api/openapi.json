@@ -531,6 +531,158 @@
         ]
       }
     },
+    "/api/v1/agents/approve": {
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Approve an AI agent: it signs in as you, to `/mcp` alone.",
+        "operationId": "agents_approve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovedAgent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a browser's or the CLI's token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agents can't sign in: no `EXCHEQUER_ORIGIN`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/agents/check": {
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Look at an AI agent's request to sign in, before approving it. The server\nreads the agent's identity document from the site that vouches for it.",
+        "operationId": "agents_check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestingAgent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a browser's or the CLI's token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agents can't sign in: no `EXCHEQUER_ORIGIN`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth": {
       "get": {
         "tags": [
@@ -4859,7 +5011,7 @@
         "tags": [
           "tokens"
         ],
-        "summary": "The kill switch: sign everyone out and revoke every token, this\nrequest's too. Browsers, the CLI and scripts all stop working; passkeys\nstill sign in, and `exchequer login` signs the CLI in again.",
+        "summary": "The kill switch: sign everyone out and revoke every token, this\nrequest's too. Browsers, the CLI, scripts and AI agents all stop working; passkeys\nstill sign in, and `exchequer login` signs the CLI in again.",
         "operationId": "tokens_revoke_all",
         "responses": {
           "200": {
@@ -7494,6 +7646,64 @@
           }
         },
         "additionalProperties": false
+      },
+      "AgentRequest": {
+        "type": "object",
+        "description": "What an agent asks for: `/oauth/authorize`'s parameters.",
+        "required": [
+          "client_id",
+          "redirect_uri",
+          "response_type",
+          "code_challenge",
+          "code_challenge_method"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "The address of the agent's identity document."
+          },
+          "code_challenge": {
+            "type": "string"
+          },
+          "code_challenge_method": {
+            "type": "string",
+            "description": "`S256`."
+          },
+          "redirect_uri": {
+            "type": "string"
+          },
+          "resource": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The MCP server's address."
+          },
+          "response_type": {
+            "type": "string",
+            "description": "`code`."
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Handed back to the agent as is."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ApprovedAgent": {
+        "type": "object",
+        "description": "An agent approved: send the browser to `redirect_url`.",
+        "required": [
+          "redirect_url"
+        ],
+        "properties": {
+          "redirect_url": {
+            "type": "string"
+          }
+        }
       },
       "AuthInfo": {
         "type": "object",
@@ -11431,6 +11641,45 @@
           }
         }
       },
+      "RequestingAgent": {
+        "type": "object",
+        "description": "Who is asking, for the person to approve.",
+        "required": [
+          "name",
+          "host",
+          "redirect_host",
+          "local",
+          "idle_days",
+          "decline_url"
+        ],
+        "properties": {
+          "decline_url": {
+            "type": "string",
+            "description": "Where declining sends the browser."
+          },
+          "host": {
+            "type": "string",
+            "description": "The site that vouches for it."
+          },
+          "idle_days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many days without use end its access."
+          },
+          "local": {
+            "type": "boolean",
+            "description": "It runs on the approver's own computer: any program there could be\nthe one asking."
+          },
+          "name": {
+            "type": "string",
+            "description": "What it calls itself."
+          },
+          "redirect_host": {
+            "type": "string",
+            "description": "Where approving sends the browser."
+          }
+        }
+      },
       "ReviewState": {
         "type": "string",
         "description": "What a row, a statement or an import needs (design §6.7), shown as its\ncolour.",
@@ -11920,6 +12169,13 @@
           "expires_at"
         ],
         "properties": {
+          "agent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An AI agent's name, as its site gives it."
+          },
           "client": {
             "type": [
               "string",
@@ -11989,7 +12245,8 @@
         "enum": [
           "browser",
           "cli",
-          "script"
+          "script",
+          "agent"
         ]
       },
       "Settlement": {

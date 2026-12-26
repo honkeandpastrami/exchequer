@@ -79,6 +79,7 @@ valuation needs one it lacks (§3.4); **bank files** the user downloads and a cl
 | Suggestions (§8) | `suggest`, `suggest-rules`, `suggest-local-ai`, `suggest-remote-ai` | Imports (review) | `rules` |
 | Reports and queries (§7) | `ledger::query`, `api` | Reports, Accounts | — |
 | Balance checks (§7.1) | `ledger::discrepancy`, `api` | Checks | — |
+| Tools for AI agents (§20) | `api::mcp`, `api::agents` (sign-in) | approval page, Setup → Security | — |
 | Data leaving the server (§19.2, §19.3) | `external-calls` | — | — |
 | Configuration, startup | `server` | — | — |
 | Migration from Firefly (§11) | — (a client) | — | `firefly-migrate` |
@@ -453,6 +454,10 @@ server that would let a thief sign in.
   get named tokens made by a user. Every token belongs to a user, expires, and is stored
   hashed. Only a browser's or the CLI's token can make tokens, so a leaked script token
   can't outlive itself.
+- **AI agents sign in through the browser**, by OAuth 2.1 as MCP asks for it
+  ([`agents.rs`](../server/crates/api/src/agents.rs)): a signed-in person approves the agent,
+  known by the identity document on its own site, and it acts as them. Its access token is
+  short-lived and opens `/mcp` alone; unused for `IDLE_LIFE`, the agent is signed out.
 - **Sessions** are the clients using tokens. Each shows who, how it signed in, and from what
   (as the client reports it: for people to read, never a check), and can be signed out.
   **The kill switch** signs everyone out and revokes every token.
@@ -493,7 +498,7 @@ client generated from the spec, and looks and behaves as [`ux.md`](ux.md) says.
 | **Checks** | Compare with the bank; find what explains a difference | balance checks (§7.1) |
 | **Settlement** | Each month's state across a year; a month's statement, parameters, close and reopen | settlements (§4) |
 | **Reports** | Spending, income, balance history, household pool | query and named reports (§7) |
-| **Setup** | Parties, accounts, commodities, prices, counterparties, categories, tags; Security: users, passkeys, sessions, tokens, the kill switch | reference data, auth (§10) |
+| **Setup** | Parties, accounts, commodities, prices, counterparties, categories, tags; Security: users, passkeys, sessions (AI agents' too), tokens, the kill switch | reference data, auth (§10) |
 
 ## 14. Component: deployment and operations
 
@@ -594,7 +599,7 @@ updates land in one commit, and CI checks they agree.
 
 One top-level directory per toolchain, each with its own manifest and lockfile: `server/`
 (Cargo workspace), `python/` (uv workspace: SDK, CLI, Firefly migration), `web/` (npm),
-plus `api/` (the committed spec), `deploy/` (restore, examples), `docs/`.
+plus `api/` (the committed spec and MCP tools), `deploy/` (restore, examples), `docs/`.
 
 ### 16.3 Conventions
 
@@ -653,6 +658,7 @@ with the pull request that builds it.
 | 25 | Price sources | Pluggable and configured; one price before a chain | §3.4 |
 | 26 | Releases | Every merged pull request is a release; `main` takes no direct pushes | §16.3 |
 | 27 | Design doc references | Section numbers are stable; sections are appended, never renumbered | intro |
+| 28 | AI agents | MCP tools on the API, never destructive; no version but the release's | §20 |
 
 ## 19. Rules across every piece
 
@@ -694,9 +700,24 @@ The server shows the household's data to the household, and leaks it nowhere els
 - **Remote AI** gets features, not identifiers: account numbers as their last four, and
   descriptions with long digit runs replaced. A request the service refuses makes remote AI
   step aside for that row; the import never fails because of it.
+- **AI agents** see what their tools return, account numbers always masked, and pass it to
+  their AI provider; the approval page says so.
 
 ### 19.3 Outbound calls
 
-The server calls out (price sources, remote AI) only because a request needs it, possibly
-finishing after the request answers, and never on a schedule. Every outbound client lives in
+The server calls out (price sources, remote AI, the identity document of an AI agent asking
+to sign in) only because a request needs it, possibly finishing after the request answers, and never on a schedule. Every outbound client lives in
 `external-calls`, the one place data leaves the server.
+
+## 20. Component: MCP server
+
+**Job:** let a person's AI agents use live data, at `/mcp`, without handling tokens.
+
+- **Tools are calls to the API**, made in-process on the same router, so they can't disagree
+  with it. They give and take names, not IDs ([`mcp.rs`](../server/crates/api/src/mcp.rs)).
+- **Tools never destroy.** They read, and may prepare things for review; they don't edit,
+  delete or commit. Approving an agent covers every tool, later ones included.
+- **No version but the release's.** A tool's name keeps its meaning; removing one, or
+  requiring a new input, is a major release. The tools are committed as
+  [`api/mcp.json`](../api/mcp.json), generated from the code, and CI checks they agree.
+- Each request stands alone: no MCP session is kept.
