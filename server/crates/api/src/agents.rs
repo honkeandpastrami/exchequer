@@ -83,8 +83,10 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(approve))
 }
 
-/// OAuth's own endpoints, outside `/api/v1`. The metadata also answers under
-/// a path: that's where clients look when the server has one.
+/// OAuth's own endpoints, outside `/api/v1`. For a server under a path,
+/// clients look for its metadata at the domain's root first, where the path
+/// comes last, and then under the path, by `OpenID` Connect's name for it: so a
+/// proxy need only pass the path on.
 pub fn oauth() -> Router<AppState> {
     const RESOURCE: &str = "/.well-known/oauth-protected-resource";
     const SERVER: &str = "/.well-known/oauth-authorization-server";
@@ -93,6 +95,8 @@ pub fn oauth() -> Router<AppState> {
         .route(&format!("{RESOURCE}/{{*path}}"), get(resource_metadata))
         .route(SERVER, get(server_metadata))
         .route(&format!("{SERVER}/{{*path}}"), get(server_metadata))
+        .route("/.well-known/openid-configuration", get(openid_metadata))
+        .route("/oauth/keys", get(keys))
         .route("/oauth/authorize", get(authorize))
         .route("/oauth/token", post(token))
         .route("/oauth/revoke", post(revoke))
@@ -122,9 +126,29 @@ async fn resource_metadata(
 async fn server_metadata(
     State(state): State<AppState>,
 ) -> Result<axum::Json<serde_json::Value>, Problem> {
+    Ok(axum::Json(describe(&enabled(&state)?.base)))
+}
+
+/// The same, with what `OpenID` Connect's format requires. It signs no ID
+/// tokens, so it has no keys and no algorithms.
+async fn openid_metadata(
+    State(state): State<AppState>,
+) -> Result<axum::Json<serde_json::Value>, Problem> {
     let base = &enabled(&state)?.base;
-    Ok(axum::Json(serde_json::json!({
-        "issuer": &**base,
+    let mut metadata = describe(base);
+    metadata["jwks_uri"] = format!("{base}/oauth/keys").into();
+    metadata["subject_types_supported"] = serde_json::json!(["public"]);
+    metadata["id_token_signing_alg_values_supported"] = serde_json::json!([]);
+    Ok(axum::Json(metadata))
+}
+
+async fn keys() -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({ "keys": [] }))
+}
+
+fn describe(base: &str) -> serde_json::Value {
+    serde_json::json!({
+        "issuer": base,
         "authorization_endpoint": format!("{base}/oauth/authorize"),
         "token_endpoint": format!("{base}/oauth/token"),
         "revocation_endpoint": format!("{base}/oauth/revoke"),
@@ -135,7 +159,7 @@ async fn server_metadata(
         "revocation_endpoint_auth_methods_supported": ["none"],
         "client_id_metadata_document_supported": true,
         "authorization_response_iss_parameter_supported": true,
-    })))
+    })
 }
 
 /// The person's browser arrives here; the web app takes the request from

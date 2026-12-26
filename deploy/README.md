@@ -129,14 +129,8 @@ location /exchequer/ {
 
 Open the web app with the trailing slash (`/exchequer/`): its paths are relative to it.
 
-Under a path, AI agents need one more location, where they look up how to sign in. Without
-it nothing else is affected.
-
-```nginx
-location = /.well-known/oauth-authorization-server/exchequer {
-    proxy_pass http://127.0.0.1:7438;    # no trailing /: the path is passed on as is
-}
-```
+AI agents need no more than that. They first look for the sign-in at the domain's root, so it
+has to answer 404 for addresses it doesn't have, as nginx does by default.
 
 ## AI agents
 

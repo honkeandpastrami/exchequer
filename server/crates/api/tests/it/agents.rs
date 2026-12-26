@@ -144,6 +144,16 @@ async fn an_agent_finds_its_way_in(pool: PgPool) {
         assert_eq!(r.body["code_challenge_methods_supported"], json!(["S256"]));
     }
 
+    // A proxy that passes on the path alone still leads here.
+    let r = call(&pool, "GET", "/.well-known/openid-configuration")
+        .send()
+        .await;
+    assert_eq!(r.body["issuer"], ORIGIN);
+    assert_eq!(r.body["token_endpoint"], format!("{ORIGIN}/oauth/token"));
+    assert_eq!(r.body["jwks_uri"], format!("{ORIGIN}/oauth/keys"));
+    let r = call(&pool, "GET", "/oauth/keys").send().await;
+    assert_eq!(r.body, json!({ "keys": [] }));
+
     let r = call(&pool, "GET", "/oauth/authorize?client_id=x&state=a%20b")
         .send()
         .await;
