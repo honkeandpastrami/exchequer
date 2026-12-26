@@ -60,10 +60,6 @@ pub struct NewBalanceCheck {
     /// As the bank shows it (owed amounts positive on cards and mortgages).
     #[schema(value_type = String, example = "1234.56")]
     amount: Amount,
-    /// Reconcile it at once, whatever may account for the difference: for a
-    /// reconciliation made elsewhere, such as in the system it's migrated
-    /// from. The difference is the check's own, `ledger − amount`.
-    reconcile: Option<Reconcile>,
 }
 
 /// The difference the user saw, so a ledger that moved since isn't
@@ -579,7 +575,7 @@ async fn get(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Resp
 #[utoipa::path(post, path = "/balance-checks", tag = "balance-checks", security(("bearer" = [])),
     request_body = NewBalanceCheck,
     responses((status = CREATED, body = BalanceCheck, headers(("ETag" = String), ("Location" = String))),
-              (status = CONFLICT, description = "No commodity given and no USD commodity; or, reconciling, the difference is another, a later check is resolved, or the month is closed", body = Problem, content_type = "application/problem+json"),
+              (status = CONFLICT, description = "No commodity given and no USD commodity", body = Problem, content_type = "application/problem+json"),
               (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
 async fn create(
     State(state): State<AppState>,
@@ -626,14 +622,7 @@ async fn create(
     .await?;
     let row = one(&mut tx, id).await?;
     let h = history(&mut tx, row.account_id, row.commodity_id).await?;
-    let mut check = output(&mut tx, row.clone(), &h, true).await?;
-    if let Some(r) = req.reconcile {
-        if check.status == CheckStatus::Matches {
-            return Err(Problem::conflict("the check matches: nothing to reconcile"));
-        }
-        settle(&mut tx, principal, &row, &h, check.difference, r.difference).await?;
-        check = settled(&mut tx, id).await?;
-    }
+    let check = output(&mut tx, row, &h, true).await?;
     let mut logged = check.clone();
     logged.candidates = None;
     audit(

@@ -20,17 +20,13 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.9
-# Each for named crates (design §16.4), none GPL: two pulled in by Rhai, one
-# by the remote AI client, and passkeys' (webauthn-rs).
+# Each for named crates (design §16.4), none GPL: one pulled in by the remote
+# AI client, and passkeys' (webauthn-rs).
 exceptions = [
-    # MPL-2.0: copyleft per file, used unmodified from crates.io.
-    { crate = "smartstring", allow = ["MPL-2.0"] },
-    # CC0-1.0: a public-domain dedication (via ahash's compile-time seed).
-    { crate = "tiny-keccak", allow = ["CC0-1.0"] },
     # CDLA-Permissive-2.0: Mozilla's root certificates as data, via ureq
     # (remote AI); the image has no system certificates.
     { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
-    # MPL-2.0: passkeys (design §10), used unmodified from crates.io.
+    # MPL-2.0: copyleft per file; passkeys (design §10), used unmodified from crates.io.
     { crate = "webauthn-rs", allow = ["MPL-2.0"] },
     { crate = "webauthn-rs-core", allow = ["MPL-2.0"] },
     { crate = "webauthn-rs-proto", allow = ["MPL-2.0"] },

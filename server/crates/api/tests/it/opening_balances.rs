@@ -337,33 +337,6 @@ async fn history_undoes_a_change_and_a_deleted_account(pool: PgPool) {
     assert_eq!(openings(&h, &pool, a).await.as_array().unwrap().len(), 1);
 }
 
-#[sqlx::test(migrator = "store::MIGRATOR")]
-async fn a_check_can_be_reconciled_as_it_is_recorded(pool: PgPool) {
-    let h = H::new(&pool).await;
-    let a = h.alex_checking.as_str();
-    open(&h, &pool, a, json!([opening(&h, "2026-01-01", "100")])).await;
-    // This would account for the difference; the caller says otherwise.
-    spend(&h, &pool, a, "2026-01-09", "3.00").await;
-    let post = async |date: &str, amount: &str, difference: &str| {
-        let body = json!({ "account_id": a, "date": date, "amount": amount,
-                           "reconcile": { "difference": difference } });
-        h.send(&pool, "POST", "/api/v1/balance-checks", Some(body))
-            .await
-    };
-    let r = post("2026-01-10", "100", "-2").await;
-    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
-    let r = post("2026-01-10", "100", "-3").await;
-    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
-    assert_eq!(r.body["status"], "matches");
-    assert_eq!(r.body["reconciled"].as_array().unwrap().len(), 1);
-    assert_eq!(balance(&h, &pool, a, "2026-01-10").await, "100.00");
-
-    let r = post("2026-01-10", "100", "0").await;
-    assert_eq!(r.status, StatusCode::CONFLICT, "nothing to do: {}", r.body);
-    let r = post("2026-01-05", "99", "1").await;
-    assert_eq!(r.status, StatusCode::CONFLICT, "a later one: {}", r.body);
-}
-
 /// What the upgrade makes of a second opening balance is a reconciliation;
 /// it can still be moved into the opening balance.
 #[sqlx::test(migrator = "store::MIGRATOR")]
@@ -371,21 +344,29 @@ async fn a_reconciliation_moves_into_the_opening_balance(pool: PgPool) {
     let h = H::new(&pool).await;
     let a = h.alex_checking.as_str();
     open(&h, &pool, a, json!([opening(&h, "2026-01-01", "100")])).await;
-    let body = json!({ "account_id": a, "date": "2026-02-01", "amount": "110",
-                       "reconcile": { "difference": "-10" } });
+    let body = json!({ "account_id": a, "date": "2026-02-01", "amount": "110" });
     let made = h
         .send(&pool, "POST", "/api/v1/balance-checks", Some(body))
         .await;
     assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let path = format!(
+        "/api/v1/balance-checks/{}",
+        made.body["id"].as_str().unwrap()
+    );
+    let r = h
+        .send(
+            &pool,
+            "POST",
+            &format!("{path}/reconcile"),
+            Some(json!({ "difference": "-10" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let moved = json!([opening(&h, "2026-01-01", "110.00")]);
 
     // Its check is resolved: undo it first.
     let r = open(&h, &pool, a, moved.clone()).await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
-    let path = format!(
-        "/api/v1/balance-checks/{}",
-        made.body["id"].as_str().unwrap()
-    );
     let r = h
         .send(&pool, "DELETE", &format!("{path}/reconcile"), None)
         .await;

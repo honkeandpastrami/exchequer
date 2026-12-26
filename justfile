@@ -7,7 +7,6 @@ pgdata := justfile_directory() / "server/.pgdata"
 # and socket. It accepts no TCP connections and runs only between db-up and
 # db-down. CI points EXCHEQUER_PGHOST at its own database instead (prefixed,
 # so a PGHOST already in your shell never redirects the dev recipes).
-sdk_generator := "0.29.1"
 export PGHOST := env("EXCHEQUER_PGHOST", pgdata)
 export PGUSER := "exchequer"
 export PGDATABASE := "exchequer"
@@ -89,29 +88,6 @@ spec:
     mv api/openapi.json.tmp api/openapi.json
     cd server && cargo run -q -p server -- mcp > ../api/mcp.json.tmp
     mv api/mcp.json.tmp api/mcp.json
-
-# Regenerate the committed Python SDK (python/sdk) from api/openapi.json.
-sdk:
-    cd python && uvx --quiet openapi-python-client@{{sdk_generator}} generate \
-        --path ../api/openapi.json --config sdk-config.yaml --meta uv \
-        --custom-template-path sdk-templates \
-        --output-path sdk --overwrite
-
-# Lint, type-check and test the Python workspace; fail if the SDK is stale.
-python-check:
-    cd python && uv sync --locked --quiet
-    cd python && uv run ruff format --check
-    cd python && uv run ruff check
-    cd python && uv run ty check
-    cd python && uv run pytest -q
-    # No GPL dependencies (design §16.4).
-    cd python && uv run --quiet --with pip-licenses pip-licenses --partial-match --fail-on GPL > /dev/null
-    # No floats near money (design §3.5): the generated SDK included, except the
-    # backtest's measures (fractions, not money).
-    ! grep -rnE --include='*.py' 'float\(|: *float\b|-> *float\b' python/sdk python/cli python/firefly-migrate | grep -v '^python/sdk/exchequer_sdk/models/metrics\.py:'
-    just sdk
-    git diff --exit-code -- python/sdk
-    test -z "$(git ls-files --others --exclude-standard -- python/sdk)"
 
 # Regenerate the committed query cache (server/.sqlx), so builds work
 # without a database. Run after changing any query or migration.

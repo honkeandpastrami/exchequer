@@ -2,12 +2,12 @@
 
 What suggestions do, as seen from a client or a reviewer: given these rows, this ledger and
 these choices, what each row is shown as and why. Why it works this way is in
-[design §8](design.md#8-component-classification-rules-and-ai); what matching finds and how
+[design §8](design.md#8-component-suggestions); what matching finds and how
 review and commit treat a row are in [`import.md`](import.md).
 
 > **How this doc is written.** Each rule appears once.
 >
-> **In:** behaviour visible at the API, the UI or a rules script, as rules (*when X, Y*), one
+> **In:** behaviour visible at the API or the UI, as rules (*when X, Y*), one
 > sentence each, present tense; the concepts, defined once in the table below, in design
 > §8's terms, no synonyms; tables for anything that enumerates; what's refused, and when.
 >
@@ -32,7 +32,7 @@ review and commit treat a row are in [`import.md`](import.md).
 | **Potential transfer match** | A staged row that could be a row's other side ([`import.md` §6.4](import.md#64-transfers)) |
 | **Suggestion** | A proposed value for a label, with a confidence and a reason, made by a suggester |
 | **Suggester** | The exact system that made a suggestion: its level, name, version and what identifies it |
-| **Level** | Where a suggestion comes from: `rule`, `local`, `remote`, or `match` (matching) |
+| **Level** | Where a suggestion comes from: `local`, `remote`, or `match` (matching); `rule`, a script the household wrote, in past imports only |
 | **Confident** | At or above [`CONFIDENT`](../server/crates/suggest/src/params.rs) |
 | **Certain** | At [`CERTAIN`](../server/crates/suggest/src/params.rs): short of it, a row or statement is `unconfirmed` |
 | **Fact** | A label already settled for a row, by you or by a confident suggestion, given to a level |
@@ -82,7 +82,7 @@ Job: each row's default choice is a suggestion, as sure as what matching found.
 
 Job: each label gets the most confident value the levels can give, asking the costliest last.
 
-- The levels run in order, rules, local AI, remote AI, each only while some label is short
+- The levels run in order, local AI, then remote AI, each only while some label is short
   of confident; matching runs on its own.
 - Each level gets the labels already settled as facts, and proposes the rest consistently
   with them.
@@ -104,7 +104,7 @@ Job: every suggestion says which system made it, so models can be measured and c
 
 - A suggestion keeps its value (or none), its confidence, a short reason, and its
   suggester.
-- A suggester identifies the exact system: the rules' version, the data a local method
+- A suggester identifies the exact system: the data a local method
   learned from, the remote model as the service reports it and the questions' version.
 - On commit, every suggestion for a committed row (its choice included), and every
   statement's suggested account, is recorded with what was committed.
@@ -128,47 +128,6 @@ Job: you see which values are suggestions, and change only what you disagree wit
 - A row split into parts has no suggestions of its own: the parts' labels are all yours.
 - Commit takes suggestions where you made no choice, with no step to accept them; states,
   ticks and refusals are in [`import.md`](import.md#66-review).
-
-## Rules
-
-Job: the household writes, in a [Rhai](https://rhai.rs) script, what local AI gets wrong.
-
-- The script starts empty, and may define `fn classify(row, s)`, run for each row, and
-  `fn account(file, s)`, run for each statement without an account.
-- Whatever it sets is a suggestion at [`CONFIDENCE`](../server/crates/suggest-rules/src/params.rs),
-  whose reason names the script's version and the line; a setter called twice keeps the last
-  call.
-- An upload is refused, with each error's line, for syntax errors, undefined variables, an
-  entry point with other parameters, or a name that doesn't exist; names must be written
-  out in setters and in comparisons of `row.account`, `row.account_name` or `row.owner`.
-- A valid upload is active at once; when a name it uses is deleted later, rules sit out
-  until the script is fixed.
-- A script can't reach files, the network or other processes; a call that runs too long
-  gives that row no rule suggestions.
-- Every upload is a new version, with who, when and a note; none is edited or deleted, and
-  an edit based on an older version is refused.
-- A dry run lists the ledger transactions in a date range that the script would label
-  differently, or fails on, and stores nothing; in it, `row.raw` is empty and `account`
-  doesn't run. `exchequer rules` edits, versions and dry-runs the script.
-
-| A `row` has | |
-|---|---|
-| `description` | The bank's text, as is |
-| `amount` | Positive into the account; compared with `amount("12.50")` or a whole number, never a float |
-| `date`, `year`, `month`, `day`, `weekday` | `"2026-03-02"`; numbers, weekday 1 (Monday) to 7 |
-| `account`, `account_name`, `owner` | `"Owner · Name"`, the name, the owner; `()` without an account |
-| `raw` | The file's own fields, by name, as text |
-| `transfer_candidates` | Its potential transfer matches, closest first: `account`, `account_name`, `owner`, `date`, `days` |
-
-A `file` has `name` (or `()`), `kind` (`"bank"`, `"credit_card"` or `()`) and `rows`.
-
-| `s` sets | |
-|---|---|
-| `s.counterparty("…")` | One of your counterparties by name, or `()` for none |
-| `s.cash()` | The built-in Cash, which no name means |
-| `s.category("…")`, `s.purpose("…")` | A category, a party, by name |
-| `s.transfer("Owner · Name")` | The other side as one of your accounts |
-| `s.account("Owner · Name")` | The statement's account; the name alone when no other account shares it |
 
 ## Local AI
 
@@ -200,7 +159,7 @@ on a history file.
 
 ## Remote AI
 
-Job: a decision model on Azure AI Foundry answers what the other levels left unsure.
+Job: a decision model on Azure AI Foundry answers what local AI left unsure.
 
 - Remote AI is optional: configured, it's asked last, only about labels still short of
   confident, with the others as facts; without it, or when it fails, everything else works.

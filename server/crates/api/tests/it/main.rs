@@ -22,7 +22,6 @@ mod prices;
 mod reference;
 mod remote_ai;
 mod reports;
-mod rules;
 mod settlements;
 mod transactions;
 mod transfers;

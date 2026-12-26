@@ -48,7 +48,6 @@ mod prices;
 pub mod problem;
 mod query;
 mod reports;
-mod rules;
 mod sessions;
 mod settlements;
 mod sign_in;
@@ -151,7 +150,6 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(reports::routes())
         .merge(balance_checks::routes())
         .merge(suggesters::routes())
-        .merge(rules::routes())
         .merge(undo::routes())
         .merge(upgrades::routes())
         .merge(backups::routes())

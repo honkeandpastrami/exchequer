@@ -27,7 +27,6 @@ describe('keyed', () => {
 	});
 	it('leaves out reads, secrets and sign-in', () => {
 		expect(keyed(`${base}/query`)).toBe(false);
-		expect(keyed(`${base}/rules/dry-run`)).toBe(false);
 		expect(keyed(`${base}/tokens`)).toBe(false);
 		expect(keyed(`${base}/auth/sign-in`)).toBe(false);
 	});

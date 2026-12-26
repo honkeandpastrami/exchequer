@@ -250,7 +250,13 @@ async fn the_kill_switch_revokes_every_token(pool: PgPool) {
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn sessions_are_clients_using_tokens(pool: PgPool) {
-    let (_, cli) = create_token(&pool).await;
+    // One the CLI left: it works until it expires.
+    let (cli_id, cli) = create_token(&pool).await;
+    sqlx::query("UPDATE api_token SET kind = 'cli' WHERE id::text = $1")
+        .bind(&cli_id)
+        .execute(&pool)
+        .await
+        .unwrap();
     let (script_id, script) = script_token(&pool, "backup").await;
     let laptop = [
         ("user-agent", "exchequer-cli/1.4.0 python-httpx/0.28.1"),

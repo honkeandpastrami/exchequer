@@ -33,7 +33,6 @@ subtle = "2.6.1"
 suggest = { path = "../suggest" }
 suggest-local-ai = { path = "../suggest-local-ai" }
 suggest-remote-ai = { path = "../suggest-remote-ai" }
-suggest-rules = { path = "../suggest-rules" }
 thiserror = "2.0.21"
 time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "serde-human-readable", "macros"] }
 tokio = { version = "1.53.2", features = ["full"] }

@@ -1,8 +1,8 @@
 //! Suggestions (design §8, docs/ai.md): what a bank row is (its counterparty,
 //! category and purpose) and which account a statement is for.
 //!
-//! Every suggester implements [`Suggester`], whatever it is: rules, a local
-//! method or a remote model. A local method ([`Method`]) is trained from the
+//! Every suggester implements [`Suggester`], whatever it is: a local method
+//! or a remote model. A local method ([`Method`]) is trained from the
 //! ledger's labeled history into a suggester; methods are interchangeable, so
 //! replacing one is a configuration change, and each suggestion names the
 //! exact suggester that made it ([`Identity`]). [`stack`] combines the levels;
@@ -147,7 +147,6 @@ impl Facts {
 /// Which level a suggester belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    Rule,
     Local,
     Remote,
 }
@@ -156,7 +155,6 @@ impl Kind {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Rule => "rule",
             Self::Local => "local",
             Self::Remote => "remote",
         }

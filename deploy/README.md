@@ -94,7 +94,7 @@ Run these as the (non-root) user that will own the service, from a clone of this
    hold your passkey, and create the passkey when the browser asks: you're signed in.
 
    Everything else is done signed in, in Setup → Security: invite other people, add your
-   other devices, make a script's token. The CLI signs in with `exchequer login`.
+   other devices, make a script's token.
 
    Lost every passkey? Run the same command for a new one, then delete the lost one in
    Setup → Security, which ends its sessions.

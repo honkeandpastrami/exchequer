@@ -1,7 +1,7 @@
 //! Remote AI (design §8, docs/ai.md): a decision model, asked
 //! multiple-choice questions whose options are the ledger's own values, as
-//! a [`suggest::Suggester`]. It runs after rules and local AI, so it's asked
-//! only about what they left unsure, with what they settled as facts.
+//! a [`suggest::Suggester`]. It runs after local AI, so it's asked
+//! only about what that left unsure, with what it settled as facts.
 //!
 //! What it's shown is computed from the ledger on each request
 //! ([`context`]): the row, its account and how that's used, the most similar

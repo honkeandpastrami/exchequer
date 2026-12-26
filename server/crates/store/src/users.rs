@@ -261,12 +261,6 @@ pub async fn lock_passkey(db: &mut sqlx::PgConnection, id: PasskeyId) -> Result<
     sqlx::query!("DELETE FROM agent_code WHERE passkey_id = $1", id.as_uuid())
         .execute(&mut *db)
         .await?;
-    sqlx::query!(
-        "DELETE FROM device_sign_in WHERE passkey_id = $1",
-        id.as_uuid()
-    )
-    .execute(&mut *db)
-    .await?;
     Ok(())
 }
 

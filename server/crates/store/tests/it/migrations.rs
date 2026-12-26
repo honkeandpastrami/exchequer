@@ -121,9 +121,7 @@ async fn cash_leaves_your_counterparties_alone(pool: PgPool) {
                  id, '00000000-0000-0000-0000-0000000000a1', 10,
                  '00000000-0000-0000-0000-000000000001',
                  '00000000-0000-0000-0000-0000000000f1'
-             FROM counterparty WHERE system IS NULL;
-         INSERT INTO rule_script (version, source)
-             VALUES (1, 'fn classify(row, s) { s.counterparty(\"Cash\"); }');",
+             FROM counterparty WHERE system IS NULL;",
     )
     .execute(&pool)
     .await
@@ -147,19 +145,6 @@ async fn cash_leaves_your_counterparties_alone(pool: PgPool) {
 
     let cash = store::counterparties::cash(&pool).await.unwrap().unwrap();
     assert!(ours.iter().all(|(id, _)| cash.to_string() != *id));
-    let names = store::rules::names(&mut pool.acquire().await.unwrap())
-        .await
-        .unwrap();
-    assert_eq!(names.cash, Some(cash));
-    // The script's "Cash" is still yours: names are your counterparties only.
-    let cashes: Vec<String> = names
-        .counterparties
-        .iter()
-        .filter(|c| c.1 == "Cash")
-        .map(|c| c.0.to_string())
-        .collect();
-    assert_eq!(cashes, [ours[0].0]);
-
     // Yours stay unique among themselves.
     let dup = sqlx::query("INSERT INTO counterparty (id, name) VALUES (gen_random_uuid(), 'Cash')")
         .execute(&pool)
@@ -534,4 +519,86 @@ async fn a_wrong_opening_balance_stops_the_upgrade(pool: PgPool) {
             .await
             .unwrap();
     }
+}
+
+/// The rules script goes (0038), its versions kept with the upgrade's
+/// record; a past import still says a rule suggested a row's label.
+#[sqlx::test(migrations = false)]
+async fn rules_go_but_past_imports_name_them(pool: PgPool) {
+    upgrade_to(&pool, 37).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO rule_script (version, source) VALUES (1, 'fn a() {}'), (2, 'fn b() {}');
+         INSERT INTO suggester (id, kind, name, version, details)
+             VALUES ('00000000-0000-0000-0000-0000000000a9', 'rule', 'rules', '2', '{}');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    upgrade_to(&pool, 38).await.unwrap();
+
+    let gone: Option<String> = sqlx::query_scalar("SELECT to_regclass('rule_script')::text")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(gone, None);
+    let kept: Vec<String> = sqlx::query_scalar(
+        "SELECT before->>'source' FROM upgrade_row
+         WHERE version = 38 AND table_name = 'rule_script' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, ["fn a() {}", "fn b() {}"]);
+    let suggesters: i64 = sqlx::query_scalar("SELECT count(*) FROM suggester WHERE kind = 'rule'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(suggesters, 1);
+}
+
+/// The CLI's sign-ins in progress go (0039); a CLI signed in keeps its token,
+/// and what came from Firefly keeps its batch and IDs.
+#[sqlx::test(migrations = false)]
+async fn the_cli_goes_but_not_its_tokens(pool: PgPool) {
+    upgrade_to(&pool, 38).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO app_user (id, name) VALUES ('00000000-0000-0000-0000-00000000000a', 'Alex');
+         INSERT INTO api_token (id, kind, secret_hash, user_id, expires_at, access)
+             VALUES ('00000000-0000-0000-0000-0000000000a1', 'cli', 'x',
+                     '00000000-0000-0000-0000-00000000000a', now() + interval '9 days', '{api}');
+         INSERT INTO device_sign_in (id, secret_hash, user_code, client, ttl_days, expires_at)
+             VALUES (gen_random_uuid(), 'x', 'BCDF-GHJK', 'cli on laptop', 90,
+                     now() + interval '5 minutes');
+         INSERT INTO import_batch (id, kind)
+             VALUES ('00000000-0000-0000-0000-0000000000e1', 'migration');
+         INSERT INTO transaction (id, date, description, import_batch_id)
+             VALUES ('00000000-0000-0000-0000-0000000000d1', '2026-03-01', 'Shop',
+                     '00000000-0000-0000-0000-0000000000e1');
+         INSERT INTO transaction_external_ref (transaction_id, source, ref)
+             VALUES ('00000000-0000-0000-0000-0000000000d1', 'firefly', '41');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    upgrade_to(&pool, 39).await.unwrap();
+
+    let token = store::tokens::find(
+        &pool,
+        ledger::TokenId::from_uuid("00000000-0000-0000-0000-0000000000a1".parse().unwrap()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(token.kind, store::tokens::Kind::Cli);
+    assert!(token.active(time::OffsetDateTime::now_utc()));
+    let kept: (String, String) = sqlx::query_as(
+        "SELECT b.kind, r.ref FROM transaction t JOIN import_batch b ON b.id = t.import_batch_id
+         JOIN transaction_external_ref r ON r.transaction_id = t.id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, ("migration".into(), "41".into()));
 }

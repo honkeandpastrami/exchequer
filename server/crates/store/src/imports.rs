@@ -1056,7 +1056,7 @@ pub async fn rows_of_transaction(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SuggesterRow {
     pub id: Uuid,
-    /// `rule`, `local`, `remote` or `match`.
+    /// `local`, `remote` or `match`; `rule` in past imports only.
     pub kind: String,
     pub name: String,
     pub version: String,

@@ -217,9 +217,9 @@ async fn no_adjusting_counterparty(pool: &PgPool, body: &[u8], request: &str) {
 /// The user tests' tokens belong to, added on first use.
 pub const TESTER: &str = "Tester";
 
-/// A token for `TESTER`, as if they signed the CLI in; returns `(id, token)`.
+/// A token for `TESTER`, as if they signed a browser in; returns `(id, token)`.
 pub async fn new_token(pool: &PgPool) -> (String, String) {
-    token_of(pool, store::tokens::NewToken::Cli(None)).await
+    token_of(pool, store::tokens::NewToken::Browser(None)).await
 }
 
 /// A script's token for `TESTER`; returns `(id, token)`.

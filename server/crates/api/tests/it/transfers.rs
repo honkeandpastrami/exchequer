@@ -11,6 +11,8 @@ use common::household::H;
 use common::{Response, call};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use suggest::{Guess, History, Identity, Kind, Method, Proposal, Row, Statement, Suggester};
+use uuid::Uuid;
 
 const CARD: &str = "Date,Description,Amount\n\
                     03/12/2026,TRANSFER FROM CHECKING,642.18\n";
@@ -18,13 +20,95 @@ const CHECKING: &str = "Date,Description,Amount\n\
                         03/13/2026,ONLINE PAYMENT TO CARD,-642.18\n\
                         03/14/2026,COFFEE,-4.50\n";
 
+/// A suggestion stack that's certain of a row's other side when this says
+/// one, and suggests nothing else.
+#[derive(Clone, Copy)]
+struct OtherSide(&'static (dyn Fn(&Row) -> Option<suggest::Value> + Send + Sync));
+
+struct Fixed(OtherSide, Identity);
+
+impl Method for OtherSide {
+    fn name(&self) -> &'static str {
+        "fixed"
+    }
+
+    fn version(&self) -> &'static str {
+        "1"
+    }
+
+    fn train(&self, _: &History) -> Box<dyn Suggester> {
+        Box::new(Fixed(
+            *self,
+            Identity {
+                kind: Kind::Local,
+                name: "fixed".to_owned(),
+                version: "1".to_owned(),
+                details: json!({}),
+            },
+        ))
+    }
+}
+
+impl Suggester for Fixed {
+    fn identity(&self) -> &Identity {
+        &self.1
+    }
+
+    fn labels(&self, rows: &[Row]) -> Vec<Proposal> {
+        rows.iter()
+            .map(|r| Proposal {
+                counterparty: (self.0.0)(r)
+                    .filter(|_| r.facts.counterparty.is_none())
+                    .map(|value| Guess {
+                        value,
+                        confidence: suggest::CERTAIN,
+                        reason: "fixed".to_owned(),
+                    }),
+                ..Proposal::default()
+            })
+            .collect()
+    }
+
+    fn account(&self, _: &Statement) -> Option<Guess<Uuid>> {
+        None
+    }
+}
+
+/// The stack suggesting what `f` says is a row's other side.
+fn other_side(
+    f: impl Fn(&Row) -> Option<suggest::Value> + Send + Sync + 'static,
+) -> api::Suggestions {
+    api::Suggestions::new(Some(Box::leak(Box::new(OtherSide(Box::leak(Box::new(f)))))))
+}
+
+/// Rows saying `text` are transfers with `account`, once a potential match
+/// from it is staged.
+fn matched_transfer(text: &'static str, account: &str) -> api::Suggestions {
+    let account: Uuid = account.parse().unwrap();
+    other_side(move |r| {
+        (r.description.contains(text) && r.transfer_candidates.iter().any(|c| c.account == account))
+            .then_some(suggest::Value::Account(account))
+    })
+}
+
 async fn upload(pool: &PgPool, h: &H, account: &str, file: &str) -> String {
+    upload_with(pool, h, account, file, api::Suggestions::default()).await
+}
+
+async fn upload_with(
+    pool: &PgPool,
+    h: &H,
+    account: &str,
+    file: &str,
+    suggestions: api::Suggestions,
+) -> String {
     let r = call(
         pool,
         "POST",
         format!("/api/v1/imports?account_id={account}"),
     )
     .token(&h.t)
+    .suggestions(suggestions)
     .bytes(file.as_bytes().to_vec())
     .send()
     .await;
@@ -290,29 +374,13 @@ async fn a_pair_can_be_split_and_a_lone_transfer_committed(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
-async fn a_rule_settles_a_transfer_from_its_potential_matches(pool: PgPool) {
+async fn a_suggestion_settles_a_transfer_from_its_potential_matches(pool: PgPool) {
     let h = H::new(&pool).await;
-    let etag = h.send(&pool, "GET", "/api/v1/rules", None).await.etag();
-    let script = r#"
-fn classify(row, s) {
-    for c in row.transfer_candidates {
-        if c.account == "Alex · Alex Credit" && row.description.contains("PAYMENT") {
-            s.transfer("Alex · Alex Credit");
-        }
-    }
-}
-"#;
-    let r = call(&pool, "PUT", "/api/v1/rules")
-        .token(&h.t)
-        .if_match(&etag)
-        .json(json!({ "source": script }))
-        .send()
-        .await;
-    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
-    let card = upload(&pool, &h, &h.alex_credit, CARD).await;
+    let levels = matched_transfer("PAYMENT", &h.alex_credit);
+    let card = upload_with(&pool, &h, &h.alex_credit, CARD, levels.clone()).await;
     // The card's row sees no payment staged yet; the payment sees the card's
-    // row, and the rule settles it: they're matched on upload.
-    let checking = upload(&pool, &h, &h.alex_checking, CHECKING).await;
+    // row, and the suggestion settles it: they're matched on upload.
+    let checking = upload_with(&pool, &h, &h.alex_checking, CHECKING, levels).await;
     let payment = &rows(&pool, &h, &checking).await[0];
     assert_eq!(
         (
@@ -323,7 +391,7 @@ fn classify(row, s) {
         (
             (&json!("transfer_pair"), &json!("add")),
             &json!(h.alex_credit),
-            &json!("rule v1:5")
+            &json!("fixed")
         ),
         "{payment}"
     );
@@ -472,33 +540,15 @@ async fn both_sides_in_one_file(pool: PgPool) {
 
 /// Settles the card's deposit as a transfer from checking, once a payment
 /// from checking is staged; the payment itself is left open.
-const DEPOSIT_RULE: &str = r#"
-fn classify(row, s) {
-    for c in row.transfer_candidates {
-        if c.account == "Alex · Alex Checking" && row.description.contains("FROM CHECKING") {
-            s.transfer("Alex · Alex Checking");
-        }
-    }
-}
-"#;
-
-async fn put_rules(pool: &PgPool, h: &H, script: &str) {
-    let etag = h.send(pool, "GET", "/api/v1/rules", None).await.etag();
-    let r = call(pool, "PUT", "/api/v1/rules")
-        .token(&h.t)
-        .if_match(&etag)
-        .json(json!({ "source": script }))
-        .send()
-        .await;
-    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+fn from_checking(h: &H) -> api::Suggestions {
+    matched_transfer("FROM CHECKING", &h.alex_checking)
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn an_upload_suggests_the_other_staged_imports_again(pool: PgPool) {
     let h = H::new(&pool).await;
-    put_rules(&pool, &h, DEPOSIT_RULE).await;
     // Staged alone, the deposit sees no payment, and nothing settles it.
-    let card = upload(&pool, &h, &h.alex_credit, CARD).await;
+    let card = upload_with(&pool, &h, &h.alex_credit, CARD, from_checking(&h)).await;
     let before = read(&pool, &h, &card).await.etag();
     assert_eq!(
         status(&rows(&pool, &h, &card).await[0]),
@@ -506,7 +556,7 @@ async fn an_upload_suggests_the_other_staged_imports_again(pool: PgPool) {
     );
     // The payment's upload suggests the deposit again: now it's settled as
     // the transfer, and the two are matched.
-    let checking = upload(&pool, &h, &h.alex_checking, CHECKING).await;
+    let checking = upload_with(&pool, &h, &h.alex_checking, CHECKING, from_checking(&h)).await;
     let deposit = &rows(&pool, &h, &card).await[0];
     assert_eq!(
         (
@@ -548,16 +598,15 @@ async fn refresh_suggests_again_but_keeps_your_labels(pool: PgPool) {
     let deposit = &rows(&pool, &h, &card).await[0];
     assert_eq!(status(deposit), (&json!("transfer_pair"), &json!("add")));
     assert!(!transfer_suggested(deposit), "{deposit}");
-    // A rule written after both files were staged changes nothing yet.
-    put_rules(&pool, &h, DEPOSIT_RULE).await;
-    assert!(!transfer_suggested(&rows(&pool, &h, &card).await[0]));
+    // What would be suggested now shows once refreshed.
     let stale = read(&pool, &h, &card).await.etag();
     let refresh = |etag: String| {
         let pool = pool.clone();
-        let (t, card) = (h.t.clone(), card.clone());
+        let (t, card, levels) = (h.t.clone(), card.clone(), from_checking(&h));
         async move {
             call(&pool, "POST", format!("/api/v1/imports/{card}/refresh"))
                 .token(&t)
+                .suggestions(levels)
                 .if_match(&etag)
                 .send()
                 .await
@@ -582,20 +631,20 @@ async fn refresh_suggests_again_but_keeps_your_labels(pool: PgPool) {
 
 /// Suggests the card's deposit came from the brokerage: wrong, as a
 /// suggestion can be.
-const WRONG_RULE: &str = r#"
-fn classify(row, s) {
-    if row.description.contains("FROM CHECKING") {
-        s.transfer("Alex · Alex Brokerage");
-    }
+fn from_brokerage(h: &H) -> api::Suggestions {
+    let brokerage: Uuid = h.alex_brokerage.parse().unwrap();
+    other_side(move |r| {
+        r.description
+            .contains("FROM CHECKING")
+            .then_some(suggest::Value::Account(brokerage))
+    })
 }
-"#;
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn a_wrong_suggestion_doesnt_keep_a_pair_apart(pool: PgPool) {
     let h = H::new(&pool).await;
-    put_rules(&pool, &h, WRONG_RULE).await;
-    let card = upload(&pool, &h, &h.alex_credit, CARD).await;
-    let checking = upload(&pool, &h, &h.alex_checking, CHECKING).await;
+    let card = upload_with(&pool, &h, &h.alex_credit, CARD, from_brokerage(&h)).await;
+    let checking = upload_with(&pool, &h, &h.alex_checking, CHECKING, from_brokerage(&h)).await;
     // Suggested from the brokerage, but the payment fits: the pair settles
     // the deposit's other side.
     let deposit = &rows(&pool, &h, &card).await[0];
@@ -719,38 +768,33 @@ async fn a_new_label_starts_the_choice_over(pool: PgPool) {
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn cash_is_paired_only_by_you(pool: PgPool) {
     let h = H::new(&pool).await;
-    let etag = h.send(&pool, "GET", "/api/v1/rules", None).await.etag();
-    let script = r#"
-fn classify(row, s) {
-    if row.description.contains("ATM") { s.cash(); }
-}
-"#;
-    let r = call(&pool, "PUT", "/api/v1/rules")
-        .token(&h.t)
-        .if_match(&etag)
-        .json(json!({ "source": script }))
-        .send()
-        .await;
-    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
-    let checking = upload(
-        &pool,
-        &h,
-        &h.alex_checking,
-        "Date,Description,Amount\n03/12/2026,ATM WITHDRAWAL,-100.00\n",
-    )
-    .await;
-    let savings = upload(
-        &pool,
-        &h,
-        &h.joint_savings,
-        "Date,Description,Amount\n03/13/2026,DEPOSIT,100.00\n",
-    )
-    .await;
     let cash: String =
         sqlx::query_scalar("SELECT id::text FROM counterparty WHERE system = 'cash'")
             .fetch_one(&pool)
             .await
             .unwrap();
+    let id: Uuid = cash.parse().unwrap();
+    let levels = other_side(move |r| {
+        r.description
+            .contains("ATM")
+            .then_some(suggest::Value::Id(id))
+    });
+    let checking = upload_with(
+        &pool,
+        &h,
+        &h.alex_checking,
+        "Date,Description,Amount\n03/12/2026,ATM WITHDRAWAL,-100.00\n",
+        levels.clone(),
+    )
+    .await;
+    let savings = upload_with(
+        &pool,
+        &h,
+        &h.joint_savings,
+        "Date,Description,Amount\n03/13/2026,DEPOSIT,100.00\n",
+        levels,
+    )
+    .await;
     let atm = &rows(&pool, &h, &checking).await[0];
     assert_eq!(
         (status(atm), &atm["suggestions"][0]["value"]),

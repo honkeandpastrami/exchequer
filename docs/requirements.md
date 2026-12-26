@@ -43,8 +43,7 @@ files. It also replaces Firefly III for people who need the features below.
 - The monthly result is a set of transfers: each person (and each business) either deposits
   into shared savings or draws from it.
 - **Owners** (account → person, household or business) are set once. **Purposes** are the
-  manual part, so the app must make them fast: simple rules written as code, plus
-  suggestions learned from history and from an LLM.
+  manual part, so the app must make them fast: suggestions learned from history and from an LLM.
 
 ## Other requirements
 
@@ -54,7 +53,6 @@ files. It also replaces Firefly III for people who need the features below.
 - **Exact arithmetic.** No floating point for money, quantities, prices or rates, anywhere.
 - **Bills that start and stop.** Recurring expectations have a lifecycle and can be learned
   from history.
-- **One-time migration from Firefly III,** at least one calendar year of history.
 - **Authentication:** it runs on a private network behind a VPN, but still needs real auth:
   at minimum static tokens, preferably sign-in through a reputable identity provider.
 - **Privacy:** household data never leaves the server except where a feature needs it

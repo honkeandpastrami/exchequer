@@ -1,5 +1,5 @@
-//! `/api/v1/sessions`: the clients using tokens (design §10). A browser, the
-//! CLI or an AI agent signed in is a session; so is each tool, on each host, using a
+//! `/api/v1/sessions`: the clients using tokens (design §10). A browser
+//! or an AI agent signed in is a session; so is each tool, on each host, using a
 //! script's token. Signing a session out revokes its token.
 
 use std::net::SocketAddr;
@@ -37,7 +37,7 @@ pub const HOST_HEADER: &str = "exchequer-host";
 pub enum SessionKind {
     /// A browser, with a passkey.
     Browser,
-    /// `exchequer login`, approved in a browser.
+    /// The old command-line client, until its token expires.
     Cli,
     /// A script, with a token made for it.
     Script,
@@ -87,8 +87,8 @@ pub struct Session {
     /// An AI agent's name, as its site gives it.
     agent: Option<String>,
     access: Vec<SessionAccess>,
-    /// The passkey a browser signed in with, or the CLI's or an agent's
-    /// approver did; none for a script's.
+    /// The passkey a browser signed in with, or an agent's approver
+    /// did; none for a script's.
     passkey_id: Option<Uuid>,
     /// The passkey's name, or the script's token's; none if the session is
     /// older than this record.
@@ -101,7 +101,7 @@ pub struct Session {
     /// When its token stops working, unless revoked first.
     #[serde(with = "time::serde::rfc3339")]
     expires_at: OffsetDateTime,
-    /// What it last used: `Safari on iPhone`, `exchequer-cli 1.4.0`. As the
+    /// What it last used: `Safari on iPhone`, `backup 1.4.0`. As the
     /// client reports it (`User-Agent`).
     client: Option<String>,
     /// The host it last used it from, as the client reports it
@@ -173,7 +173,7 @@ pub(crate) fn client(headers: &HeaderMap, peer: Option<SocketAddr>) -> Client {
 }
 
 /// A `User-Agent` for people: a browser and the device it runs on
-/// (`Safari on iPhone`), or a tool and its version (`exchequer-cli 1.4.0`).
+/// (`Safari on iPhone`), or a tool and its version (`backup 1.4.0`).
 pub(crate) fn describe(agent: &str) -> Option<String> {
     if agent.starts_with("Mozilla/") {
         let has = |s: &str| agent.contains(s);

@@ -18,8 +18,7 @@ branch ─▶ pull request ─▶ checks ─▶ merge to main ─▶ release vX.
   queue puts it on top of the latest `main` (and whatever is ahead of it), runs the checks
   there, and merges it if they pass. Nobody rebases by hand.
 - **Everything that belongs together lands together:** an API or MCP tool change, the
-  regenerated spec, tools and SDKs (`just spec`, `just sdk`) and the clients that use them
-  (design §16.1).
+  regenerated spec and tools (`just spec`) and the web app that uses them (design §16.1).
 - **Docs change with the code.** A pull request that changes behavior updates
   [`design.md`](design.md), which describes what's built, and [`ai.md`](ai.md) or
   [`ux.md`](ux.md) where they're affected.
@@ -39,7 +38,6 @@ runs only when its part of the repository changed (a change to `ci.yml` runs the
 |---|---|---|
 | server | `server/`, `api/`, `deploy/`, `web/`, `justfile`, `Containerfile` | `server` (`just check`), `image` (builds and smoke-tests both images) |
 | web | `web/`, `api/`, `justfile` | `web` (`just web-check`) |
-| python | `python/`, `api/`, `justfile`, the CLI's packaging in `deploy/` | `python` (`just python-check`), `deb`, `brew` |
 
 They run the same `just` recipes as a local checkout, so a change that passes locally
 passes in CI. The last job, `gate`, passes only if every job that ran passed; it's the one
@@ -47,9 +45,8 @@ check the repository rule requires, so a pull request merges only when all of th
 
 ## Versions
 
-- **One version for everything** (server, web app, SDKs, CLI, migration tool), and it lives
-  only in git tags `vX.Y.Z`. Nothing in the repository holds it: builds read it from git
-  (`deploy/version`; `hatch-vcs` for Python), so a release never edits a file.
+- **One version for everything** (server, web app, backup manager), and it lives only in git tags `vX.Y.Z`. Nothing in the repository holds it: builds read it from git
+  (`deploy/version`), so a release never edits a file.
 - On a release tag a build reports `X.Y.Z`; anywhere else, `X.Y.Z-dev.N+g<commit>` (N
   commits after the last release), plus `.dirty` with uncommitted changes. `just version`
   shows it, and `/version` reports the running server's, with its schema version.
@@ -77,22 +74,9 @@ check the repository rule requires, so a pull request merges only when all of th
 3. **Stamp** the server image (the web app's static build inside it) and the backup
    manager's, which the merge queue built from the merge commit, with the version and the
    table of `deploy/versions`, building them only if the queue has none, and **smoke-test** both (`deploy/tests/image-smoke.sh`).
-4. **Build the Python packages** (SDK, CLI, migration tool) at that version, and the CLI's
-   **Debian package** (`deploy/build-cli-deb`), installed on Debian 13 to check it runs
-   (`deploy/tests/cli-deb-smoke.sh`), and the Python workspace's source tarball, which the
-   CLI's Homebrew formula installs from (`deploy/build-python-source`).
-5. **Push the tag,** then **publish** both images to GitHub's container registry as
-   `X.Y.Z`, `X.Y` and `latest`, and create the **GitHub Release** `vX.Y.Z` with the Python
-   packages, the `.deb` and the tarball attached and notes generated from the merged pull
-   requests.
-6. **Notify** [debian-repo](https://github.com/honkeandpastrami/debian-repo), which
-   publishes the `.deb` to the apt repository, and **commit the CLI's formula** to
-   [homebrew-tap](https://github.com/honkeandpastrami/homebrew-tap)
-   (`deploy/exchequer-cli-formula`). Both use the `RELEASE_PUBLISH_TOKEN` secret, a
-   fine-grained token with *Contents: read & write* on those two repos; it expires yearly.
-
-Pull requests check that the `.deb` installs on Debian 13 and the formula installs with
-Homebrew on Linux (`deploy/tests/cli-formula-smoke.sh`), so a release doesn't find out first.
+4. **Push the tag,** then **publish** both images to GitHub's container registry as
+   `X.Y.Z`, `X.Y` and `latest`, and create the **GitHub Release** `vX.Y.Z` with notes
+   generated from the merged pull requests.
 
 The tag is pushed only after everything is built and tested, so a failed release leaves
 no tag behind. Running the failed workflow again picks the same version; a run on a commit

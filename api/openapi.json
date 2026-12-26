@@ -570,7 +570,7 @@
             }
           },
           "403": {
-            "description": "Not a browser's or the CLI's token",
+            "description": "Not a browser's token",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -646,7 +646,7 @@
             }
           },
           "403": {
-            "description": "Not a browser's or the CLI's token",
+            "description": "Not a browser's token",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -697,88 +697,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuthInfo"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/auth/device": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "The CLI starts signing in: it shows `user_code` and a link, and polls.",
-        "operationId": "auth_start_device",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StartDevice"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeviceCode"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/auth/device/token": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "The CLI polls: its token once a user has approved, handed out once.",
-        "operationId": "auth_device_token",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PollDevice"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeviceToken"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such device code, or it expired",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1144,7 +1062,7 @@
             }
           },
           "409": {
-            "description": "No commodity given and no USD commodity; or, reconciling, the difference is another, a later check is resolved, or the month is closed",
+            "description": "No commodity given and no USD commodity",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2376,123 +2294,6 @@
           },
           "428": {
             "description": "Precondition Required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/devices/{code}": {
-      "get": {
-        "tags": [
-          "users"
-        ],
-        "summary": "The CLI waiting for approval under this code (`ABCD-EFGH`).",
-        "operationId": "users_device",
-        "parameters": [
-          {
-            "name": "code",
-            "in": "path",
-            "description": "The code the CLI shows",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeviceSignIn"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such code, or it expired",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/devices/{code}/approve": {
-      "post": {
-        "tags": [
-          "users"
-        ],
-        "summary": "Approve the CLI waiting under this code: it signs in as you.",
-        "operationId": "users_approve_device",
-        "parameters": [
-          {
-            "name": "code",
-            "in": "path",
-            "description": "The code the CLI shows",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not a session or the CLI's token",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such code, or it expired",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5011,7 +4812,7 @@
         "tags": [
           "tokens"
         ],
-        "summary": "The kill switch: sign everyone out and revoke every token, this\nrequest's too. Browsers, the CLI, scripts and AI agents all stop working; passkeys\nstill sign in, and `exchequer login` signs the CLI in again.",
+        "summary": "The kill switch: sign everyone out and revoke every token, this\nrequest's too. Browsers, scripts and AI agents all stop working; passkeys\nstill sign in.",
         "operationId": "tokens_revoke_all",
         "responses": {
           "200": {
@@ -5026,274 +4827,6 @@
           },
           "401": {
             "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/rules": {
-      "get": {
-        "tags": [
-          "rules"
-        ],
-        "summary": "The active rules script (the newest version); version 0, empty, when\nthere's none.",
-        "operationId": "rules_get",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RuleScript"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      },
-      "put": {
-        "tags": [
-          "rules"
-        ],
-        "summary": "Upload a new version of the rules script. It's compiled and every name\nit uses is checked against the ledger; an invalid script is refused with\nits errors, by line (`rules-invalid`), and never becomes active. A valid\none is active at once, for the next file uploaded.",
-        "operationId": "rules_put",
-        "parameters": [
-          {
-            "name": "If-Match",
-            "in": "header",
-            "description": "The active version's ETag",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RuleUpload"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RuleScript"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Precondition Failed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid, with `errors` by line",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/rules/dry-run": {
-      "post": {
-        "tags": [
-          "rules"
-        ],
-        "summary": "What a script would set for the ledger's transactions in a date range\n(those between one of your accounts and the outside, as an imported row\nbecomes), compared with what they have. Runs the active script, or a\ncandidate given in the body (validated first); stores nothing. The\nbank's own fields (`row.raw`) are empty here, and `fn account` isn't run.",
-        "operationId": "rules_dry_run",
-        "parameters": [
-          {
-            "name": "from",
-            "in": "query",
-            "description": "First day.",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "description": "Last day (at most about three years after `from`).",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DryRunRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DryRun"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "An invalid range or candidate",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/rules/versions": {
-      "get": {
-        "tags": [
-          "rules"
-        ],
-        "summary": "Every version of the rules script, newest first.",
-        "operationId": "rules_versions",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Items per page (default 100, max 500).",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "`next_cursor` from the previous page. Opaque.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Page_RuleVersion"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/rules/versions/{version}": {
-      "get": {
-        "tags": [
-          "rules"
-        ],
-        "summary": "One version of the rules script.",
-        "operationId": "rules_version",
-        "parameters": [
-          {
-            "name": "version",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RuleScript"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6249,7 +5782,7 @@
         "tags": [
           "tokens"
         ],
-        "summary": "Every script's token, revoked and expired ones included. (Browsers and\nthe CLI are signed in with tokens too: see `/sessions`.)",
+        "summary": "Every script's token, revoked and expired ones included. (Browsers\nare signed in with tokens too: see `/sessions`.)",
         "operationId": "tokens_list",
         "responses": {
           "200": {
@@ -6286,7 +5819,7 @@
         "tags": [
           "tokens"
         ],
-        "summary": "Make a token for a script: it belongs to the user signed in (in a browser\nor the CLI), and works for `ttl_days` unless revoked.",
+        "summary": "Make a token for a script: it belongs to the user signed in, and works for `ttl_days` unless revoked.",
         "operationId": "tokens_create",
         "requestBody": {
           "content": {
@@ -6320,7 +5853,7 @@
             }
           },
           "403": {
-            "description": "Not a browser's or the CLI's token",
+            "description": "Not a browser's token",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8634,232 +8167,6 @@
           }
         }
       },
-      "DeviceCode": {
-        "type": "object",
-        "description": "Show `user_code` to the user; poll with `device_code` until approved.",
-        "required": [
-          "device_code",
-          "user_code",
-          "expires_at",
-          "interval"
-        ],
-        "properties": {
-          "device_code": {
-            "type": "string",
-            "description": "The CLI's secret. Shown only in this response."
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "interval": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Seconds between polls.",
-            "minimum": 0
-          },
-          "user_code": {
-            "type": "string",
-            "description": "What the user approves in the web app, at `#/device/<user_code>`."
-          }
-        }
-      },
-      "DeviceSignIn": {
-        "type": "object",
-        "description": "The CLI waiting to sign in, as the approver sees it.",
-        "required": [
-          "client",
-          "ttl_days",
-          "expires_at"
-        ],
-        "properties": {
-          "client": {
-            "type": "string",
-            "description": "What the CLI called itself, e.g. `cli on laptop`."
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "ttl_days": {
-            "type": "integer",
-            "format": "int32",
-            "description": "How many days its token will work."
-          }
-        }
-      },
-      "DeviceToken": {
-        "type": "object",
-        "description": "The CLI's token once approved; none while waiting.",
-        "properties": {
-          "token": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Shown only once: store it in the token file."
-          }
-        }
-      },
-      "DryRun": {
-        "type": "object",
-        "required": [
-          "rows",
-          "labeled",
-          "changed",
-          "failed",
-          "items",
-          "truncated"
-        ],
-        "properties": {
-          "changed": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Those it would label differently from the ledger.",
-            "minimum": 0
-          },
-          "failed": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Those it failed on.",
-            "minimum": 0
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DryRunRow"
-            },
-            "description": "Changed and failed rows, by date (at most 500)."
-          },
-          "labeled": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Of them, those it set any label for.",
-            "minimum": 0
-          },
-          "rows": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Transactions it ran on: those between one of your accounts and the\noutside, and transfers between two of them (once from each side),\ndated in the range.",
-            "minimum": 0
-          },
-          "truncated": {
-            "type": "boolean"
-          },
-          "version": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "The script's version; absent for a candidate."
-          }
-        }
-      },
-      "DryRunChange": {
-        "type": "object",
-        "description": "A label the script would set differently from the ledger.",
-        "required": [
-          "label",
-          "line"
-        ],
-        "properties": {
-          "current": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "What the ledger has; `null` for none (or a transfer)."
-          },
-          "current_transfer_account_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "For the counterparty: the ledger has a transfer with this account."
-          },
-          "label": {
-            "$ref": "#/components/schemas/Label"
-          },
-          "line": {
-            "type": "integer",
-            "format": "int32",
-            "description": "The line that sets it.",
-            "minimum": 0
-          },
-          "proposed": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "What the script sets; `null` for none (or a transfer)."
-          },
-          "proposed_transfer_account_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "For the counterparty: the script sets a transfer with this account."
-          }
-        }
-      },
-      "DryRunRequest": {
-        "type": "object",
-        "properties": {
-          "source": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "A candidate script; the active one if omitted (`{}`)."
-          }
-        },
-        "additionalProperties": false
-      },
-      "DryRunRow": {
-        "type": "object",
-        "description": "A transaction the script would label differently, or fails on.",
-        "required": [
-          "transaction_id",
-          "date",
-          "description",
-          "account_id",
-          "changes"
-        ],
-        "properties": {
-          "account_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "changes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DryRunChange"
-            }
-          },
-          "date": {
-            "type": "string",
-            "format": "date"
-          },
-          "description": {
-            "type": "string"
-          },
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "transaction_id": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      },
       "Edge": {
         "type": "object",
         "description": "One edge of the settlement tree (a child and its parent) for one month.\nPositive amounts go from the child to the parent.",
@@ -9790,17 +9097,6 @@
             ],
             "format": "date",
             "description": "Default: today in the server's time zone."
-          },
-          "reconcile": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Reconcile",
-                "description": "Reconcile it at once, whatever may account for the difference: for a\nreconciliation made elsewhere, such as in the system it's migrated\nfrom. The difference is the check's own, `ledger − amount`."
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "additionalProperties": false
@@ -10777,61 +10073,6 @@
           }
         }
       },
-      "Page_RuleVersion": {
-        "type": "object",
-        "description": "One page of results.",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "description": "A version, without its source.",
-              "required": [
-                "version",
-                "created_at",
-                "lines"
-              ],
-              "properties": {
-                "author": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "lines": {
-                  "type": "integer",
-                  "format": "int32",
-                  "minimum": 0
-                },
-                "note": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "version": {
-                  "type": "integer",
-                  "format": "int32"
-                }
-              }
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Pass as `cursor` to get the next page; absent on the last page."
-          }
-        }
-      },
       "Page_StagedRow": {
         "type": "object",
         "description": "One page of results.",
@@ -11181,18 +10422,6 @@
           }
         }
       },
-      "PollDevice": {
-        "type": "object",
-        "required": [
-          "device_code"
-        ],
-        "properties": {
-          "device_code": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
       "Price": {
         "type": "object",
         "required": [
@@ -11312,13 +10541,6 @@
               "null"
             ]
           },
-          "errors": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ProblemItem"
-            },
-            "description": "Each problem found, where it is (e.g. a rules script's errors)."
-          },
           "status": {
             "type": "integer",
             "format": "int32",
@@ -11330,34 +10552,6 @@
           "type": {
             "type": "string",
             "description": "`urn:exchequer:problem:<slug>`; stable, for clients to match on."
-          }
-        }
-      },
-      "ProblemItem": {
-        "type": "object",
-        "description": "One problem in a document, such as a line of a script.",
-        "required": [
-          "message"
-        ],
-        "properties": {
-          "column": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "minimum": 0
-          },
-          "line": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "minimum": 0
-          },
-          "message": {
-            "type": "string"
           }
         }
       },
@@ -12039,100 +11233,6 @@
         },
         "additionalProperties": false
       },
-      "RuleScript": {
-        "type": "object",
-        "description": "A version of the rules script.",
-        "required": [
-          "version",
-          "source"
-        ],
-        "properties": {
-          "author": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Who uploaded it: the name of the user whose token did."
-          },
-          "created_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "source": {
-            "type": "string"
-          },
-          "version": {
-            "type": "integer",
-            "format": "int32",
-            "description": "0 when there's none yet: no rules."
-          }
-        }
-      },
-      "RuleUpload": {
-        "type": "object",
-        "required": [
-          "source"
-        ],
-        "properties": {
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why, like a commit message (at most 500 characters)."
-          },
-          "source": {
-            "type": "string",
-            "description": "The whole script; empty for no rules."
-          }
-        },
-        "additionalProperties": false
-      },
-      "RuleVersion": {
-        "type": "object",
-        "description": "A version, without its source.",
-        "required": [
-          "version",
-          "created_at",
-          "lines"
-        ],
-        "properties": {
-          "author": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lines": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "version": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
-      },
       "Score": {
         "type": "object",
         "description": "Guesses against what the ledger says.",
@@ -12223,7 +11323,7 @@
               "string",
               "null"
             ],
-            "description": "What it last used: `Safari on iPhone`, `exchequer-cli 1.4.0`. As the\nclient reports it (`User-Agent`)."
+            "description": "What it last used: `Safari on iPhone`, `backup 1.4.0`. As the\nclient reports it (`User-Agent`)."
           },
           "expires_at": {
             "type": "string",
@@ -12262,7 +11362,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The passkey a browser signed in with, or the CLI's or an agent's\napprover did; none for a script's."
+            "description": "The passkey a browser signed in with, or an agent's approver\ndid; none for a script's."
           },
           "signed_in_with": {
             "type": [
@@ -12780,26 +11880,6 @@
           }
         }
       },
-      "StartDevice": {
-        "type": "object",
-        "required": [
-          "client",
-          "ttl_days"
-        ],
-        "properties": {
-          "client": {
-            "type": "string",
-            "description": "What the CLI calls itself, shown to the approver: `cli on laptop`."
-          },
-          "ttl_days": {
-            "type": "integer",
-            "format": "int32",
-            "description": "How many days its token works, 1-365; shown to the approver.",
-            "minimum": 0
-          }
-        },
-        "additionalProperties": false
-      },
       "StartRegistration": {
         "type": "object",
         "required": [
@@ -12998,7 +12078,7 @@
           },
           "name": {
             "type": "string",
-            "description": "E.g. the rules, a local method, or a remote deployment and model."
+            "description": "E.g. a local method, or a remote deployment and model."
           },
           "version": {
             "type": "string"

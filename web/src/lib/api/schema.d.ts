@@ -132,40 +132,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/v1/auth/device': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/** The CLI starts signing in: it shows `user_code` and a link, and polls. */
-		post: operations['auth_start_device'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/auth/device/token': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/** The CLI polls: its token once a user has approved, handed out once. */
-		post: operations['auth_device_token'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	'/api/v1/auth/register': {
 		parameters: {
 			query?: never;
@@ -433,40 +399,6 @@ export interface paths {
 		head?: never;
 		/** Rename a counterparty. */
 		patch: operations['counterparties_update'];
-		trace?: never;
-	};
-	'/api/v1/devices/{code}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** The CLI waiting for approval under this code (`ABCD-EFGH`). */
-		get: operations['users_device'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/devices/{code}/approve': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/** Approve the CLI waiting under this code: it signs in as you. */
-		post: operations['users_approve_device'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
 		trace?: never;
 	};
 	'/api/v1/history': {
@@ -1063,93 +995,10 @@ export interface paths {
 		put?: never;
 		/**
 		 * The kill switch: sign everyone out and revoke every token, this
-		 *     request's too. Browsers, the CLI, scripts and AI agents all stop working; passkeys
-		 *     still sign in, and `exchequer login` signs the CLI in again.
+		 *     request's too. Browsers, scripts and AI agents all stop working; passkeys
+		 *     still sign in.
 		 */
 		post: operations['tokens_revoke_all'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/rules': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/**
-		 * The active rules script (the newest version); version 0, empty, when
-		 *     there's none.
-		 */
-		get: operations['rules_get'];
-		/**
-		 * Upload a new version of the rules script. It's compiled and every name
-		 *     it uses is checked against the ledger; an invalid script is refused with
-		 *     its errors, by line (`rules-invalid`), and never becomes active. A valid
-		 *     one is active at once, for the next file uploaded.
-		 */
-		put: operations['rules_put'];
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/rules/dry-run': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * What a script would set for the ledger's transactions in a date range
-		 *     (those between one of your accounts and the outside, as an imported row
-		 *     becomes), compared with what they have. Runs the active script, or a
-		 *     candidate given in the body (validated first); stores nothing. The
-		 *     bank's own fields (`row.raw`) are empty here, and `fn account` isn't run.
-		 */
-		post: operations['rules_dry_run'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/rules/versions': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Every version of the rules script, newest first. */
-		get: operations['rules_versions'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/rules/versions/{version}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** One version of the rules script. */
-		get: operations['rules_version'];
-		put?: never;
-		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1363,15 +1212,12 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Every script's token, revoked and expired ones included. (Browsers and
-		 *     the CLI are signed in with tokens too: see `/sessions`.)
+		 * Every script's token, revoked and expired ones included. (Browsers
+		 *     are signed in with tokens too: see `/sessions`.)
 		 */
 		get: operations['tokens_list'];
 		put?: never;
-		/**
-		 * Make a token for a script: it belongs to the user signed in (in a browser
-		 *     or the CLI), and works for `ttl_days` unless revoked.
-		 */
+		/** Make a token for a script: it belongs to the user signed in, and works for `ttl_days` unless revoked. */
 		post: operations['tokens_create'];
 		delete?: never;
 		options?: never;
@@ -2053,114 +1899,6 @@ export interface components {
 			reason: string;
 			suggester: components['schemas']['Suggester'];
 		};
-		/** @description Show `user_code` to the user; poll with `device_code` until approved. */
-		DeviceCode: {
-			/** @description The CLI's secret. Shown only in this response. */
-			device_code: string;
-			/** Format: date-time */
-			expires_at: string;
-			/**
-			 * Format: int32
-			 * @description Seconds between polls.
-			 */
-			interval: number;
-			/** @description What the user approves in the web app, at `#/device/<user_code>`. */
-			user_code: string;
-		};
-		/** @description The CLI waiting to sign in, as the approver sees it. */
-		DeviceSignIn: {
-			/** @description What the CLI called itself, e.g. `cli on laptop`. */
-			client: string;
-			/** Format: date-time */
-			expires_at: string;
-			/**
-			 * Format: int32
-			 * @description How many days its token will work.
-			 */
-			ttl_days: number;
-		};
-		/** @description The CLI's token once approved; none while waiting. */
-		DeviceToken: {
-			/** @description Shown only once: store it in the token file. */
-			token?: string | null;
-		};
-		DryRun: {
-			/**
-			 * Format: int32
-			 * @description Those it would label differently from the ledger.
-			 */
-			changed: number;
-			/**
-			 * Format: int32
-			 * @description Those it failed on.
-			 */
-			failed: number;
-			/** @description Changed and failed rows, by date (at most 500). */
-			items: components['schemas']['DryRunRow'][];
-			/**
-			 * Format: int32
-			 * @description Of them, those it set any label for.
-			 */
-			labeled: number;
-			/**
-			 * Format: int32
-			 * @description Transactions it ran on: those between one of your accounts and the
-			 *     outside, and transfers between two of them (once from each side),
-			 *     dated in the range.
-			 */
-			rows: number;
-			truncated: boolean;
-			/**
-			 * Format: int32
-			 * @description The script's version; absent for a candidate.
-			 */
-			version?: number | null;
-		};
-		/** @description A label the script would set differently from the ledger. */
-		DryRunChange: {
-			/**
-			 * Format: uuid
-			 * @description What the ledger has; `null` for none (or a transfer).
-			 */
-			current?: string | null;
-			/**
-			 * Format: uuid
-			 * @description For the counterparty: the ledger has a transfer with this account.
-			 */
-			current_transfer_account_id?: string | null;
-			label: components['schemas']['Label'];
-			/**
-			 * Format: int32
-			 * @description The line that sets it.
-			 */
-			line: number;
-			/**
-			 * Format: uuid
-			 * @description What the script sets; `null` for none (or a transfer).
-			 */
-			proposed?: string | null;
-			/**
-			 * Format: uuid
-			 * @description For the counterparty: the script sets a transfer with this account.
-			 */
-			proposed_transfer_account_id?: string | null;
-		};
-		DryRunRequest: {
-			/** @description A candidate script; the active one if omitted (`{}`). */
-			source?: string | null;
-		};
-		/** @description A transaction the script would label differently, or fails on. */
-		DryRunRow: {
-			/** Format: uuid */
-			account_id: string;
-			changes: components['schemas']['DryRunChange'][];
-			/** Format: date */
-			date: string;
-			description: string;
-			error?: string | null;
-			/** Format: uuid */
-			transaction_id: string;
-		};
 		/**
 		 * @description One edge of the settlement tree (a child and its parent) for one month.
 		 *     Positive amounts go from the child to the parent.
@@ -2551,7 +2289,6 @@ export interface components {
 			 * @description Default: today in the server's time zone.
 			 */
 			date?: string | null;
-			reconcile?: components['schemas']['Reconcile'] | null;
 		};
 		NewCategory: {
 			name: string;
@@ -2920,21 +2657,6 @@ export interface components {
 			next_cursor?: string | null;
 		};
 		/** @description One page of results. */
-		Page_RuleVersion: {
-			items: {
-				author?: string | null;
-				/** Format: date-time */
-				created_at: string;
-				/** Format: int32 */
-				lines: number;
-				note?: string | null;
-				/** Format: int32 */
-				version: number;
-			}[];
-			/** @description Pass as `cursor` to get the next page; absent on the last page. */
-			next_cursor?: string | null;
-		};
-		/** @description One page of results. */
 		Page_StagedRow: {
 			items: {
 				/**
@@ -3065,9 +2787,6 @@ export interface components {
 			last_used_at?: string | null;
 			name: string;
 		};
-		PollDevice: {
-			device_code: string;
-		};
 		Price: {
 			/** Format: uuid */
 			base_id: string;
@@ -3117,21 +2836,11 @@ export interface components {
 		/** @description An error response (`application/problem+json`). */
 		Problem: {
 			detail?: string | null;
-			/** @description Each problem found, where it is (e.g. a rules script's errors). */
-			errors?: components['schemas']['ProblemItem'][];
 			/** Format: int32 */
 			status: number;
 			title: string;
 			/** @description `urn:exchequer:problem:<slug>`; stable, for clients to match on. */
 			type: string;
-		};
-		/** @description One problem in a document, such as a line of a script. */
-		ProblemItem: {
-			/** Format: int32 */
-			column?: number | null;
-			/** Format: int32 */
-			line?: number | null;
-			message: string;
 		};
 		/**
 		 * @description Filters combine with AND; the values inside one filter with OR. `null`
@@ -3431,37 +3140,6 @@ export interface components {
 			 */
 			transfer_account_id?: string | null;
 		};
-		/** @description A version of the rules script. */
-		RuleScript: {
-			/** @description Who uploaded it: the name of the user whose token did. */
-			author?: string | null;
-			/** Format: date-time */
-			created_at?: string | null;
-			note?: string | null;
-			source: string;
-			/**
-			 * Format: int32
-			 * @description 0 when there's none yet: no rules.
-			 */
-			version: number;
-		};
-		RuleUpload: {
-			/** @description Why, like a commit message (at most 500 characters). */
-			note?: string | null;
-			/** @description The whole script; empty for no rules. */
-			source: string;
-		};
-		/** @description A version, without its source. */
-		RuleVersion: {
-			author?: string | null;
-			/** Format: date-time */
-			created_at: string;
-			/** Format: int32 */
-			lines: number;
-			note?: string | null;
-			/** Format: int32 */
-			version: number;
-		};
 		/** @description Guesses against what the ledger says. */
 		Score: {
 			/** @description Over all guesses. */
@@ -3498,7 +3176,7 @@ export interface components {
 			/** @description An AI agent's name, as its site gives it. */
 			agent?: string | null;
 			/**
-			 * @description What it last used: `Safari on iPhone`, `exchequer-cli 1.4.0`. As the
+			 * @description What it last used: `Safari on iPhone`, `backup 1.4.0`. As the
 			 *     client reports it (`User-Agent`).
 			 */
 			client?: string | null;
@@ -3527,8 +3205,8 @@ export interface components {
 			last_used_at: string;
 			/**
 			 * Format: uuid
-			 * @description The passkey a browser signed in with, or the CLI's or an agent's
-			 *     approver did; none for a script's.
+			 * @description The passkey a browser signed in with, or an agent's approver
+			 *     did; none for a script's.
 			 */
 			passkey_id?: string | null;
 			/**
@@ -3743,15 +3421,6 @@ export interface components {
 			state: components['schemas']['ReviewState'];
 			suggested_account?: components['schemas']['AccountSuggestion'] | null;
 		};
-		StartDevice: {
-			/** @description What the CLI calls itself, shown to the approver: `cli on laptop`. */
-			client: string;
-			/**
-			 * Format: int32
-			 * @description How many days its token works, 1-365; shown to the approver.
-			 */
-			ttl_days: number;
-		};
 		StartRegistration: {
 			/** @description The invite's code. */
 			invite: string;
@@ -3831,7 +3500,7 @@ export interface components {
 			/** Format: uuid */
 			id: string;
 			kind: components['schemas']['SuggesterKind'];
-			/** @description E.g. the rules, a local method, or a remote deployment and model. */
+			/** @description E.g. a local method, or a remote deployment and model. */
 			name: string;
 			version: string;
 		};
@@ -4464,7 +4133,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Not a browser's or the CLI's token */
+			/** @description Not a browser's token */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4524,7 +4193,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Not a browser's or the CLI's token */
+			/** @description Not a browser's token */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4569,72 +4238,6 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['AuthInfo'];
-				};
-			};
-		};
-	};
-	auth_start_device: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['StartDevice'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['DeviceCode'];
-				};
-			};
-			/** @description Unprocessable Entity */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	auth_device_token: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['PollDevice'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['DeviceToken'];
-				};
-			};
-			/** @description No such device code, or it expired */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
 		};
@@ -4882,7 +4485,7 @@ export interface operations {
 					'application/json': components['schemas']['BalanceCheck'];
 				};
 			};
-			/** @description No commodity given and no USD commodity; or, reconciling, the difference is another, a later check is resolved, or the month is closed */
+			/** @description No commodity given and no USD commodity */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -5683,95 +5286,6 @@ export interface operations {
 			};
 			/** @description Precondition Required */
 			428: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	users_device: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The code the CLI shows */
-				code: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['DeviceSignIn'];
-				};
-			};
-			/** @description Unauthorized */
-			401: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description No such code, or it expired */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	users_approve_device: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The code the CLI shows */
-				code: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description No Content */
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description Unauthorized */
-			401: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Not a session or the CLI's token */
-			403: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description No such code, or it expired */
-			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -7407,167 +6921,6 @@ export interface operations {
 			};
 		};
 	};
-	rules_get: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					ETag?: string;
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['RuleScript'];
-				};
-			};
-		};
-	};
-	rules_put: {
-		parameters: {
-			query?: never;
-			header: {
-				/** @description The active version's ETag */
-				'If-Match': string;
-			};
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['RuleUpload'];
-			};
-		};
-		responses: {
-			/** @description Created */
-			201: {
-				headers: {
-					ETag?: string;
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['RuleScript'];
-				};
-			};
-			/** @description Precondition Failed */
-			412: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Invalid, with `errors` by line */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	rules_dry_run: {
-		parameters: {
-			query: {
-				/** @description First day. */
-				from: string;
-				/** @description Last day (at most about three years after `from`). */
-				to: string;
-			};
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['DryRunRequest'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['DryRun'];
-				};
-			};
-			/** @description An invalid range or candidate */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	rules_versions: {
-		parameters: {
-			query?: {
-				/** @description Items per page (default 100, max 500). */
-				limit?: number;
-				/** @description `next_cursor` from the previous page. Opaque. */
-				cursor?: string;
-			};
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Page_RuleVersion'];
-				};
-			};
-		};
-	};
-	rules_version: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				version: number;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['RuleScript'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
 	sessions_list: {
 		parameters: {
 			query?: never;
@@ -8240,7 +7593,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Not a browser's or the CLI's token */
+			/** @description Not a browser's token */
 			403: {
 				headers: {
 					[name: string]: unknown;

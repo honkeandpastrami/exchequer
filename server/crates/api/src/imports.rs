@@ -292,6 +292,8 @@ impl From<suggest::Label> for Label {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SuggesterKind {
+    /// A rules script. Nothing suggests with rules any more: only in imports
+    /// from when it did.
     Rule,
     Local,
     Remote,
@@ -304,7 +306,7 @@ pub enum SuggesterKind {
 pub struct Suggester {
     id: Uuid,
     kind: SuggesterKind,
-    /// E.g. the rules, a local method, or a remote deployment and model.
+    /// E.g. a local method, or a remote deployment and model.
     name: String,
     version: String,
     /// What else identifies it, e.g. the data a local model learned from.
@@ -1425,7 +1427,7 @@ fn decision_of(r: &RowRow) -> Result<Option<Decision>, Problem> {
 
 // ------------------------------------------------ Matching, suggesting ----
 // A row's default is a suggestion (design §6.7, docs/ai.md): matching is
-// logic, like the rules, and as sure as what it found.
+// logic, and as sure as what it found.
 
 /// What matching suggests for a row.
 #[derive(Debug, Clone)]
