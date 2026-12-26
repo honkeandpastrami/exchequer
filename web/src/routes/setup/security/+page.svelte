@@ -612,7 +612,7 @@
 		</p>
 		{#if agents.blockedBy}
 			<p class="blocked" role="alert">
-				Sign-in unreachable: <code>{agents.blockedBy}</code> doesn’t reach Exchequer.
+				Sign-in unreachable at <code>{agents.blockedBy}</code>.
 				<a
 					href="https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md#mcp-sign-in-unreachable"
 				>
