@@ -11,7 +11,8 @@ const acct = (id: string): Schemas['Account'] => ({
 	kind: 'checking',
 	liquid: true,
 	archived: false,
-	numbers: []
+	numbers: [],
+	opening_balances: []
 });
 const ref: Reference = {
 	parties: new Map([['sam', { id: 'sam', name: 'Sam', kind: 'person' }]]),

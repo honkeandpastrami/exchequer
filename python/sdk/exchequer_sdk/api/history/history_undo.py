@@ -66,10 +66,10 @@ def sync_detailed(
 ) -> Response[Any | Problem]:
     """Undo an operation: put back everything it deleted (with what went with
     it, such as a transaction's splits and bank rows) and every transaction
-    it edited, as they were. All or nothing; refused if something changed
-    since in a way that would be lost, or if what it put back now breaks a
-    rule (a closed month, something it refers to deleted since). The undo is
-    recorded like any change.
+    or opening balance it edited, as they were. All or nothing; refused if
+    something changed since in a way that would be lost, or if what it put
+    back now breaks a rule (a closed month, something it refers to deleted
+    since). The undo is recorded like any change.
 
     Args:
         id (int):
@@ -100,10 +100,10 @@ def sync(
 ) -> Any | Problem | None:
     """Undo an operation: put back everything it deleted (with what went with
     it, such as a transaction's splits and bank rows) and every transaction
-    it edited, as they were. All or nothing; refused if something changed
-    since in a way that would be lost, or if what it put back now breaks a
-    rule (a closed month, something it refers to deleted since). The undo is
-    recorded like any change.
+    or opening balance it edited, as they were. All or nothing; refused if
+    something changed since in a way that would be lost, or if what it put
+    back now breaks a rule (a closed month, something it refers to deleted
+    since). The undo is recorded like any change.
 
     Args:
         id (int):
@@ -129,10 +129,10 @@ async def asyncio_detailed(
 ) -> Response[Any | Problem]:
     """Undo an operation: put back everything it deleted (with what went with
     it, such as a transaction's splits and bank rows) and every transaction
-    it edited, as they were. All or nothing; refused if something changed
-    since in a way that would be lost, or if what it put back now breaks a
-    rule (a closed month, something it refers to deleted since). The undo is
-    recorded like any change.
+    or opening balance it edited, as they were. All or nothing; refused if
+    something changed since in a way that would be lost, or if what it put
+    back now breaks a rule (a closed month, something it refers to deleted
+    since). The undo is recorded like any change.
 
     Args:
         id (int):
@@ -161,10 +161,10 @@ async def asyncio(
 ) -> Any | Problem | None:
     """Undo an operation: put back everything it deleted (with what went with
     it, such as a transaction's splits and bank rows) and every transaction
-    it edited, as they were. All or nothing; refused if something changed
-    since in a way that would be lost, or if what it put back now breaks a
-    rule (a closed month, something it refers to deleted since). The undo is
-    recorded like any change.
+    or opening balance it edited, as they were. All or nothing; refused if
+    something changed since in a way that would be lost, or if what it put
+    back now breaks a rule (a closed month, something it refers to deleted
+    since). The undo is recorded like any change.
 
     Args:
         id (int):

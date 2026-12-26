@@ -1,9 +1,9 @@
 //! Undo (design §3.1). An operation is everything one request changed: the
 //! audit log entries and deleted rows (kept by triggers, see migration 0032)
 //! written in one database transaction, which `xact` names. The history is
-//! the recent operations that deleted something or edited a transaction;
-//! undoing one puts back what it removed. After the undo window, what was
-//! kept to undo is erased.
+//! the recent operations that deleted something or edited a transaction or an
+//! opening balance; undoing one puts back what it removed. After the undo
+//! window, what was kept to undo is erased.
 
 use sqlx::{PgConnection, PgExecutor};
 use time::OffsetDateTime;
@@ -26,8 +26,9 @@ pub struct Entry {
 }
 
 /// The operations in the history, newest first: made since `since`, that
-/// deleted a row or edited a transaction, touching `entity_id` if given, and
-/// before the operation whose newest entry is `before` if given.
+/// deleted a row or edited a transaction or an opening balance, touching
+/// `entity_id` if given, and before the operation whose newest entry is
+/// `before` if given.
 pub async fn operations(
     db: impl PgExecutor<'_>,
     since: OffsetDateTime,
@@ -41,6 +42,9 @@ pub async fn operations(
            WHERE a.at >= $1
            GROUP BY a.xact
            HAVING (bool_or(a.entity = 'transaction' AND a.action = 'update')
+                   OR bool_or(a.entity = 'account' AND a.action = 'update'
+                              AND a.before->'opening_balances'
+                                  IS DISTINCT FROM a.after->'opening_balances')
                    OR EXISTS (SELECT 1 FROM deleted_row d WHERE d.xact = a.xact))
               AND ($2::uuid IS NULL OR bool_or(a.entity_id = $2))
               AND ($3::uuid IS NULL OR max(a.id::text) < $3::text)
@@ -127,7 +131,7 @@ macro_rules! restorable {
         ))),*]
     };
 }
-const TABLES: [(&str, &str); 15] = restorable![
+const TABLES: [(&str, &str); 16] = restorable![
     "party",
     "commodity",
     "price",
@@ -143,6 +147,7 @@ const TABLES: [(&str, &str); 15] = restorable![
     "transaction_tag",
     "transaction_external_ref",
     "import_fingerprint",
+    "opening_balance",
 ];
 
 /// Puts back every row the operation `xact` deleted, exactly as it was, and

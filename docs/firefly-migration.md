@@ -29,8 +29,8 @@ A TOML file you keep privately, never in this repository; one per year migrated.
 - `[tags]`: `retire`, tags that only encoded labels; `import_batch_prefix`, the prefix of
   Firefly's import tags.
 - `[transactions]`: decisions for single Firefly transactions, by ID: a `purpose`, a
-  `category`, or `reconciliation = true` (an adjustment: no purpose or category, the other
-  side becomes the reconciliation counterparty). They win over Firefly's labels and the
+  `category`, or `reconciliation = true` (no purpose or category: it becomes a reconciled
+  balance check). They win over Firefly's labels and the
   mapping's defaults. An ID that isn't in the year is an error.
 - `[settlement]` (for `settle`, always in USD): `stipends.<person>` and
   `funders.<business>`, each a table of months to values carried forward until the next
@@ -46,7 +46,9 @@ A TOML file you keep privately, never in this repository; one per year migrated.
   limit); the migration subtracts it and keeps the limit on the account.
 - **Currencies,** custom ones for securities included, become commodities.
 - **Expense and revenue accounts** become counterparties, merged by normalized name.
-  Firefly's initial-balance and reconciliation accounts become the system counterparties.
+- **Firefly's initial balances** become the account's opening balance; one that comes after
+  the account's first transaction, in any commodity, counts as a reconciliation.
+- **Reconciliations** become reconciled balance checks, one per account, commodity and day.
 - **Transaction types are dropped;** the kind is derived (design §3.2). A withdrawal to a
   liability becomes a transfer.
 - **Settlement history:** transfers between personal accounts and shared savings become
@@ -55,7 +57,7 @@ A TOML file you keep privately, never in this repository; one per year migrated.
 - **Split transactions** keep their splits. **Categories and tags** carry over, but for
   `[categories] drop` and `[tags] retire`.
 - **Each year** starts with one opening balance per account and commodity on Jan 1, and
-  every transaction keeps its Firefly ID as an external reference.
+  every transaction but those keeps its Firefly ID as an external reference.
 - **Firefly is never modified:** the tool's client refuses every request but GET.
 
 ## Labels
@@ -79,8 +81,8 @@ before a `run` into a server in use.
   sum of everything before), then every transaction of the year up to the cutoff, each
   keeping its Firefly ID as an external reference.
 - **Before the server's years:** the server's opening balances on the day after the cutoff
-  are replaced by the year's end, which must match them to the cent. Set `through` to
-  Dec 31. Their month is reopened for it if closed, then closed again.
+  are replaced by the year's own, and the year's end must match them to the cent. Set
+  `through` to Dec 31. Their month is reopened for it if closed, then closed again.
 - **After them:** no opening balances; the server's balances on Jan 1 must be Firefly's.
 - **Dates the server already has data for** stop it, unless `--overlap`: then transactions
   already there unchanged are skipped (a run cut short can be run again), and anything

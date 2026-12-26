@@ -44,7 +44,7 @@ pub(crate) const MAX_SPLITS: usize = 200;
 
 /// One side of a split: `account_id` (yours) or `counterparty_id` (outside
 /// the household). With neither, it's outside the household, unknown who.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Leg {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -429,7 +429,7 @@ fn normalize(mut req: NewTransaction) -> Result<NewTransaction, Problem> {
     Ok(req)
 }
 
-fn to_full(id: Uuid, batch: Uuid, req: &NewTransaction) -> Full {
+pub(crate) fn to_full(id: Uuid, batch: Uuid, req: &NewTransaction) -> Full {
     let leg = |l: &Leg| {
         (
             l.account_id,
@@ -482,7 +482,7 @@ fn to_full(id: Uuid, batch: Uuid, req: &NewTransaction) -> Full {
 }
 
 /// Refuses a change to transactions dated in a closed month (design §4.4).
-async fn check_open(db: &mut PgConnection, dates: &[Date]) -> Result<(), Problem> {
+pub(crate) async fn check_open(db: &mut PgConnection, dates: &[Date]) -> Result<(), Problem> {
     match store::settlements::first_closed(&mut *db, dates).await? {
         Some(month) => Err(Problem::month_closed(Month::of(month))),
         None => Ok(()),
@@ -511,6 +511,23 @@ pub(crate) async fn batch_for(
         ));
     }
     Ok(id)
+}
+
+/// Where adjustments are made, changed and removed.
+const ELSEWHERE: &str = "an opening balance is set on its account, and a reconciliation is made \
+                         and undone on its balance check";
+
+/// Refuses adjustments: no client enters one as a transaction (design §3.2).
+fn no_adjustments(classified: &[Classified]) -> Result<(), Problem> {
+    match classified
+        .iter()
+        .position(|c| c.kind == ledger::Kind::Adjustment)
+    {
+        Some(i) => Err(Problem::invalid(format!(
+            "split {i} is an adjustment: {ELSEWHERE}"
+        ))),
+        None => Ok(()),
+    }
 }
 
 fn duplicate_ref() -> String {
@@ -661,7 +678,7 @@ async fn get(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Resp
     request_body = NewTransaction,
     responses((status = CREATED, body = Transaction, headers(("ETag" = String), ("Location" = String))),
               (status = CONFLICT, description = "Dated in a closed month, or a duplicate external ref", body = Problem, content_type = "application/problem+json"),
-              (status = UNPROCESSABLE_ENTITY, description = "Invalid, or breaks a ledger rule", body = Problem, content_type = "application/problem+json")))]
+              (status = UNPROCESSABLE_ENTITY, description = "Invalid, breaks a ledger rule, or is an adjustment", body = Problem, content_type = "application/problem+json")))]
 async fn create(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
@@ -691,7 +708,7 @@ async fn create(
               (status = CONFLICT, description = "Dated in a closed month, or a duplicate external ref", body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_REQUIRED, body = Problem, content_type = "application/problem+json"),
-              (status = UNPROCESSABLE_ENTITY, description = "Invalid, or breaks a ledger rule", body = Problem, content_type = "application/problem+json")))]
+              (status = UNPROCESSABLE_ENTITY, description = "Invalid, breaks a ledger rule, or is an adjustment", body = Problem, content_type = "application/problem+json")))]
 async fn replace(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
@@ -716,6 +733,25 @@ async fn replace(
     check_open(&mut tx, &[before.transaction.date, req.date]).await?;
     let before = from_one(&mut tx, before).await?;
     let classified = classify(&mut tx, &req.splits).await?;
+    // The rest can change around an adjustment that stays as it is.
+    let kept: Vec<_> = before
+        .splits
+        .iter()
+        .filter(|s| matches!(s.kind, Kind::Adjustment))
+        .map(|s| (before.date, &s.from, &s.to))
+        .collect();
+    let asked: Vec<_> = req
+        .splits
+        .iter()
+        .zip(&classified)
+        .filter(|(_, c)| c.kind == ledger::Kind::Adjustment)
+        .map(|(s, _)| (req.date, &s.from, &s.to))
+        .collect();
+    let resized = req.splits.len() != before.splits.len();
+    if kept != asked || (!kept.is_empty() && resized) {
+        no_adjustments(&classified)?;
+        return Err(Problem::invalid(format!("it's an adjustment: {ELSEWHERE}")));
+    }
     let new_version = store::transactions::upsert(&mut tx, &to_full(id, batch, &req))
         .await
         .map_err(|e| write_error(e, duplicate_ref))?;
@@ -739,7 +775,7 @@ async fn replace(
     params(("id" = Uuid, Path), ("If-Match" = String, Header, description = "ETag from your last read")),
     responses((status = NO_CONTENT),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
-              (status = CONFLICT, description = "Dated in a closed month", body = Problem, content_type = "application/problem+json"),
+              (status = CONFLICT, description = "Dated in a closed month, or an adjustment", body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json")))]
 async fn delete(
     State(state): State<AppState>,
@@ -753,6 +789,12 @@ async fn delete(
         .ok_or_else(Problem::not_found)?;
     if current.transaction.version != version {
         return Err(Problem::stale());
+    }
+    let current = from_one(&mut tx, current).await?;
+    if current.adjusts() {
+        return Err(Problem::conflict(format!(
+            "it's an adjustment: {ELSEWHERE}"
+        )));
     }
     delete_one(&mut tx, principal, id).await?;
     tx.commit().await?;
@@ -861,6 +903,24 @@ impl NewTransaction {
         }
     }
 
+    /// `ours` (its quantity signed: added to the account, or taken out)
+    /// against a built-in counterparty that adjusts.
+    pub(crate) fn adjustment(date: Date, description: &str, ours: Leg, with: Uuid) -> Self {
+        let size = Amount::from_decimal(ours.quantity.as_decimal().abs());
+        let theirs = Leg::new(None, Some(with), ours.commodity_id, size);
+        let taken = ours.quantity.as_decimal().is_sign_negative();
+        let ours = Leg {
+            quantity: size,
+            ..ours
+        };
+        let (from, to) = if taken {
+            (ours, theirs)
+        } else {
+            (theirs, ours)
+        };
+        Self::single(date, description.to_owned(), from, to, None, None)
+    }
+
     /// With these tags, by name.
     pub(crate) fn with_tags(mut self, tags: Vec<String>) -> Self {
         self.tags = tags;
@@ -871,6 +931,19 @@ impl NewTransaction {
 /// Creates a transaction in `batch`, with every check a `POST` makes, and
 /// records it.
 pub(crate) async fn create_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    req: NewTransaction,
+    batch: Uuid,
+) -> Result<Transaction, Problem> {
+    let classified = classify(&mut *db, &req.splits).await?;
+    no_adjustments(&classified)?;
+    book(db, principal, req, batch).await
+}
+
+/// [`create_in`], adjustments included: for a balance check's
+/// reconciliation.
+pub(crate) async fn book(
     db: &mut PgConnection,
     principal: Principal,
     req: NewTransaction,
@@ -900,6 +973,13 @@ pub(crate) async fn create_in(
 impl Transaction {
     pub(crate) const fn id(&self) -> Uuid {
         self.id
+    }
+
+    /// Whether any of it is an adjustment.
+    fn adjusts(&self) -> bool {
+        self.splits
+            .iter()
+            .any(|s| matches!(s.kind, Kind::Adjustment))
     }
 }
 

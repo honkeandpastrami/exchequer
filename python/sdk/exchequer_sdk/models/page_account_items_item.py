@@ -13,6 +13,7 @@ from ..types import UNSET, Unset
 if TYPE_CHECKING:
     from ..models.credit_limit import CreditLimit
     from ..models.number import Number
+    from ..models.opening_balance import OpeningBalance
 
 
 T = TypeVar("T", bound="PageAccountItemsItem")
@@ -30,6 +31,7 @@ class PageAccountItemsItem:
             income (design §4.1).
         name (str):
         numbers (list[Number]): Numbers bank files name this account by, oldest first.
+        opening_balances (list[OpeningBalance]): What it held when tracking it started, oldest first.
         owner_id (UUID): The party the account belongs to.
         credit_limit (CreditLimit | None | Unset):
     """
@@ -40,6 +42,7 @@ class PageAccountItemsItem:
     liquid: bool
     name: str
     numbers: list[Number]
+    opening_balances: list[OpeningBalance]
     owner_id: UUID
     credit_limit: CreditLimit | None | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -62,6 +65,11 @@ class PageAccountItemsItem:
             numbers_item = numbers_item_data.to_dict()
             numbers.append(numbers_item)
 
+        opening_balances = []
+        for opening_balances_item_data in self.opening_balances:
+            opening_balances_item = opening_balances_item_data.to_dict()
+            opening_balances.append(opening_balances_item)
+
         owner_id = str(self.owner_id)
 
         credit_limit: dict[str, Any] | None | Unset
@@ -82,6 +90,7 @@ class PageAccountItemsItem:
                 "liquid": liquid,
                 "name": name,
                 "numbers": numbers,
+                "opening_balances": opening_balances,
                 "owner_id": owner_id,
             }
         )
@@ -94,6 +103,7 @@ class PageAccountItemsItem:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.credit_limit import CreditLimit  # noqa: PLC0415
         from ..models.number import Number  # noqa: PLC0415
+        from ..models.opening_balance import OpeningBalance  # noqa: PLC0415
 
         d = dict(src_dict)
         archived = d.pop("archived")
@@ -112,6 +122,13 @@ class PageAccountItemsItem:
             numbers_item = Number.from_dict(numbers_item_data)
 
             numbers.append(numbers_item)
+
+        opening_balances = []
+        _opening_balances = d.pop("opening_balances")
+        for opening_balances_item_data in _opening_balances:
+            opening_balances_item = OpeningBalance.from_dict(opening_balances_item_data)
+
+            opening_balances.append(opening_balances_item)
 
         owner_id = UUID(d.pop("owner_id"))
 
@@ -139,6 +156,7 @@ class PageAccountItemsItem:
             liquid=liquid,
             name=name,
             numbers=numbers,
+            opening_balances=opening_balances,
             owner_id=owner_id,
             credit_limit=credit_limit,
         )

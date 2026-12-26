@@ -640,13 +640,6 @@ async fn a_deleted_reconciliation_comes_back_only_where_it_fits(pool: PgPool) {
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn an_expense_beside_the_reconciliation_stays(pool: PgPool) {
     let h = H::new(&pool).await;
-    let reconciliation: String =
-        sqlx::query_scalar("SELECT id::text FROM counterparty WHERE system = 'reconciliation'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    let card = h.acct(&h.alex_credit);
-    let outside = ("counterparty_id", reconciliation.as_str());
     let store = ("counterparty_id", h.store.as_str());
     let mixed = h
         .send(
@@ -655,13 +648,25 @@ async fn an_expense_beside_the_reconciliation_stays(pool: PgPool) {
             "/api/v1/transactions",
             Some(
                 json!({ "date": "2026-06-09", "description": "Mixed", "splits": [
-                { "from": h.leg(card, "5.00"), "to": h.leg(store, "5.00"),
-                  "purpose_id": h.alex, "category_id": h.shopping },
-                { "from": h.leg(card, "1.00"), "to": h.leg(outside, "1.00") }] }),
+                { "from": h.leg(h.acct(&h.alex_credit), "5.00"), "to": h.leg(store, "5.00"),
+                  "purpose_id": h.alex, "category_id": h.shopping }] }),
             ),
         )
         .await;
     assert_eq!(mixed.status, StatusCode::CREATED, "{}", mixed.body);
+    // The API makes no such transaction.
+    sqlx::query(
+        "INSERT INTO split (transaction_id, position, from_account_id, from_commodity_id,
+             from_quantity, to_counterparty_id, to_commodity_id, to_quantity)
+         SELECT s.transaction_id, 1, s.from_account_id, s.from_commodity_id, 1,
+                c.id, s.to_commodity_id, 1
+         FROM split s, counterparty c
+         WHERE s.transaction_id = $1::uuid AND c.system = 'reconciliation'",
+    )
+    .bind(mixed.body["id"].as_str().unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
     let c = check(
         &h,
         &pool,

@@ -327,3 +327,211 @@ async fn a_wrong_check_stops_the_upgrade(pool: PgPool) {
         .unwrap();
     assert_eq!(checks, 1, "only the one it had");
 }
+
+fn id(n: u32) -> String {
+    format!("00000000-0000-0000-0000-{n:012}")
+}
+
+/// *Opening balances* adjustments: one per account and commodity or more,
+/// alone or among other splits.
+async fn opening_adjustments(pool: &PgPool) {
+    sqlx::raw_sql(
+        "INSERT INTO commodity (id, code, kind, precision) VALUES
+           ('00000000-0000-0000-0000-000000000001', 'USD', 'fiat', 2),
+           ('00000000-0000-0000-0000-000000000002', 'EUR', 'fiat', 2);
+         INSERT INTO party (id, name, kind)
+           VALUES ('00000000-0000-0000-0000-000000000003', 'Alex', 'person');
+         INSERT INTO account (id, name, kind, owner_id, liquid) VALUES
+           ('00000000-0000-0000-0000-000000000004', 'Checking', 'checking',
+            '00000000-0000-0000-0000-000000000003', true),
+           ('00000000-0000-0000-0000-000000000005', 'Card', 'credit_card',
+            '00000000-0000-0000-0000-000000000003', true);
+         INSERT INTO import_batch (id, kind)
+           VALUES ('00000000-0000-0000-0000-000000000006', 'migration');
+         INSERT INTO transaction (id, date, description, import_batch_id)
+           SELECT x.id::uuid, x.date::date, x.description, '00000000-0000-0000-0000-000000000006'
+           FROM (VALUES
+             ('00000000-0000-0000-0000-000000000010', '2026-01-01', 'Opening balance'),
+             ('00000000-0000-0000-0000-000000000011', '2026-02-01', 'Opening balance'),
+             ('00000000-0000-0000-0000-000000000012', '2026-01-05', 'Several'),
+             ('00000000-0000-0000-0000-000000000013', '2026-03-01', 'Opening balance')
+           ) x (id, date, description);
+         INSERT INTO balance_check (id, account_id, commodity_id, date, balance, source)
+           VALUES ('00000000-0000-0000-0000-000000000020', '00000000-0000-0000-0000-000000000004',
+                   '00000000-0000-0000-0000-000000000001', '2026-03-01', 90, 'user');",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let (opening, reconciliation, cash) = ("opening_balances", "reconciliation", "cash");
+    // (transaction, position, account, commodity, quantity into it, with)
+    for (t, position, account, commodity, quantity, with) in [
+        (10, 0, 4, 1, 100, opening),
+        (11, 0, 4, 1, 5, opening),
+        (13, 0, 4, 1, -8, opening),
+        (12, 0, 4, 2, 7, opening),
+        (12, 1, 5, 1, -3, cash),
+        (12, 2, 5, 1, -40, opening),
+        (12, 3, 5, 1, -2, reconciliation),
+        (12, 4, 5, 1, -4, cash),
+    ] {
+        let mut sides = [(Some(id(account)), None), (None, Some(with))];
+        if quantity > 0 {
+            sides.reverse();
+        }
+        let [(fa, fc), (ta, tc)] = sides;
+        sqlx::query(
+            "INSERT INTO split (transaction_id, position, from_account_id, from_counterparty_id,
+                 from_commodity_id, from_quantity, to_account_id, to_counterparty_id,
+                 to_commodity_id, to_quantity)
+             VALUES ($1::uuid, $2::int, $3::uuid,
+                     (SELECT id FROM counterparty WHERE system = $4), $5::uuid, $6::int,
+                     $7::uuid, (SELECT id FROM counterparty WHERE system = $8), $5::uuid, $6::int)",
+        )
+        .bind(id(t))
+        .bind(position)
+        .bind(fa)
+        .bind(fc)
+        .bind(id(commodity))
+        .bind(i32::abs(quantity))
+        .bind(ta)
+        .bind(tc)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+/// The earliest *Opening balances* adjustment of each account and commodity
+/// becomes its opening balance (0036); any other a reconciliation with a
+/// balance check that matches, unless its day has one. Every adjustment is
+/// in a transaction of its own, and no balance changes.
+#[sqlx::test(migrations = false)]
+async fn opening_adjustments_become_opening_balances(pool: PgPool) {
+    upgrade_to(&pool, 35).await.unwrap();
+    opening_adjustments(&pool).await;
+    let all = "SELECT t.date::text, t.description, s.from_account_id::text, s.to_account_id::text,
+                      s.from_commodity_id::text, s.from_quantity::text
+               FROM split s JOIN transaction t ON t.id = s.transaction_id
+               ORDER BY 1, 2, 3, 4, 5, 6";
+    type Row = (
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        String,
+    );
+    let before: Vec<Row> = sqlx::query_as(all).fetch_all(&pool).await.unwrap();
+
+    upgrade_to(&pool, 36).await.unwrap();
+
+    let after: Vec<Row> = sqlx::query_as(all).fetch_all(&pool).await.unwrap();
+    assert_eq!(before, after, "same movements, same days");
+    let mut db = pool.acquire().await.unwrap();
+    let accounts = [id(4), id(5)].map(|a| a.parse().unwrap());
+    let show = |rows: Vec<store::opening_balances::OpeningRow>| {
+        rows.iter()
+            .map(|r| {
+                format!(
+                    "{} {} {}",
+                    r.date,
+                    r.quantity,
+                    &r.account_id.to_string()[35..]
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let openings = store::opening_balances::of(&mut *db, &accounts)
+        .await
+        .unwrap();
+    assert_eq!(
+        show(openings),
+        ["2026-01-01 100 4", "2026-01-05 7 4", "2026-01-05 -40 5"]
+    );
+    let others: Vec<String> = sqlx::query_scalar(
+        "SELECT t.id::text FROM transaction t JOIN split s ON s.transaction_id = t.id
+         JOIN counterparty c ON c.id IN (s.from_counterparty_id, s.to_counterparty_id)
+         WHERE c.system = 'reconciliation' AND t.description = 'Opening balance' ORDER BY t.date",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(others, [id(11), id(13)]);
+    let checks: Vec<(String, String)> = sqlx::query_as(
+        "SELECT date::text, balance::text FROM balance_check
+         WHERE account_id = '00000000-0000-0000-0000-000000000004' AND date >= '2026-02-01'
+         ORDER BY date",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        checks,
+        [
+            ("2026-02-01".into(), "105".into()),
+            ("2026-03-01".into(), "90".into())
+        ]
+    );
+    // The splits left behind are numbered from 0 again.
+    let left: Vec<(i16, String)> = sqlx::query_as(
+        "SELECT position, from_quantity::text FROM split
+         WHERE transaction_id = '00000000-0000-0000-0000-000000000012' ORDER BY position",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, [(0, "3".into()), (1, "4".into())]);
+}
+
+/// Anything 0036 would get wrong stops it, and nothing is changed.
+#[sqlx::test(migrations = false)]
+async fn a_wrong_opening_balance_stops_the_upgrade(pool: PgPool) {
+    upgrade_to(&pool, 35).await.unwrap();
+    opening_adjustments(&pool).await;
+    let all = "SELECT string_agg(x, ';' ORDER BY x) FROM (
+                   SELECT s::text FROM split s UNION ALL SELECT t::text FROM transaction t
+                   UNION ALL SELECT b::text FROM balance_check b) y (x)";
+    let before: String = sqlx::query_scalar(all).fetch_one(&pool).await.unwrap();
+    for (event, wrong, why) in [
+        (
+            "INSERT ON balance_check",
+            "NEW.balance := NEW.balance + 0.01",
+            "a new balance check would not match the ledger",
+        ),
+        (
+            "UPDATE ON split",
+            "NEW.from_quantity := 6; NEW.to_quantity := 6",
+            "a transaction's amount, date or labels would change",
+        ),
+        (
+            "UPDATE ON transaction",
+            "NEW.date := NEW.date + 1",
+            "a transaction's amount, date or labels would change",
+        ),
+        (
+            "UPDATE ON split",
+            // Its adjustment stays as it was.
+            "IF NEW.transaction_id = OLD.transaction_id AND NEW.position = OLD.position
+                 THEN RETURN OLD; END IF",
+            "one would not belong to its account",
+        ),
+    ] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "CREATE FUNCTION wrong() RETURNS trigger LANGUAGE plpgsql AS
+                 $$ BEGIN {wrong}; RETURN NEW; END $$;
+             CREATE TRIGGER wrong BEFORE {event} FOR EACH ROW EXECUTE FUNCTION wrong();"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let err = upgrade_to(&pool, 36).await.unwrap_err().to_string();
+        assert!(err.contains(why), "{event}: {err}");
+        let after: String = sqlx::query_scalar(all).fetch_one(&pool).await.unwrap();
+        assert_eq!(after, before, "{event}");
+        sqlx::raw_sql("DROP FUNCTION wrong() CASCADE")
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+}

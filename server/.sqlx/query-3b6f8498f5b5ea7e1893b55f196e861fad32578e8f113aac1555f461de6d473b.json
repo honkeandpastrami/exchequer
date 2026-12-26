@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT min(t.date)\n         FROM split s JOIN transaction t ON t.id = s.transaction_id\n         WHERE $1 IN (s.from_account_id, s.to_account_id)\n           AND NOT EXISTS (SELECT 1 FROM opening_balance o WHERE o.transaction_id = t.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min",
+        "type_info": "Date",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3b6f8498f5b5ea7e1893b55f196e861fad32578e8f113aac1555f461de6d473b"
+}

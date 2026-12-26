@@ -24,6 +24,7 @@ from uuid import UUID
 
 from exchequer_sdk import AuthenticatedClient
 from exchequer_sdk.api.accounts import accounts_list as list_accounts
+from exchequer_sdk.api.balance_checks import balance_checks_list as list_checks
 from exchequer_sdk.api.categories import categories_list as list_categories
 from exchequer_sdk.api.commodities import commodities_list as list_commodities
 from exchequer_sdk.api.counterparties import counterparties_list as list_counterparties
@@ -39,11 +40,13 @@ from firefly_migrate.settle import months
 from firefly_migrate.transform import (
     FIREFLY,
     OPENING_BALANCES,
+    RECONCILIATION,
     Leg,
     Plan,
     Split,
     Transaction,
     exact,
+    is_adjustment,
     normalize_name,
 )
 
@@ -84,6 +87,10 @@ class Ledger:
     system: dict[str, UUID] = field(default_factory=dict)
     categories: dict[str, UUID] = field(default_factory=dict)
     closed: set[str] = field(default_factory=set)  # closed months, YYYY-MM
+    # The day each account opens in a commodity.
+    openings: dict[tuple[str, str], date] = field(default_factory=dict)
+    # (account, commodity, day) of the balance checks.
+    checks: set[tuple[str, str, date]] = field(default_factory=set)
 
 
 @dataclass
@@ -106,9 +113,16 @@ class Fit:
 
 
 def is_opening(t: Transaction) -> bool:
-    if len(t.splits) != 1:
-        return False
-    return OPENING_BALANCES in (t.splits[0].from_.system, t.splits[0].to.system)
+    return len(t.splits) == 1 and is_adjustment(t, OPENING_BALANCES)
+
+
+def is_reconciliation(t: Transaction) -> bool:
+    return is_adjustment(t, RECONCILIATION)
+
+
+def adjusted(t: Transaction) -> tuple[str, str]:
+    """The account and commodity a planned adjustment is on."""
+    return next(iter(balances([t])))
 
 
 def month(d: date) -> str:
@@ -156,7 +170,13 @@ def _content(t: Transaction) -> tuple[Any, ...]:
 
 
 def difference(planned: Transaction, held: Transaction) -> str | None:
-    """The first thing that differs, in words, or None."""
+    """The first thing that differs, in words, or None. An opening balance is
+    only its date and amount."""
+    if is_opening(planned) and is_opening(held):
+        planned = replace(planned, description="", notes=None, tags=[])
+        held = replace(held, description="", notes=None, tags=[])
+        planned.splits = [replace(s, description=None) for s in planned.splits]
+        held.splits = [replace(s, description=None) for s in held.splits]
     a, b = _content(planned), _content(held)
     if a == b:
         return None
@@ -242,22 +262,42 @@ def fit(m: Mapping, plan: Plan, ledger: Ledger, *, overlap: bool) -> Fit:
             unlabeled += [] if copies else [t]
     if before:
         # Earlier years are there: their end is the year's opening balances.
-        want = balances(t for t in planned if is_opening(t))
+        # One with an ID is an account opened in the year.
+        def carried(t: Transaction) -> bool:
+            return is_opening(t) and not t.firefly_id
+
+        want = balances(t for t in planned if carried(t))
         have = balances(h.t for h in before)
         for acct, comm, w, h in _differences(want, have):
             out.stops.append(
                 f"{acct} {comm} on {start}: the server has {h}, Firefly's opening balance is {w}"
             )
-        planned = [t for t in planned if not is_opening(t)]
+        planned = [t for t in planned if not carried(t)]
 
-    # Planned transactions already there, by Firefly ID (opening balances,
-    # which have none, by account and commodity).
+    # Planned transactions already there, by Firefly ID; adjustments, by
+    # account and commodity (and day): they may have none there.
     for t in planned:
-        if t.firefly_id:
-            found = by_ref.get(t.firefly_id, [])
+        if is_reconciliation(t):
+            key = adjusted(t)
+            there = [
+                h
+                for h in within
+                if h.t.date == t.date and is_reconciliation(h.t) and key in balances([h.t])
+            ]
+            matched.update(h.id for h in there)
+            have = balances(h.t for h in there).get(key, Decimal(0))
+            if not there:
+                out.writes.append(t)
+            elif have != balances([t])[key]:
+                out.stops.append(f"{describe(t)} is on the server, changed: {have} in all")
+            else:
+                out.already += 1
+            continue
+        if is_opening(t):
+            key = adjusted(t)
+            found = [h for h in within if h.opening and adjusted(h.t) == key]
         else:
-            key = next(iter(balances([t])))
-            found = [h for h in within if h.opening and next(iter(balances([h.t]))) == key]
+            found = by_ref.get(t.firefly_id or "", [])
         if not found:
             out.writes.append(t)
             continue
@@ -330,7 +370,44 @@ def fit(m: Mapping, plan: Plan, ledger: Ledger, *, overlap: bool) -> Fit:
                 )
         if out.replace and month(day_after) in ledger.closed:
             out.reopen = month(day_after)
+        _under_checks(out, ledger, day_after)
+    replaced = {adjusted(h.t) for h in out.replace}
+    for t in out.writes:
+        if is_opening(t) and (key := adjusted(t)) in ledger.openings and key not in replaced:
+            out.stops.append(
+                f"{describe(t)}: the account already opens on {ledger.openings[key]} on the server"
+            )
     return out
+
+
+def _under_checks(out: Fit, ledger: Ledger, day_after: date) -> None:
+    """The server never changes what's under a resolved balance check. While
+    the year is written, the checks after it are off by what's still to come,
+    so nothing's in the way, unless that's nothing: then a change stops.
+    The order is the writer's: transactions, opening balances,
+    reconciliations by day."""
+    checked = {(a, c) for a, c, day in ledger.checks if day >= day_after}
+    later = balances(h.t for h in out.replace)
+    adjusting = [t for t in out.writes if is_opening(t) or is_reconciliation(t)]
+    moved = balances(t for t in out.writes if t not in adjusting)
+    opened = balances(t for t in adjusting if is_opening(t))
+    for key in sorted(checked & set(later)):
+        off = moved.get(key, Decimal(0))
+        steps = [opened.get(key, Decimal(0)) - later[key]]
+        steps += [
+            balances([t])[key]
+            for t in sorted(adjusting, key=lambda t: t.date)
+            if is_reconciliation(t) and adjusted(t) == key
+        ]
+        for step in steps:
+            if step and off == 0:
+                out.stops.append(
+                    f"{key[0]} {key[1]}: its balance checks from {day_after} on are in the way of "
+                    "the year's opening balance or reconciliations: delete them, and record them "
+                    "again after"
+                )
+                break
+            off += step
 
 
 def _labels_from(t: Transaction, copies: list[Held], out: Fit) -> Transaction | None:
@@ -414,6 +491,11 @@ def read(client: AuthenticatedClient, m: Mapping, through: date) -> Ledger:
     accounts = every(lambda c: list_accounts.sync(client=client, limit=500, cursor=c))
     keys = {str(a.id): account_key(names[str(a.owner_id)], a.name) for a in accounts}
     lg.accounts = {keys[str(a.id)]: (UUID(str(a.id)), a.kind.value) for a in accounts}
+    lg.openings = {
+        (keys[str(a.id)], codes[str(o.commodity_id)]): o.date
+        for a in accounts
+        for o in a.opening_balances
+    }
     counterparties = every(lambda c: list_counterparties.sync(client=client, limit=500, cursor=c))
     cps: dict[str, Leg] = {}
     for x in counterparties:
@@ -468,6 +550,10 @@ def read(client: AuthenticatedClient, m: Mapping, through: date) -> Ledger:
             rows = frozenset((keys[str(i.account_id)], i.fingerprint) for i in r)
         lg.transactions.append(Held(UUID(str(x.id)), t, rows))
 
+    lg.checks = {
+        (keys[str(x.account_id)], codes[str(x.commodity_id)], x.date)
+        for x in every(lambda c: list_checks.sync(client=client, limit=500, cursor=c))
+    }
     if not lg.transactions:
         return lg  # nothing to settle, so nothing closed
     last = max([through + timedelta(days=1), *(h.t.date for h in lg.transactions)])

@@ -100,6 +100,7 @@ from .new_tag import NewTag
 from .new_token import NewToken
 from .new_transaction import NewTransaction
 from .number import Number
+from .opening_balance import OpeningBalance
 from .operation import Operation
 from .operation_page import OperationPage
 from .page_account import PageAccount
@@ -304,6 +305,7 @@ __all__ = (
     "NewToken",
     "NewTransaction",
     "Number",
+    "OpeningBalance",
     "Operation",
     "OperationPage",
     "PageAccount",

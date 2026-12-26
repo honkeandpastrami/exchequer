@@ -5,12 +5,16 @@ into an empty server or around the years it holds (`existing.fit`).
 from __future__ import annotations
 
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from exchequer_sdk import AuthenticatedClient
 from exchequer_sdk.api.accounts import accounts_add_number as add_number
 from exchequer_sdk.api.accounts import accounts_create as create_account
+from exchequer_sdk.api.accounts import accounts_get as get_account
+from exchequer_sdk.api.accounts import accounts_update as update_account
+from exchequer_sdk.api.balance_checks import balance_checks_create as create_check
 from exchequer_sdk.api.categories import categories_create as create_category
 from exchequer_sdk.api.commodities import commodities_create as create_commodity
 from exchequer_sdk.api.counterparties import counterparties_create as create_counterparty
@@ -21,10 +25,11 @@ from exchequer_sdk.api.settlements import settlements_get as get_settlement
 from exchequer_sdk.api.settlements import settlements_reopen as reopen_month
 from exchequer_sdk.api.settlements import settlements_statement as get_statement
 from exchequer_sdk.api.transactions import transactions_create as create_transaction
-from exchequer_sdk.api.transactions import transactions_delete as delete_transaction
 from exchequer_sdk.api.transactions import transactions_get as get_transaction
+from exchequer_sdk.api.transactions import transactions_replace as replace_transaction
 from exchequer_sdk.models import (
     AccountKind,
+    AccountUpdate,
     BatchKind,
     CommodityKind,
     CreditLimit,
@@ -32,6 +37,7 @@ from exchequer_sdk.models import (
     ImportFingerprint,
     Leg,
     NewAccount,
+    NewBalanceCheck,
     NewCategory,
     NewCommodity,
     NewCounterparty,
@@ -40,16 +46,30 @@ from exchequer_sdk.models import (
     NewParty,
     NewSplit,
     NewTransaction,
+    OpeningBalance,
     PartyKind,
     Problem,
+    Reconcile,
 )
 from exchequer_sdk.types import UNSET, Response
 from firefly_migrate import fingerprints
-from firefly_migrate.existing import Fit, Ledger, describe, month
+from firefly_migrate.existing import (
+    Fit,
+    Ledger,
+    adjusted,
+    balances,
+    is_opening,
+    is_reconciliation,
+    month,
+)
 from firefly_migrate.mapping import Mapping
 from firefly_migrate.transform import FIREFLY, Plan, normalize_name
 from firefly_migrate.transform import Leg as PlanLeg
 from firefly_migrate.transform import Transaction as PlanTransaction
+
+# Whose banks show what's owed as positive, as Exchequer's API does for
+# opening balances and balance checks.
+OWED = frozenset({"credit_card", "mortgage"})
 
 
 class WriteError(RuntimeError):
@@ -113,25 +133,32 @@ class Writer:
         closed = sorted(x for x in self.ledger.closed if x > after)
         before = {x: self._statement(x) for x in closed}
 
-        self._reference_data(plan)
-        total = len(fit.writes)
+        openings = [t for t in fit.writes if is_opening(t)]
+        reconciliations = [t for t in fit.writes if is_reconciliation(t)]
+        self._reference_data(plan, openings)
+        writes = [t for t in fit.writes if t not in openings and t not in reconciliations]
         rows: list[ImportFingerprint] = []
-        for i, t in enumerate(fit.writes, 1):
-            tid = self._transaction(t)
-            rows += [
+
+        def record(t: PlanTransaction, tid: UUID) -> None:
+            rows.extend(
                 ImportFingerprint(account_id=self.accounts[a], fingerprint=fp, transaction_id=tid)
                 for a, fp in t.fingerprints
                 if a in self.accounts
-            ]
+            )
+
+        for i, t in enumerate(writes, 1):
+            record(t, self._transaction(t))
             if progress:
-                progress(i, total)
+                progress(i, len(writes))
+        # In this order: a balance check compares with everything before it.
+        self._openings(openings, fit)
+        for t in sorted(reconciliations, key=lambda t: t.date):
+            record(t, self._reconciliation(t, plan))
         try:
             fingerprints.post(self.client, rows, fingerprints.Outcome())
         except fingerprints.FingerprintError as e:
             raise WriteError(str(e)) from e
 
-        if fit.replace:
-            self._replace(fit)
         changed = [x for x in closed if self._statement(x) != before[x]]
         if changed:
             raise WriteError(
@@ -149,23 +176,51 @@ class Writer:
         _ok(r, f"settlement {x}")
         return r.headers["etag"]
 
-    def _replace(self, fit: Fit) -> None:
-        """Deletes the opening balances the year's end replaces, reopening
-        their month just for it."""
+    def _shown(self, account: str, quantity: Decimal) -> str:
+        """A signed quantity as the account's bank shows it."""
+        [kind] = [a.kind for a in self.m.accounts if a.key == account]
+        return str(-quantity if kind in OWED else quantity)
+
+    def _opening(self, t: PlanTransaction) -> OpeningBalance:
+        account, commodity = key = adjusted(t)
+        return OpeningBalance(
+            commodity_id=self.commodities[commodity],
+            date=t.date,
+            amount=self._shown(account, balances([t])[key]),
+        )
+
+    def _openings(self, openings: list[PlanTransaction], fit: Fit) -> None:
+        """Sets the opening balances of accounts the server already had, in
+        place of those the year's end replaces, reopening their month just
+        for it."""
+        new: dict[str, list[OpeningBalance]] = {adjusted(h.t)[0]: [] for h in fit.replace}
+        for t in openings:
+            if (account := adjusted(t)[0]) in self.ledger.accounts:
+                new.setdefault(account, []).append(self._opening(t))
+        gone = {
+            (account, self.commodities[commodity])
+            for account, commodity in (adjusted(h.t) for h in fit.replace)
+        }
         if fit.reopen:
             etag = self._settlement_etag(fit.reopen)
             _ok(
                 reopen_month.sync_detailed(fit.reopen, client=self.client, if_match=etag),
                 f"reopen {fit.reopen}",
             )
-        for h in fit.replace:
-            r = get_transaction.sync_detailed(h.id, client=self.client)
-            _ok(r, f"opening balance {h.id}")
+        for account, opened in sorted(new.items()):
+            aid = self.accounts[account]
+            r = get_account.sync_detailed(aid, client=self.client)
+            kept = [
+                o
+                for o in _ok(r, f"account {account}").opening_balances
+                if (account, UUID(str(o.commodity_id))) not in gone
+            ]
+            body = AccountUpdate(opening_balances=[*kept, *opened])
             _ok(
-                delete_transaction.sync_detailed(
-                    h.id, client=self.client, if_match=r.headers["etag"]
+                update_account.sync_detailed(
+                    aid, client=self.client, body=body, if_match=r.headers["etag"]
                 ),
-                f"delete the opening balance {describe(h.t)}",
+                f"opening balances of {account}",
             )
         if fit.reopen:
             etag = self._settlement_etag(fit.reopen)
@@ -174,7 +229,36 @@ class Writer:
                 f"close {fit.reopen}",
             )
 
-    def _reference_data(self, plan: Plan) -> None:
+    def _reconciliation(self, t: PlanTransaction, plan: Plan) -> UUID:
+        """A balance check with what the account held that day, reconciled.
+        Returns the adjustment's ID."""
+        account, commodity = key = adjusted(t)
+        held = balances(x for x in plan.transactions if x.date <= t.date)[key]
+        body = NewBalanceCheck(
+            account_id=self.accounts[account],
+            commodity_id=self.commodities[commodity],
+            date=t.date,
+            amount=self._shown(account, held),
+            reconcile=Reconcile(difference=self._shown(account, -balances([t])[key])),
+        )
+        r = create_check.sync_detailed(client=self.client, body=body)
+        where = f"reconciliation of {account} on {t.date}"
+        _created(r, where)
+        assert r.parsed is not None and not isinstance(r.parsed, Problem)
+        tid = UUID(str(r.parsed.reconciled[0].transaction_id))
+
+        # Its words and Firefly ID, as any transaction keeps them.
+        now = get_transaction.sync_detailed(tid, client=self.client)
+        _ok(now, where)
+        _ok(
+            replace_transaction.sync_detailed(
+                tid, client=self.client, body=self._body(t), if_match=now.headers["etag"]
+            ),
+            where,
+        )
+        return tid
+
+    def _reference_data(self, plan: Plan, openings: list[PlanTransaction]) -> None:
         c = self.client
         m = self.m
         kinds = [(m.household, PartyKind.HOUSEHOLD)]
@@ -211,6 +295,7 @@ class Writer:
                     if limit
                     else UNSET
                 ),
+                opening_balances=[self._opening(t) for t in openings if adjusted(t)[0] == a.key],
             )
             r = create_account.sync_detailed(client=c, body=body)
             self.accounts[a.key] = _created(r, f"account {a.key}")
@@ -246,7 +331,7 @@ class Writer:
             self.batches[label] = _created(r, f"import batch {label!r}")
         return self.batches[label]
 
-    def _transaction(self, t: PlanTransaction) -> UUID:
+    def _body(self, t: PlanTransaction) -> NewTransaction:
         splits = [
             NewSplit(
                 from_=self._leg(s.from_),
@@ -257,16 +342,20 @@ class Writer:
             )
             for s in t.splits
         ]
-        body = NewTransaction(
+        ids = [i for i in (t.firefly_id, *t.also) if i]
+        return NewTransaction(
             date=t.date,
             description=t.description,
             splits=splits,
             notes=t.notes if t.notes else UNSET,
             tags=t.tags,
-            external_refs=(
-                [ExternalRef(source=FIREFLY, ref=t.firefly_id)] if t.firefly_id else UNSET
-            ),
-            import_batch_id=self._batch(t.import_batch or f"Migrated from {FIREFLY} {self.m.year}"),
+            external_refs=[ExternalRef(source=FIREFLY, ref=i) for i in ids],
+        )
+
+    def _transaction(self, t: PlanTransaction) -> UUID:
+        body = self._body(t)
+        body.import_batch_id = self._batch(
+            t.import_batch or f"Migrated from {FIREFLY} {self.m.year}"
         )
         r = create_transaction.sync_detailed(client=self.client, body=body)
         where = f"Firefly transaction {t.firefly_id}" if t.firefly_id else t.description

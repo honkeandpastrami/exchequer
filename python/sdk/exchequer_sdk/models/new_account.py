@@ -11,6 +11,7 @@ from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.credit_limit import CreditLimit
+    from ..models.opening_balance import OpeningBalance
 
 
 T = TypeVar("T", bound="NewAccount")
@@ -27,6 +28,7 @@ class NewAccount:
         credit_limit (CreditLimit | None | Unset):
         liquid (bool | None | Unset): Defaults to `false` for brokerage accounts, `true` otherwise. A
             mortgage is never liquid.
+        opening_balances (list[OpeningBalance] | Unset): What it held when tracking it started, one per commodity.
     """
 
     kind: AccountKind
@@ -35,6 +37,7 @@ class NewAccount:
     archived: bool | Unset = UNSET
     credit_limit: CreditLimit | None | Unset = UNSET
     liquid: bool | None | Unset = UNSET
+    opening_balances: list[OpeningBalance] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.credit_limit import CreditLimit  # noqa: PLC0415
@@ -61,6 +64,13 @@ class NewAccount:
         else:
             liquid = self.liquid
 
+        opening_balances: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.opening_balances, Unset):
+            opening_balances = []
+            for opening_balances_item_data in self.opening_balances:
+                opening_balances_item = opening_balances_item_data.to_dict()
+                opening_balances.append(opening_balances_item)
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -76,12 +86,15 @@ class NewAccount:
             field_dict["credit_limit"] = credit_limit
         if liquid is not UNSET:
             field_dict["liquid"] = liquid
+        if opening_balances is not UNSET:
+            field_dict["opening_balances"] = opening_balances
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.credit_limit import CreditLimit  # noqa: PLC0415
+        from ..models.opening_balance import OpeningBalance  # noqa: PLC0415
 
         d = dict(src_dict)
         kind = AccountKind(d.pop("kind"))
@@ -118,6 +131,15 @@ class NewAccount:
 
         liquid = _parse_liquid(d.pop("liquid", UNSET))
 
+        _opening_balances = d.pop("opening_balances", UNSET)
+        opening_balances: list[OpeningBalance] | Unset = UNSET
+        if _opening_balances is not UNSET:
+            opening_balances = []
+            for opening_balances_item_data in _opening_balances:
+                opening_balances_item = OpeningBalance.from_dict(opening_balances_item_data)
+
+                opening_balances.append(opening_balances_item)
+
         new_account = cls(
             kind=kind,
             name=name,
@@ -125,6 +147,7 @@ class NewAccount:
             archived=archived,
             credit_limit=credit_limit,
             liquid=liquid,
+            opening_balances=opening_balances,
         )
 
         return new_account

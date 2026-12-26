@@ -34,7 +34,7 @@ use crate::auth::Principal;
 use crate::common::audit;
 use crate::conventions::{IfMatch, Page, etag};
 use crate::problem::{Json, Path, Problem, Query};
-use crate::transactions::{Leg, NewTransaction, batch_for, create_in, delete_one};
+use crate::transactions::{Leg, NewTransaction, batch_for, book, delete_one};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -60,6 +60,10 @@ pub struct NewBalanceCheck {
     /// As the bank shows it (owed amounts positive on cards and mortgages).
     #[schema(value_type = String, example = "1234.56")]
     amount: Amount,
+    /// Reconcile it at once, whatever may account for the difference: for a
+    /// reconciliation made elsewhere, such as in the system it's migrated
+    /// from. The difference is the check's own, `ledger − amount`.
+    reconcile: Option<Reconcile>,
 }
 
 /// The difference the user saw, so a ledger that moved since isn't
@@ -212,15 +216,15 @@ pub struct ListParams {
 // ------------------------------------------------------------- Helpers ----
 
 /// Banks show what's owed on these as positive.
-fn owed_positive(kind: &str) -> bool {
+pub(crate) fn owed_positive(kind: &str) -> bool {
     matches!(kind, "credit_card" | "mortgage")
 }
 
-fn shown(a: Amount, owed: bool) -> Amount {
+pub(crate) fn shown(a: Amount, owed: bool) -> Amount {
     if owed { -a } else { a }
 }
 
-fn scaled(a: Amount, scale: u32) -> Amount {
+pub(crate) fn scaled(a: Amount, scale: u32) -> Amount {
     let mut d = a.as_decimal();
     if d.is_zero() {
         d = rust_decimal::Decimal::ZERO;
@@ -448,6 +452,56 @@ async fn output(
     })
 }
 
+/// The days of the account's resolved checks in the commodity.
+pub(crate) async fn resolved_days(
+    db: &mut PgConnection,
+    account: Uuid,
+    commodity: Uuid,
+) -> Result<Vec<Date>, Problem> {
+    Ok(history(db, account, commodity)
+        .await?
+        .into_iter()
+        .filter(|s| s.status.verified())
+        .map(|s| s.date)
+        .collect())
+}
+
+/// Books an adjustment with *Reconciliation* for the check's `difference`,
+/// on its day. Refused if the difference is another, or if a later check is
+/// resolved.
+async fn settle(
+    db: &mut PgConnection,
+    principal: Principal,
+    row: &CheckRow,
+    history: &[Standing],
+    now: Amount,
+    seen: Amount,
+) -> Result<(), Problem> {
+    if now != seen {
+        return Err(Problem::conflict(format!("the difference is now {now}")));
+    }
+    if history
+        .iter()
+        .any(|s| s.date > row.date && s.status.verified())
+    {
+        return Err(Problem::conflict(
+            "a later check of this account is resolved; reconciling would break it",
+        ));
+    }
+    let reconciliation = store::counterparties::reconciliation(&mut *db)
+        .await?
+        .ok_or_else(Problem::internal)?;
+    // What the ledger is missing, in its own sign.
+    let missing = Amount::from_decimal(row.balance)
+        .checked_sub(Amount::from_decimal(row.ledger))
+        .map_err(|_| Problem::internal())?;
+    let ours = Leg::new(Some(row.account_id), None, row.commodity_id, missing);
+    let adjustment = NewTransaction::adjustment(row.date, "Reconciliation", ours, reconciliation);
+    let batch = batch_for(&mut *db, principal, None).await?;
+    book(db, principal, adjustment, batch).await?;
+    Ok(())
+}
+
 async fn one(db: &mut PgConnection, id: Uuid) -> Result<CheckRow, Problem> {
     store::balance_checks::list(&mut *db, Some(id), None, None, None, 1)
         .await?
@@ -525,7 +579,7 @@ async fn get(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Resp
 #[utoipa::path(post, path = "/balance-checks", tag = "balance-checks", security(("bearer" = [])),
     request_body = NewBalanceCheck,
     responses((status = CREATED, body = BalanceCheck, headers(("ETag" = String), ("Location" = String))),
-              (status = CONFLICT, description = "No commodity given and no USD commodity", body = Problem, content_type = "application/problem+json"),
+              (status = CONFLICT, description = "No commodity given and no USD commodity; or, reconciling, the difference is another, a later check is resolved, or the month is closed", body = Problem, content_type = "application/problem+json"),
               (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
 async fn create(
     State(state): State<AppState>,
@@ -572,7 +626,14 @@ async fn create(
     .await?;
     let row = one(&mut tx, id).await?;
     let h = history(&mut tx, row.account_id, row.commodity_id).await?;
-    let check = output(&mut tx, row, &h, true).await?;
+    let mut check = output(&mut tx, row.clone(), &h, true).await?;
+    if let Some(r) = req.reconcile {
+        if check.status == CheckStatus::Matches {
+            return Err(Problem::conflict("the check matches: nothing to reconcile"));
+        }
+        settle(&mut tx, principal, &row, &h, check.difference, r.difference).await?;
+        check = settled(&mut tx, id).await?;
+    }
     let mut logged = check.clone();
     logged.candidates = None;
     audit(
@@ -784,36 +845,15 @@ async fn reconcile(
     if before.status != CheckStatus::Open {
         return Err(Problem::conflict("only an open check can be reconciled"));
     }
-    if before.difference != req.difference {
-        return Err(Problem::conflict(format!(
-            "the difference is now {}",
-            before.difference
-        )));
-    }
-    if h.iter().any(|s| s.date > row.date && s.status.verified()) {
-        return Err(Problem::conflict(
-            "a later check of this account is resolved; reconciling would break it",
-        ));
-    }
-    let reconciliation = store::counterparties::reconciliation(&mut *tx)
-        .await?
-        .ok_or_else(Problem::internal)?;
-    // What the ledger is missing, in its own sign.
-    let missing = Amount::from_decimal(row.balance)
-        .checked_sub(Amount::from_decimal(row.ledger))
-        .map_err(|_| Problem::internal())?;
-    let size = Amount::from_decimal(missing.as_decimal().abs());
-    let ours = Leg::new(Some(row.account_id), None, row.commodity_id, size);
-    let theirs = Leg::new(None, Some(reconciliation), row.commodity_id, size);
-    let (from, to) = if !missing.is_positive() {
-        (ours, theirs)
-    } else {
-        (theirs, ours)
-    };
-    let adjustment =
-        NewTransaction::single(row.date, "Reconciliation".to_owned(), from, to, None, None);
-    let batch = batch_for(&mut tx, principal, None).await?;
-    create_in(&mut tx, principal, adjustment, batch).await?;
+    settle(
+        &mut tx,
+        principal,
+        &row,
+        &h,
+        before.difference,
+        req.difference,
+    )
+    .await?;
     let after = settled(&mut tx, id).await?;
     tx.commit().await?;
     Ok(axum::Json(after))

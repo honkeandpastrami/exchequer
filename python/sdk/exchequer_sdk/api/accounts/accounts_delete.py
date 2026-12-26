@@ -71,7 +71,7 @@ def sync_detailed(
     client: AuthenticatedClient,
     if_match: str,
 ) -> Response[Any | Problem]:
-    """Delete a account nothing refers to.
+    """Delete an account nothing refers to; its opening balances go with it.
 
     Args:
         id (UUID):
@@ -103,7 +103,7 @@ def sync(
     client: AuthenticatedClient,
     if_match: str,
 ) -> Any | Problem | None:
-    """Delete a account nothing refers to.
+    """Delete an account nothing refers to; its opening balances go with it.
 
     Args:
         id (UUID):
@@ -130,7 +130,7 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
     if_match: str,
 ) -> Response[Any | Problem]:
-    """Delete a account nothing refers to.
+    """Delete an account nothing refers to; its opening balances go with it.
 
     Args:
         id (UUID):
@@ -160,7 +160,7 @@ async def asyncio(
     client: AuthenticatedClient,
     if_match: str,
 ) -> Any | Problem | None:
-    """Delete a account nothing refers to.
+    """Delete an account nothing refers to; its opening balances go with it.
 
     Args:
         id (UUID):

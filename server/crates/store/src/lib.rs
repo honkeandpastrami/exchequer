@@ -25,6 +25,7 @@ pub mod idempotency;
 pub mod import_batches;
 pub mod imports;
 pub mod installation;
+pub mod opening_balances;
 pub mod parties;
 pub mod prices;
 pub mod rules;

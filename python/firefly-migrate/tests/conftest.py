@@ -112,7 +112,7 @@ def journal(
     external_id: str | None = None,
 ) -> dict:
     """`source`/`destination`: a Firefly account ID (owned), or
-    "Expense:<name>", "Revenue:<name>", "Cash", "Initial". `budget` and
+    "Expense:<name>", "Revenue:<name>", "Cash", "Initial", "Reconcile". `budget` and
     `category`: by default, Shared and Groceries on income and expenses
     (every one says who it's for and what it was) and none on transfers."""
     if budget == "":
@@ -127,6 +127,8 @@ def journal(
             return "900", "Cash account", "Cash account"
         if x == "Initial":
             return "901", "Initial balance account", "Initial balance"
+        if x == "Reconcile":
+            return "902", "Reconciliation account", "Reconciliation"
         kind, name = x.split(":")
         return str(1000 + sum(map(ord, name))), f"{kind} account", name
 

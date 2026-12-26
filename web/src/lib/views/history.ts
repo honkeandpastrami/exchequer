@@ -1,6 +1,6 @@
 // The History page (design §3.1): each recent operation that deleted
-// something or edited a transaction, as one row like a transaction's
-// (docs/ux.md §5): what it was about, its amount, a status saying what
+// something or edited a transaction or an opening balance, as one row like a
+// transaction's (docs/ux.md §5): what it was about, its amount, a status saying what
 // happened, and only the values that tell it apart.
 
 import type { Schemas } from '../api/client';
@@ -140,6 +140,25 @@ export function differences(before: Snapshot, after: Snapshot, ref: Reference): 
 	return out;
 }
 
+/** An account's opening balances that changed, by commodity. */
+function openingChanges(before: Snapshot, after: Snapshot, ref: Reference): Value[] {
+	const by = (s: Snapshot) =>
+		new Map(
+			((s.opening_balances as Schemas['OpeningBalance'][] | undefined) ?? []).map((o) => [
+				o.commodity_id,
+				`${formatAmount(o.amount)} ${ref.commodities.get(o.commodity_id)?.code ?? '?'} on ${dayName(o.date)}`
+			])
+		);
+	const [a, b] = [by(before), by(after)];
+	return [...new Set([...a.keys(), ...b.keys()])]
+		.filter((id) => a.get(id) !== b.get(id))
+		.map((id) => ({
+			name: 'Opening balance',
+			from: a.get(id) ?? 'none',
+			value: b.get(id) ?? 'none'
+		}));
+}
+
 /** `Mar 2, 2026 – Mar 30, 2026`, or one day. */
 const span = (a: string, b: string) => (a === b ? dayName(a) : `${dayName(a)} – ${dayName(b)}`);
 
@@ -235,6 +254,18 @@ export function rowOf(op: Operation, ref: Reference): Row {
 	}
 	const account = c.find((x) => x.action === 'update' && x.entity === 'account');
 	if (account && c.length === 1) {
+		const values = openingChanges(snap(account.before), snap(account.after), ref);
+		if (values.length)
+			return {
+				date,
+				title: entityLabel('account', snap(account.after), ref),
+				noun: noun('account'),
+				amount: [],
+				tone: tone(op.undoes ? 'ok' : 'open'),
+				words: op.undoes ? 'Edit undone' : 'Edited',
+				by,
+				values
+			};
 		return {
 			date,
 			title: entityLabel('account', snap(account.after), ref),

@@ -6,11 +6,18 @@
 	import { accountNumbers, accounts } from '#lib/api/resources.ts';
 	import Amount from '#lib/components/Amount.svelte';
 	import Failure from '#lib/components/Failure.svelte';
+	import OpeningBalances from '#lib/components/OpeningBalances.svelte';
 	import RowForm from '#lib/components/RowForm.svelte';
 	import { accountKinds, partyKinds, rank } from '#lib/labels.ts';
 	import type { Reference } from '#lib/reference.ts';
 	import { referenceState } from '#lib/reference-state.svelte.ts';
 	import { cleanQuantity } from '#lib/views/editor.ts';
+	import {
+		openingBalances,
+		openingDrafts,
+		openingIssues,
+		type OpeningDraft
+	} from '#lib/views/opening-balances.ts';
 
 	type Kind = Schemas['AccountKind'];
 	/** An account's open form. */
@@ -25,13 +32,17 @@
 		limitCommodity: string;
 		numbers: Schemas['Number'][];
 		newNumber: string;
+		openings: OpeningDraft[];
+		/** The opening balances as read, to save them only if they changed. */
+		opened: string;
 	};
 
 	const { state: s, reload } = referenceState();
 	let showArchived = $state(false);
 	let editing: Edit | null = $state(null);
 	/** The form at the top: a new account. */
-	let fresh: { name: string; owner: string; kind: Kind } | null = $state(null);
+	let fresh: { name: string; owner: string; kind: Kind; openings: OpeningDraft[] } | null =
+		$state(null);
 	let failure: unknown = $state(null);
 	let busy = $state(false);
 
@@ -58,6 +69,17 @@
 
 	const household = (r: Reference) => usd(r)?.id ?? '';
 
+	const owed = (k: Kind) => k === 'credit_card' || k === 'mortgage';
+	const drafts = (list: Schemas['OpeningBalance'][], r: Reference) =>
+		openingDrafts(list, household(r) || ([...r.commodities.keys()][0] ?? ''));
+	/** What the form points out on Save. */
+	let issues: string[] = $state([]);
+	/** Whether the opening balances can be saved. */
+	function settled(openings: OpeningDraft[]) {
+		issues = s.ref ? openingIssues(openings, s.ref) : [];
+		return !issues.length;
+	}
+
 	async function run(action: () => Promise<unknown>) {
 		busy = true;
 		failure = null;
@@ -81,6 +103,7 @@
 		failure = null;
 		try {
 			const { item, etag } = await accounts.read(a.id);
+			issues = [];
 			editing = {
 				id: a.id,
 				etag,
@@ -91,17 +114,19 @@
 				limit: item.credit_limit?.quantity ?? '',
 				limitCommodity: item.credit_limit?.commodity_id ?? household(r),
 				numbers: item.numbers,
-				newNumber: ''
+				newNumber: '',
+				openings: drafts(item.opening_balances, r),
+				opened: JSON.stringify(item.opening_balances)
 			};
 		} catch (e) {
 			failure = e;
 		}
 	}
 
-	const save = () =>
-		run(async () => {
-			if (!editing) return;
-			const e = editing;
+	const save = () => {
+		if (!editing || !settled(editing.openings)) return;
+		const e = editing;
+		return run(async () => {
 			// Only a credit card has a limit; another kind clears it.
 			const limit = e.kind === 'credit_card' ? cleanQuantity(e.limit) : '';
 			await accounts.update(e.id, e.etag, {
@@ -110,9 +135,19 @@
 				// A mortgage is never liquid.
 				liquid: e.kind !== 'mortgage' && e.liquid,
 				archived: e.archived,
-				credit_limit: limit ? { commodity_id: e.limitCommodity, quantity: limit } : null
+				credit_limit: limit ? { commodity_id: e.limitCommodity, quantity: limit } : null,
+				...changedOpenings(e)
 			});
 		});
+	};
+
+	/** Left out when unchanged: a new kind alone doesn't touch them. */
+	function changedOpenings(e: Edit) {
+		const now = openingBalances(e.openings);
+		const key = (o: Schemas['OpeningBalance']) => `${o.commodity_id} ${o.date} ${o.amount}`;
+		const was = (JSON.parse(e.opened) as Schemas['OpeningBalance'][]).map(key).sort();
+		return now.map(key).sort().join() === was.join() ? {} : { opening_balances: now };
+	}
 
 	/** Number changes apply at once, not on Save. */
 	async function changeNumbers(
@@ -147,11 +182,18 @@
 		await run(() => accounts.remove(a.id, etag));
 	}
 
-	const add = () =>
-		run(async () => {
-			if (!fresh) return;
-			await accounts.create({ name: fresh.name.trim(), owner_id: fresh.owner, kind: fresh.kind });
-		});
+	const add = () => {
+		if (!fresh || !settled(fresh.openings)) return;
+		const f = fresh;
+		return run(() =>
+			accounts.create({
+				name: f.name.trim(),
+				owner_id: f.owner,
+				kind: f.kind,
+				opening_balances: openingBalances(f.openings)
+			})
+		);
+	};
 </script>
 
 <div class="heading">
@@ -160,8 +202,10 @@
 		type="button"
 		disabled={!s.ref || !!fresh}
 		onclick={() => {
+			if (!s.ref) return;
 			failure = null;
-			fresh = { name: '', owner: '', kind: 'checking' };
+			issues = [];
+			fresh = { name: '', owner: '', kind: 'checking', openings: drafts([], s.ref) };
 		}}
 	>
 		Add account
@@ -180,7 +224,14 @@
 	{#if fresh}
 		{@const f = fresh}
 		<div class="adding">
-			<RowForm label="Add account" {busy} {failure} onsave={add} oncancel={() => (fresh = null)}>
+			<RowForm
+				label="Add account"
+				{busy}
+				{issues}
+				{failure}
+				onsave={add}
+				oncancel={() => (fresh = null)}
+			>
 				<div class="fields">
 					<label class="field grow">
 						<span>Name</span>
@@ -202,6 +253,9 @@
 							{#each kindList as [k, label] (k)}<option value={k}>{label}</option>{/each}
 						</select>
 					</label>
+				</div>
+				<div class="fields">
+					<OpeningBalances bind:drafts={f.openings} {commodities} owed={owed(f.kind)} />
 				</div>
 			</RowForm>
 		</div>
@@ -267,6 +321,7 @@
 									<RowForm
 										label="Edit {a.name}"
 										{busy}
+										{issues}
 										{failure}
 										onsave={save}
 										oncancel={() => (editing = null)}
@@ -316,6 +371,9 @@
 											<label class="check">
 												<input type="checkbox" bind:checked={e.archived} /> Archived
 											</label>
+										</div>
+										<div class="fields">
+											<OpeningBalances bind:drafts={e.openings} {commodities} owed={owed(e.kind)} />
 										</div>
 										<!-- Numbers change at once, not on Save. -->
 										<div class="fields">

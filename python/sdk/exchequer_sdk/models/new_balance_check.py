@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Mapping
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 from uuid import UUID
 
 from attrs import define as _attrs_define
 
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.reconcile import Reconcile
+
 
 T = TypeVar("T", bound="NewBalanceCheck")
 
@@ -20,14 +24,18 @@ class NewBalanceCheck:
         amount (str): As the bank shows it (owed amounts positive on cards and mortgages). Example: 1234.56.
         commodity_id (None | Unset | UUID): Default: USD.
         date (datetime.date | None | Unset): Default: today in the server's time zone.
+        reconcile (None | Reconcile | Unset):
     """
 
     account_id: UUID
     amount: str
     commodity_id: None | Unset | UUID = UNSET
     date: datetime.date | None | Unset = UNSET
+    reconcile: None | Reconcile | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.reconcile import Reconcile  # noqa: PLC0415
+
         account_id = str(self.account_id)
 
         amount = self.amount
@@ -48,6 +56,14 @@ class NewBalanceCheck:
         else:
             date = self.date
 
+        reconcile: dict[str, Any] | None | Unset
+        if isinstance(self.reconcile, Unset):
+            reconcile = UNSET
+        elif isinstance(self.reconcile, Reconcile):
+            reconcile = self.reconcile.to_dict()
+        else:
+            reconcile = self.reconcile
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -60,11 +76,15 @@ class NewBalanceCheck:
             field_dict["commodity_id"] = commodity_id
         if date is not UNSET:
             field_dict["date"] = date
+        if reconcile is not UNSET:
+            field_dict["reconcile"] = reconcile
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.reconcile import Reconcile  # noqa: PLC0415
+
         d = dict(src_dict)
         account_id = UUID(d.pop("account_id"))
 
@@ -104,11 +124,29 @@ class NewBalanceCheck:
 
         date = _parse_date(d.pop("date", UNSET))
 
+        def _parse_reconcile(data: object) -> None | Reconcile | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                reconcile_type_0 = Reconcile.from_dict(data)
+
+                return reconcile_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | Reconcile | Unset, data)
+
+        reconcile = _parse_reconcile(d.pop("reconcile", UNSET))
+
         new_balance_check = cls(
             account_id=account_id,
             amount=amount,
             commodity_id=commodity_id,
             date=date,
+            reconcile=reconcile,
         )
 
         return new_balance_check

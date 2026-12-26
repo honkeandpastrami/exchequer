@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from typing import Any
@@ -57,7 +57,10 @@ class Transaction:
     splits: list[Split]
     notes: str | None = None
     tags: list[str] = field(default_factory=list)
-    firefly_id: str | None = None  # the group ID; None for opening balances
+    # The group ID; None for the opening balances that sum up earlier years.
+    firefly_id: str | None = None
+    # A reconciliation's other group IDs: a day's are one.
+    also: list[str] = field(default_factory=list)
     # The import tag it came in with in Firefly, if any: its import batch.
     import_batch: str | None = None
     # (account, row ID) for each bank row it was imported from: the journals'
@@ -510,6 +513,99 @@ class _Builder:
         )
 
 
+Key = tuple[str, str]  # account, commodity
+
+
+def is_adjustment(t: Transaction, system: str) -> bool:
+    """Whether all of it is an adjustment with this built-in."""
+    return all(system in (s.from_.system, s.to.system) for s in t.splits)
+
+
+def adjustment(
+    day: date, description: str, key: Key, quantity: Decimal, system: str
+) -> Transaction:
+    """`quantity` (signed) added to an account by a built-in counterparty."""
+    theirs = Leg(key[1], abs(quantity), system=system)
+    ours = Leg(key[1], abs(quantity), account=key[0])
+    split = Split(from_=theirs, to=ours) if quantity > 0 else Split(from_=ours, to=theirs)
+    return Transaction(date=day, description=description, splits=[split])
+
+
+def _postings(s: Split) -> list[tuple[Key, Decimal]]:
+    out = []
+    if s.from_.account:
+        out.append(((s.from_.account, s.from_.commodity), -s.from_.quantity))
+    if s.to.account:
+        out.append(((s.to.account, s.to.commodity), s.to.quantity))
+    return out
+
+
+def _settle_adjustments(
+    transactions: list[Transaction], before: set[Key], report: Report
+) -> tuple[list[Transaction], list[Transaction]]:
+    """Exchequer sets an opening balance on its account, one per commodity,
+    not later than its first transaction, and reconciles only from a balance
+    check. So of the year's adjustments: the first opening balance in a
+    commodity, if nothing on the account came before it, is the account's;
+    the others are reconciliations, one per account, commodity and day.
+    Returns (everything else, those). `before`: what moved before the year."""
+    rest: list[Transaction] = []
+    found: list[tuple[Transaction, Split]] = []
+    # Each account's first movement that isn't its opening balance.
+    first = {account: date.min for account, _ in before}
+    for t in transactions:
+        for s in t.splits:
+            if OPENING_BALANCES not in (s.from_.system, s.to.system):
+                for (account, _), _ in _postings(s):
+                    first[account] = min(first.get(account, t.date), t.date)
+        own = [s for s in t.splits if {s.from_.system, s.to.system} & ADJUSTMENTS]
+        found += [(t, s) for s in own]
+        if len(own) < len(t.splits):
+            if own:  # labels are by split: none are missing on an adjustment
+                index = {
+                    i: n for n, i in enumerate(i for i, s in enumerate(t.splits) if s not in own)
+                }
+                t.missing = [(index[i], label, why) for i, label, why in t.missing]
+                t.splits = [s for s in t.splits if s not in own]
+            rest.append(t)
+
+    kept = {t.firefly_id for t in rest}
+    openings: dict[Key, Transaction] = {}
+    reconciliations: dict[tuple[Key, date], Transaction] = {}
+    sums: dict[tuple[Key, date], Decimal] = defaultdict(Decimal)
+    for t, s in sorted(found, key=lambda x: x[0].date):
+        [(key, quantity)] = _postings(s)
+        ref = t.firefly_id if t.firefly_id not in kept else None
+        kept.add(ref)  # an ID names one transaction
+        opens = OPENING_BALANCES in (s.from_.system, s.to.system)
+        if opens and key not in openings and t.date <= first.get(key[0], t.date):
+            o = adjustment(t.date, "Opening balance", key, quantity, OPENING_BALANCES)
+            o.firefly_id = t.firefly_id
+            openings[key] = o
+            continue
+        if opens:
+            report.counts["later opening balances, now reconciliations"] += 1
+            first.setdefault(key[0], t.date)
+        at = (key, t.date)
+        sums[at] += quantity
+        r = reconciliations.setdefault(at, replace(t, firefly_id=None, splits=[], fingerprints=[]))
+        if ref and r.firefly_id:
+            r.also.append(ref)
+        r.firefly_id = r.firefly_id or ref
+        r.fingerprints += [f for f in t.fingerprints if f[0] == key[0] and f not in r.fingerprints]
+        r.tags = sorted({*r.tags, *t.tags})
+        if t.notes and t.notes not in (r.notes or ""):
+            r.notes = "\n\n".join(x for x in (r.notes, t.notes) if x)
+    settled = list(openings.values())
+    for (key, day), quantity in sums.items():
+        if quantity:
+            r = reconciliations[(key, day)]
+            r.splits = adjustment(day, r.description, key, quantity, RECONCILIATION).splits
+            settled.append(r)
+    report.counts["reconciliations"] = len(settled) - len(openings)
+    return rest, settled
+
+
 class _Skip(Exception):
     """A Firefly transaction that can't be migrated; reported as an error."""
 
@@ -570,7 +666,9 @@ def plan(
                     opening[(s.to.account, s.to.commodity)] += s.to.quantity
         else:
             transactions.append(t)
+    transactions, settled = _settle_adjustments(transactions, set(opening), report)
     report.counts["transactions"] = len(transactions)
+    transactions += settled
     report.counts["transactions decided in the mapping"] = len(b.overridden)
     for ref in sorted(set(m.overrides) - b.overridden, key=int):
         report.errors.append(
@@ -598,16 +696,16 @@ def plan(
         name: n for name, n in account_numbers(m, accounts, report).items() if name in limits
     }
 
-    # One opening-balance transaction per account and commodity (§11).
-    openings = []
-    for (account, commodity), balance in sorted(opening.items()):
-        if balance == 0 or account in skipped:
-            continue
-        system = Leg(commodity=commodity, quantity=abs(balance), system=OPENING_BALANCES)
-        mine = Leg(commodity=commodity, quantity=abs(balance), account=account)
-        split = Split(from_=system, to=mine) if balance > 0 else Split(from_=mine, to=system)
-        openings.append(Transaction(date=m.start, description="Opening balance", splits=[split]))
-    report.counts["opening balances"] = len(openings)
+    # What earlier years left, one opening balance per account and commodity
+    # (§11).
+    openings = [
+        adjustment(m.start, "Opening balance", key, balance, OPENING_BALANCES)
+        for key, balance in sorted(opening.items())
+        if balance != 0 and key[0] not in skipped
+    ]
+    report.counts["opening balances"] = len(openings) + sum(
+        is_adjustment(t, OPENING_BALANCES) for t in settled
+    )
 
     spellings = {key: c.most_common(1)[0][0] for key, c in b.counterparty_spellings.items()}
     merged = sum(1 for c in b.counterparty_spellings.values() if len(c) > 1)
