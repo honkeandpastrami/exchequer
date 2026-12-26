@@ -405,7 +405,8 @@ async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Delete a passkey; it stops working at once.
+/// Delete a passkey: it stops working at once, and every session it signed
+/// in or approved ends.
 #[utoipa::path(
     delete,
     path = "/passkeys/{id}",
@@ -424,7 +425,12 @@ async fn remove_passkey(
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, Problem> {
     let mut tx = state.pool.begin().await?;
-    let before = store::users::delete_passkey(&mut *tx, PasskeyId::from_uuid(id))
+    let passkey = PasskeyId::from_uuid(id);
+    store::users::lock_passkey(&mut tx, passkey).await?;
+    for token in store::tokens::of_passkey(&mut *tx, passkey).await? {
+        crate::tokens::revoke(&mut tx, principal.actor(), token).await?;
+    }
+    let before = store::users::delete_passkey(&mut *tx, passkey)
         .await?
         .ok_or_else(Problem::not_found)?;
     audit::record(

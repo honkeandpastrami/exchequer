@@ -437,8 +437,22 @@ async fn an_invite_only_adds_a_passkey(pool: PgPool) {
     assert_eq!(me(&pool, &old).await.status, StatusCode::OK);
     token(&sign_in(&pool, &mut lost).await);
 
-    // Signed in with the new one, they delete the old one and sign out what
-    // it signed in.
+    // Signed in with the new one, they delete the old one: what it signed in
+    // ends, and the rest doesn't.
+    let list = async || {
+        let r = call(&pool, "GET", "/api/v1/sessions")
+            .token(&new)
+            .send()
+            .await;
+        let of = |s: &Value| s["passkey_id"].clone();
+        r.body
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(of)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(list().await.len(), 3);
     let r = call(
         &pool,
         "DELETE",
@@ -448,29 +462,7 @@ async fn an_invite_only_adds_a_passkey(pool: PgPool) {
     .send()
     .await;
     assert_eq!(r.status, StatusCode::NO_CONTENT);
-    let sessions = call(&pool, "GET", "/api/v1/sessions")
-        .token(&new)
-        .send()
-        .await;
-    let olds: Vec<_> = sessions
-        .body
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|s| s["signed_in_with"].is_null())
-        .collect();
-    assert_eq!(olds.len(), 2, "the passkey's gone: {}", sessions.body);
-    for s in olds {
-        let r = call(
-            &pool,
-            "DELETE",
-            format!("/api/v1/sessions/{}", s["id"].as_str().unwrap()),
-        )
-        .token(&new)
-        .send()
-        .await;
-        assert_eq!(r.status, StatusCode::NO_CONTENT);
-    }
+    assert_eq!(list().await, [passkeys[1]["id"].clone()]);
     assert_eq!(me(&pool, &old).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(me(&pool, &new).await.status, StatusCode::OK);
     assert_eq!(

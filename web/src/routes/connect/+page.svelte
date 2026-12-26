@@ -21,6 +21,7 @@
 	let answered = $state(false);
 	let failure: unknown = $state(null);
 
+	const me = api.GET('/api/v1/me').then(ok);
 	const agent = $derived(api.POST('/api/v1/agents/check', { body: request }).then(ok));
 
 	/** Back to the agent, with the answer. */
@@ -42,23 +43,25 @@
 	}
 </script>
 
-<h1>Connect an AI agent</h1>
-{#await agent}
+<h1>Authorize access</h1>
+{#await Promise.all([agent, me])}
 	<p class="muted">Loading…</p>
-{:then a}
+{:then [a, m]}
 	{#if answered}
 		<p>The answer was sent to <strong>{a.name}</strong>. You can close this page.</p>
 	{:else}
-		<p><strong>{a.name}</strong> ({a.host}) is asking to use Exchequer as you.</p>
+		<p>
+			<strong>{a.name}</strong> ({a.host}) requests access to Exchequer for
+			<strong>{m.user?.name}</strong>.
+		</p>
 		<ul>
-			<li>It can read everything in the ledger. It can’t edit, delete or commit anything.</li>
-			<li>Later releases may let it prepare things for review, such as an import.</li>
-			<li>What it reads is sent to the AI provider behind it.</li>
+			<li>Access is through MCP: it reads all data in the ledger, and can’t change any.</li>
+			<li>The data it reads leaves this server.</li>
 			<li>
-				Its access ends after {a.idle_days} days without use, or when it’s signed out in Setup → Security.
+				Access ends after {a.idle_days} days without use, or by signing it out in Setup → Security.
 			</li>
 			{#if a.local}
-				<li>The request comes from a program on this computer. Its name can’t be verified.</li>
+				<li>The request comes from this computer. The name can’t be verified.</li>
 			{:else}
 				<li>Approving opens <strong>{a.redirect_host}</strong>.</li>
 			{/if}

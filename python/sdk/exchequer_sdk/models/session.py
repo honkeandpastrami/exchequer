@@ -33,8 +33,10 @@ class Session:
             (`Exchequer-Host`).
         ip (None | str | Unset): The address its last request came from, as the reverse proxy reports
             it (`X-Forwarded-For`).
-        signed_in_with (None | str | Unset): The passkey's name, or the script's token's; none if the passkey was
-            deleted, or for a session older than this record.
+        passkey_id (None | Unset | UUID): The passkey a browser signed in with, or the CLI's or an agent's
+            approver did; none for a script's.
+        signed_in_with (None | str | Unset): The passkey's name, or the script's token's; none if the session is
+            older than this record.
         user_id (None | Unset | UUID):
     """
 
@@ -48,6 +50,7 @@ class Session:
     client: None | str | Unset = UNSET
     host: None | str | Unset = UNSET
     ip: None | str | Unset = UNSET
+    passkey_id: None | Unset | UUID = UNSET
     signed_in_with: None | str | Unset = UNSET
     user_id: None | Unset | UUID = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -89,6 +92,14 @@ class Session:
         else:
             ip = self.ip
 
+        passkey_id: None | str | Unset
+        if isinstance(self.passkey_id, Unset):
+            passkey_id = UNSET
+        elif isinstance(self.passkey_id, UUID):
+            passkey_id = str(self.passkey_id)
+        else:
+            passkey_id = self.passkey_id
+
         signed_in_with: None | str | Unset
         if isinstance(self.signed_in_with, Unset):
             signed_in_with = UNSET
@@ -123,6 +134,8 @@ class Session:
             field_dict["host"] = host
         if ip is not UNSET:
             field_dict["ip"] = ip
+        if passkey_id is not UNSET:
+            field_dict["passkey_id"] = passkey_id
         if signed_in_with is not UNSET:
             field_dict["signed_in_with"] = signed_in_with
         if user_id is not UNSET:
@@ -181,6 +194,23 @@ class Session:
 
         ip = _parse_ip(d.pop("ip", UNSET))
 
+        def _parse_passkey_id(data: object) -> None | Unset | UUID:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, str):
+                    raise TypeError()
+                passkey_id_type_0 = UUID(data)
+
+                return passkey_id_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | Unset | UUID, data)
+
+        passkey_id = _parse_passkey_id(d.pop("passkey_id", UNSET))
+
         def _parse_signed_in_with(data: object) -> None | str | Unset:
             if data is None:
                 return data
@@ -218,6 +248,7 @@ class Session:
             client=client,
             host=host,
             ip=ip,
+            passkey_id=passkey_id,
             signed_in_with=signed_in_with,
             user_id=user_id,
         )

@@ -1,6 +1,6 @@
 <script lang="ts">
-	// Who can sign in and how (design §10): users, their passkeys, the
-	// sessions signed in (AI agents' too), and scripts' tokens. Rows and forms as in
+	// Who can reach the data and how (design §10): users, their passkeys and
+	// tokens, and the sessions those authorize. Rows and forms as in
 	// docs/ux.md §7: Add or Edit opens the row's form; what acts on an item
 	// is in its form.
 	import { goto } from '$app/navigation';
@@ -29,13 +29,6 @@
 		| { what: 'token'; form: TokenForm }
 		| null;
 
-	const KINDS: Record<Session['kind'], string> = {
-		browser: 'Browser',
-		cli: 'CLI',
-		script: 'Script',
-		agent: 'AI agent'
-	};
-
 	let users: User[] | null = $state(null);
 	let sessions: Session[] | null = $state(null);
 	let tokens: Token[] | null = $state(null);
@@ -46,14 +39,30 @@
 	let open = $state<Open>(null);
 	let failure: unknown = $state(null);
 	let busy = $state(false);
-	let everything = $state(false);
 
 	const passkeys = $derived.by((): Passkey[] =>
 		(users ?? []).flatMap((u) => u.passkeys.map((p) => ({ ...p, user: u })))
 	);
 	const working = (t: Token) => !t.revoked_at && new Date(t.expires_at) > new Date();
-	const shown = $derived.by(() => tokens?.filter((t) => everything || working(t)) ?? []);
+	const shown = $derived.by(() => tokens?.filter(working) ?? []);
 	const nameOf = (id: string | null | undefined) => users?.find((u) => u.id === id)?.name ?? null;
+	/** Enough of an ID to match a session to its passkey or token. */
+	const short = (id: string) => id.slice(-8);
+	/** Who acts in a session: a user, or what acts for them, as it calls itself. */
+	const delegate = (s: Session) =>
+		({ browser: null, cli: s.client ?? 'exchequer-cli', script: s.signed_in_with, agent: s.agent })[
+			s.kind
+		];
+	const who = (s: Session) =>
+		[delegate(s), nameOf(s.user_id) ?? 'nobody'].filter(Boolean).join(' for ');
+	/** The credential behind a session; none for one older than that record. */
+	const credential = (s: Session) =>
+		s.kind === 'script'
+			? `Token ${short(s.token_id)}`
+			: s.passkey_id
+				? `Passkey ${short(s.passkey_id)}`
+				: null;
+	const access = (s: Session) => (s.kind === 'agent' ? 'MCP' : 'API');
 	const userForm = $derived(open?.what === 'user' ? open.form : null);
 	const tokenForm = $derived(open?.what === 'token' ? open.form : null);
 
@@ -177,16 +186,20 @@
 	}
 
 	function removePasskey(p: Passkey) {
-		if (!confirm(`Delete ${p.user.name}’s passkey “${p.name}”? It stops working at once.`)) return;
+		const its = sessions?.filter((s) => s.passkey_id === p.id) ?? [];
+		const ending = its.length ? ` These sessions end: ${its.map(described).join('; ')}.` : '';
+		const here = its.some((s) => s.id === mine);
+		const yours = here ? ' One is this browser: you’ll be signed out.' : '';
+		if (!confirm(`Delete ${p.user.name}’s passkey “${p.name}”?${ending}${yours}`)) return;
 		run(async () => {
 			done(await api.DELETE('/api/v1/passkeys/{id}', { params: { path: { id: p.id } } }));
 			open = null;
+			if (here) signOut();
 		});
 	}
 
 	/** Who a session is and what it is, for a confirmation. */
-	const described = (s: Session) =>
-		[nameOf(s.user_id), KINDS[s.kind], s.agent, s.client, s.host].filter(Boolean).join(' · ');
+	const described = (s: Session) => [who(s), s.client, s.host].filter(Boolean).join(' · ');
 
 	function endSession(s: Session) {
 		const others = sessions?.filter((o) => o.token_id === s.token_id && o.id !== s.id) ?? [];
@@ -233,7 +246,7 @@
 	function revokeAll() {
 		if (
 			!confirm(
-				'Sign everyone out and revoke all tokens? Every browser, CLI, script and AI agent stops working, this browser too. Passkeys still sign in.'
+				'Sign everyone out and revoke all tokens? Every session ends, this browser’s too. Passkeys still sign in.'
 			)
 		)
 			return;
@@ -325,7 +338,7 @@
 
 {#snippet sessionFields(s: Session)}
 	<RowForm
-		label={`Edit session of ${nameOf(s.user_id) ?? 'nobody'}`}
+		label={`Edit session of ${who(s)}`}
 		{busy}
 		{failure}
 		onsave={() => show(null)}
@@ -337,8 +350,6 @@
 			</button>
 		{/snippet}
 		{#snippet facts()}
-			<span>{KINDS[s.kind]}</span>
-			{#if s.agent && s.client}<span>{s.client}</span>{/if}
 			<span>
 				IP {#if s.ip}{s.ip}{:else}<NoValue kind="unknown" />{/if}
 			</span>
@@ -376,7 +387,7 @@
 			</p>
 		{/if}
 		{#snippet actions()}
-			{#if t && working(t)}
+			{#if t}
 				<button type="button" class="quiet danger" onclick={() => revoke(t)} disabled={busy}>
 					Revoke
 				</button>
@@ -384,7 +395,6 @@
 		{/snippet}
 		{#snippet facts()}
 			{#if t}
-				{#if t.revoked_at}<span>Revoked {stampName(t.revoked_at)}</span>{/if}
 				<span>ID {t.id}</span>
 			{/if}
 		{/snippet}
@@ -440,12 +450,13 @@
 	<div class="card">
 		<table class="list">
 			<thead>
-				<tr><th>Passkey</th><th>User</th><th>Added</th><th>Last used</th><th></th></tr>
+				<tr><th>Passkey</th><th>ID</th><th>User</th><th>Added</th><th>Last used</th><th></th></tr>
 			</thead>
 			<tbody>
 				{#each passkeys as p (p.id)}
 					<tr>
 						<td>{p.name}</td>
+						<td>{short(p.id)}</td>
 						<td>{p.user.name}</td>
 						<td>{stampName(p.created_at)}</td>
 						<td>{@render dateOrNone(p.last_used_at)}</td>
@@ -460,60 +471,10 @@
 						</td>
 					</tr>
 					{#if open?.what === 'passkey' && open.id === p.id}
-						<tr class="open"><td colspan="5">{@render passkeyFields(p)}</td></tr>
+						<tr class="open"><td colspan="6">{@render passkeyFields(p)}</td></tr>
 					{/if}
 				{:else}
-					<tr><td colspan="5"><NoValue kind="none" /></td></tr>
-				{/each}
-			</tbody>
-		</table>
-	</div>
-
-	<h2>Sessions</h2>
-	<div class="card">
-		<table class="list wide">
-			<thead>
-				<tr>
-					<th>User</th><th>Signed in with</th><th>Started</th><th>Last used</th>
-					<th>Last used from</th><th>Expires</th><th></th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each sessions as s (s.id)}
-					<tr>
-						<td>
-							{nameOf(s.user_id)}{#if s.id === mine}<span class="muted aside">
-									(this browser)
-								</span>{/if}
-						</td>
-						<td>
-							{#if s.signed_in_with}{s.signed_in_with}{:else}<NoValue kind="unknown" />{/if}
-						</td>
-						<td>{stampName(s.started_at)}</td>
-						<td>{stampName(s.last_used_at)}</td>
-						<td>
-							{#if s.agent}
-								{s.agent}
-							{:else if s.client || s.host}
-								{[s.client, s.host].filter(Boolean).join(' · ')}
-							{:else}
-								<NoValue kind="unknown" />
-							{/if}
-						</td>
-						<td>{stampName(s.expires_at)}</td>
-						<td class="actions">
-							<button
-								class="link"
-								aria-expanded={open?.what === 'session' && open.id === s.id}
-								onclick={() => toggle('session', s.id)}
-							>
-								Edit
-							</button>
-						</td>
-					</tr>
-					{#if open?.what === 'session' && open.id === s.id}
-						<tr class="open"><td colspan="7">{@render sessionFields(s)}</td></tr>
-					{/if}
+					<tr><td colspan="6"><NoValue kind="none" /></td></tr>
 				{/each}
 			</tbody>
 		</table>
@@ -529,29 +490,29 @@
 			Add token
 		</button>
 	</div>
-	<label class="toggle">
-		<input type="checkbox" bind:checked={everything} /> Show revoked and expired
-	</label>
 	<div class="card">
 		<table class="list">
 			<thead>
 				<tr>
-					<th>Token</th><th>User</th><th>Created</th><th>Last used</th><th>Expires</th><th></th>
+					<th>Token</th><th>ID</th><th>User</th><th>Created</th><th>Last used</th><th>
+						Expires
+					</th><th></th>
 				</tr>
 			</thead>
 			<tbody>
 				{#if tokenForm && tokenForm.id === null}
-					<tr class="open"><td colspan="6">{@render tokenFields(tokenForm)}</td></tr>
+					<tr class="open"><td colspan="7">{@render tokenFields(tokenForm)}</td></tr>
 				{/if}
 				{#each shown as t (t.id)}
-					<tr class:muted={!working(t)}>
+					<tr>
 						<td>{t.name}</td>
+						<td>{short(t.id)}</td>
 						<td>
 							{#if nameOf(t.user_id)}{nameOf(t.user_id)}{:else}<NoValue kind="none" />{/if}
 						</td>
 						<td>{stampName(t.created_at)}</td>
 						<td>{@render dateOrNone(t.last_used_at)}</td>
-						<td>{t.revoked_at ? 'revoked' : stampName(t.expires_at)}</td>
+						<td>{stampName(t.expires_at)}</td>
 						<td class="actions">
 							<button
 								class="link"
@@ -563,10 +524,57 @@
 						</td>
 					</tr>
 					{#if tokenForm && tokenForm.id === t.id}
-						<tr class="open"><td colspan="6">{@render tokenFields(tokenForm, t)}</td></tr>
+						<tr class="open"><td colspan="7">{@render tokenFields(tokenForm, t)}</td></tr>
 					{/if}
 				{:else}
-					{#if !tokenForm}<tr><td colspan="6"><NoValue kind="none" /></td></tr>{/if}
+					{#if !tokenForm}<tr><td colspan="7"><NoValue kind="none" /></td></tr>{/if}
+				{/each}
+			</tbody>
+		</table>
+	</div>
+
+	<h2>Sessions</h2>
+	<div class="card">
+		<table class="list wide">
+			<thead>
+				<tr>
+					<th>Who</th><th>Authorized by</th><th>Access</th><th>Last used from</th>
+					<th>Started</th><th>Last used</th><th>Expires</th><th></th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each sessions as s (s.id)}
+					<tr>
+						<td>
+							{who(s)}{#if s.id === mine}<span class="muted aside"> (this browser) </span>{/if}
+						</td>
+						<td>
+							{#if credential(s)}{credential(s)}{:else}<NoValue kind="unknown" />{/if}
+						</td>
+						<td>{access(s)}</td>
+						<td>
+							{#if s.client || s.host}
+								{[s.client, s.host].filter(Boolean).join(' · ')}
+							{:else}
+								<NoValue kind="unknown" />
+							{/if}
+						</td>
+						<td>{stampName(s.started_at)}</td>
+						<td>{stampName(s.last_used_at)}</td>
+						<td>{stampName(s.expires_at)}</td>
+						<td class="actions">
+							<button
+								class="link"
+								aria-expanded={open?.what === 'session' && open.id === s.id}
+								onclick={() => toggle('session', s.id)}
+							>
+								Edit
+							</button>
+						</td>
+					</tr>
+					{#if open?.what === 'session' && open.id === s.id}
+						<tr class="open"><td colspan="8">{@render sessionFields(s)}</td></tr>
+					{/if}
 				{/each}
 			</tbody>
 		</table>
@@ -623,11 +631,6 @@
 	/* "(you)", "(this browser)": apart from the name before it. */
 	.aside {
 		margin-left: 0.3em;
-	}
-	.toggle {
-		display: block;
-		margin-bottom: var(--space-2);
-		font-size: var(--text-sm);
 	}
 	.secret {
 		overflow-wrap: anywhere;

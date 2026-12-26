@@ -67,8 +67,11 @@ pub struct Session {
     user_id: Option<Uuid>,
     /// An AI agent's name, as its site gives it.
     agent: Option<String>,
-    /// The passkey's name, or the script's token's; none if the passkey was
-    /// deleted, or for a session older than this record.
+    /// The passkey a browser signed in with, or the CLI's or an agent's
+    /// approver did; none for a script's.
+    passkey_id: Option<Uuid>,
+    /// The passkey's name, or the script's token's; none if the session is
+    /// older than this record.
     signed_in_with: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     started_at: OffsetDateTime,
@@ -97,6 +100,7 @@ impl From<SessionRow> for Session {
             kind: r.kind.into(),
             user_id: r.user_id.map(|u| *u.as_uuid()),
             agent: r.agent_name,
+            passkey_id: r.passkey_id.map(|p| *p.as_uuid()),
             signed_in_with: r.signed_in_with,
             started_at: r.started_at,
             last_used_at: r.last_used_at,

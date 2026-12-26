@@ -4227,7 +4227,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Delete a passkey; it stops working at once.",
+        "summary": "Delete a passkey: it stops working at once, and every session it signed\nin or approved ends.",
         "operationId": "users_remove_passkey",
         "parameters": [
           {
@@ -12214,12 +12214,20 @@
             "format": "date-time",
             "description": "To the minute."
           },
+          "passkey_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The passkey a browser signed in with, or the CLI's or an agent's\napprover did; none for a script's."
+          },
           "signed_in_with": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The passkey's name, or the script's token's; none if the passkey was\ndeleted, or for a session older than this record."
+            "description": "The passkey's name, or the script's token's; none if the session is\nolder than this record."
           },
           "started_at": {
             "type": "string",

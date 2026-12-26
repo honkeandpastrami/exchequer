@@ -236,6 +236,22 @@ pub async fn revoke_all_of(
     Ok(rows)
 }
 
+/// The tokens still working that the passkey signed in or approved.
+pub async fn of_passkey(
+    db: impl PgExecutor<'_>,
+    passkey: PasskeyId,
+) -> Result<Vec<TokenId>, sqlx::Error> {
+    let ids = sqlx::query_scalar!(
+        "SELECT id FROM api_token
+         WHERE passkey_id = $1 AND revoked_at IS NULL AND expires_at > now()
+         ORDER BY id",
+        passkey.as_uuid(),
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(ids.into_iter().map(TokenId::from_uuid).collect())
+}
+
 /// A client as it describes itself on a request.
 #[derive(Debug, Clone, Default)]
 pub struct Client {
@@ -254,6 +270,9 @@ pub struct SessionRow {
     pub token_id: TokenId,
     pub kind: Kind,
     pub user_id: Option<UserId>,
+    /// The passkey a browser signed in with, or the CLI's or an agent's
+    /// approver did.
+    pub passkey_id: Option<PasskeyId>,
     /// The passkey's name, or the script's token's.
     pub signed_in_with: Option<String>,
     /// An agent's name.
@@ -271,6 +290,7 @@ struct RawSession {
     token_id: Uuid,
     kind: String,
     user_id: Option<Uuid>,
+    passkey_id: Option<Uuid>,
     signed_in_with: Option<String>,
     agent_name: Option<String>,
     started_at: OffsetDateTime,
@@ -288,6 +308,7 @@ impl From<RawSession> for SessionRow {
             token_id: TokenId::from_uuid(r.token_id),
             kind: Kind::parse(&r.kind),
             user_id: r.user_id.map(UserId::from_uuid),
+            passkey_id: r.passkey_id.map(PasskeyId::from_uuid),
             signed_in_with: r.signed_in_with,
             agent_name: r.agent_name,
             started_at: r.started_at,
@@ -359,7 +380,7 @@ pub async fn session_used(
 pub async fn sessions(db: impl PgExecutor<'_>) -> Result<Vec<SessionRow>, sqlx::Error> {
     let rows = sqlx::query_as!(
         RawSession,
-        r#"SELECT s.id, s.token_id, t.kind, t.user_id,
+        r#"SELECT s.id, s.token_id, t.kind, t.user_id, t.passkey_id,
                   CASE WHEN t.kind = 'script' THEN t.name ELSE p.name END AS signed_in_with,
                   a.name AS "agent_name?",
                   CASE WHEN t.kind = 'script' THEN s.started_at ELSE t.created_at END
@@ -381,7 +402,7 @@ pub async fn sessions(db: impl PgExecutor<'_>) -> Result<Vec<SessionRow>, sqlx::
 pub async fn session(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<SessionRow>, sqlx::Error> {
     sqlx::query_as!(
         RawSession,
-        r#"SELECT s.id, s.token_id, t.kind, t.user_id,
+        r#"SELECT s.id, s.token_id, t.kind, t.user_id, t.passkey_id,
                   CASE WHEN t.kind = 'script' THEN t.name ELSE p.name END AS signed_in_with,
                   a.name AS "agent_name?",
                   CASE WHEN t.kind = 'script' THEN s.started_at ELSE t.created_at END

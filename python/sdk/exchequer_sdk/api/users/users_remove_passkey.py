@@ -60,7 +60,8 @@ def sync_detailed(
     *,
     client: AuthenticatedClient,
 ) -> Response[Any | Problem]:
-    """Delete a passkey; it stops working at once.
+    """Delete a passkey: it stops working at once, and every session it signed
+    in or approved ends.
 
     Args:
         id (UUID):
@@ -89,7 +90,8 @@ def sync(
     *,
     client: AuthenticatedClient,
 ) -> Any | Problem | None:
-    """Delete a passkey; it stops working at once.
+    """Delete a passkey: it stops working at once, and every session it signed
+    in or approved ends.
 
     Args:
         id (UUID):
@@ -113,7 +115,8 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
 ) -> Response[Any | Problem]:
-    """Delete a passkey; it stops working at once.
+    """Delete a passkey: it stops working at once, and every session it signed
+    in or approved ends.
 
     Args:
         id (UUID):
@@ -140,7 +143,8 @@ async def asyncio(
     *,
     client: AuthenticatedClient,
 ) -> Any | Problem | None:
-    """Delete a passkey; it stops working at once.
+    """Delete a passkey: it stops working at once, and every session it signed
+    in or approved ends.
 
     Args:
         id (UUID):

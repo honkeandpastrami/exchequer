@@ -878,7 +878,10 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post?: never;
-		/** Delete a passkey; it stops working at once. */
+		/**
+		 * Delete a passkey: it stops working at once, and every session it signed
+		 *     in or approved ends.
+		 */
 		delete: operations['users_remove_passkey'];
 		options?: never;
 		head?: never;
@@ -3506,8 +3509,14 @@ export interface components {
 			 */
 			last_used_at: string;
 			/**
-			 * @description The passkey's name, or the script's token's; none if the passkey was
-			 *     deleted, or for a session older than this record.
+			 * Format: uuid
+			 * @description The passkey a browser signed in with, or the CLI's or an agent's
+			 *     approver did; none for a script's.
+			 */
+			passkey_id?: string | null;
+			/**
+			 * @description The passkey's name, or the script's token's; none if the session is
+			 *     older than this record.
 			 */
 			signed_in_with?: string | null;
 			/** Format: date-time */

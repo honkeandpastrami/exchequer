@@ -458,8 +458,10 @@ server that would let a thief sign in.
   ([`agents.rs`](../server/crates/api/src/agents.rs)): a signed-in person approves the agent,
   known by the identity document on its own site, and it acts as them. Its access token is
   short-lived and opens `/mcp` alone; unused for `IDLE_LIFE`, the agent is signed out.
-- **Sessions** are the clients using tokens. Each shows who, how it signed in, and from what
-  (as the client reports it: for people to read, never a check), and can be signed out.
+- **Sessions** are the clients using tokens. Each shows who (a person, or what acts
+  for them, by the name it gave), the passkey or token that authorizes it, whether it reaches
+  the API or MCP, and from what (as the client reports it: for people to read, never a
+  check). It can be signed out; deleting its passkey or revoking its token ends it too.
   **The kill switch** signs everyone out and revokes every token.
 - **Passkeys are bound to the server's domain** (`EXCHEQUER_ORIGIN`); without it, signing in
   is off.
@@ -498,7 +500,7 @@ client generated from the spec, and looks and behaves as [`ux.md`](ux.md) says.
 | **Checks** | Compare with the bank; find what explains a difference | balance checks (§7.1) |
 | **Settlement** | Each month's state across a year; a month's statement, parameters, close and reopen | settlements (§4) |
 | **Reports** | Spending, income, balance history, household pool | query and named reports (§7) |
-| **Setup** | Parties, accounts, commodities, prices, counterparties, categories, tags; Security: users, passkeys, sessions (AI agents' too), tokens, the kill switch | reference data, auth (§10) |
+| **Setup** | Parties, accounts, commodities, prices, counterparties, categories, tags; Security: users, passkeys, tokens, sessions, the kill switch | reference data, auth (§10) |
 
 ## 14. Component: deployment and operations
 
@@ -701,7 +703,7 @@ The server shows the household's data to the household, and leaks it nowhere els
   descriptions with long digit runs replaced. A request the service refuses makes remote AI
   step aside for that row; the import never fails because of it.
 - **AI agents** see what their tools return, account numbers always masked, and pass it to
-  their AI provider; the approval page says so.
+  their AI provider; the approval page says it leaves the server.
 
 ### 19.3 Outbound calls
 
