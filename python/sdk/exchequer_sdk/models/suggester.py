@@ -24,7 +24,7 @@ class Suggester:
         details (SuggesterDetails): What else identifies it, e.g. the data a local model learned from.
         id (UUID):
         kind (SuggesterKind): Which level of the suggestion stack made a suggestion (docs/ai.md).
-        name (str): E.g. the rules, a local method, or a remote deployment and model.
+        name (str): E.g. a local method, or a remote deployment and model.
         version (str):
     """
 

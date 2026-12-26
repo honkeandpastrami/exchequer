@@ -94,8 +94,7 @@ before a `run` into a server in use.
   run; one that changed fails it.
 
 Reference data is reused by name and created when missing. Transactions get one import
-batch per Firefly import tag, and one for the rest. Not migrated: rules (the rules script
-starts empty, design §8) and bills.
+batch per Firefly import tag, and one for the rest. Not migrated: rules and bills.
 
 ## The report
 

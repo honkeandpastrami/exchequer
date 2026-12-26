@@ -42,8 +42,8 @@ def test_a_missing_file_is_a_usage_error(tmp_path: Path, capsys: pytest.CaptureF
 
 
 def test_a_group_alone_prints_its_help(capsys: pytest.CaptureFixture[str]):
-    assert main(["rules"]) == 2
-    assert "dry-run" in capsys.readouterr().out
+    assert main(["prices"]) == 2
+    assert "refresh" in capsys.readouterr().out
 
 
 def test_config_from_env_or_file(tmp_path: Path):

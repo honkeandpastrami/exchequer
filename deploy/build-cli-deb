@@ -58,8 +58,8 @@ Priority: optional
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Homepage: https://github.com/honkeandpastrami/exchequer
 Description: Exchequer's command line
- Signs in, imports bank files, edits the rules script and manages sessions and
- tokens on an Exchequer server.
+ Signs in, imports bank files and manages sessions and tokens on an Exchequer
+ server.
 EOF
 
 mkdir -p python/dist

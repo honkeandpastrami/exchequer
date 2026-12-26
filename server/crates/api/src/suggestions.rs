@@ -1,8 +1,8 @@
 //! Running the suggestion stack on staged imports (design §8, docs/ai.md).
-//! The levels are suggesters ([`suggest::Suggester`]), in order: the active
-//! rules script, then the configured local method, trained on the ledger as
-//! it is and kept until the ledger changes, then remote AI if configured,
-//! shown the local method's evidence.
+//! The levels are suggesters ([`suggest::Suggester`]), in order: the
+//! configured local method, trained on the ledger as it is and kept until
+//! the ledger changes, then remote AI if configured, shown the local
+//! method's evidence.
 
 use std::sync::{Arc, Mutex};
 
@@ -67,20 +67,6 @@ impl Suggestions {
         db: &mut PgConnection,
     ) -> Result<Vec<Arc<dyn Suggester>>, Problem> {
         let mut levels: Vec<Arc<dyn Suggester>> = Vec::new();
-        if let Some(r) = store::rules::active(&mut *db).await?
-            && !r.source.trim().is_empty()
-        {
-            // Validated when uploaded; a name deleted since makes it invalid
-            // until it's fixed, and rules sit out meanwhile.
-            match suggest_rules::Script::compile(r.version, &r.source, &names(db).await?) {
-                Ok(s) => levels.push(Arc::new(s)),
-                Err(e) => tracing::warn!(
-                    version = r.version,
-                    errors = e.len(),
-                    "the rules script no longer validates; rules are skipped"
-                ),
-            }
-        }
         if self.local.is_none() && self.remote.is_none() {
             return Ok(levels);
         }
@@ -182,22 +168,6 @@ pub(crate) async fn catalog(db: &mut PgConnection) -> Result<suggest_remote_ai::
             .into_iter()
             .map(|(id, name, kind)| suggest_remote_ai::PartyInfo { id, name, kind })
             .collect(),
-    })
-}
-
-/// Every name a rules script may use.
-pub(crate) async fn names(db: &mut PgConnection) -> Result<suggest_rules::Names, Problem> {
-    let n = store::rules::names(db).await?;
-    Ok(suggest_rules::Names {
-        accounts: n
-            .accounts
-            .into_iter()
-            .map(|(id, name, owner)| suggest_rules::AccountName { id, name, owner })
-            .collect(),
-        counterparties: n.counterparties,
-        cash: n.cash,
-        categories: n.categories,
-        parties: n.parties,
     })
 }
 

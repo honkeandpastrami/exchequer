@@ -17,9 +17,8 @@ from exchequer_cli import checks, config, tokens
 from exchequer_cli.imports import ApiError, Importer
 from exchequer_cli.login import login as sign_in
 from exchequer_cli.prices import refresh
-from exchequer_cli.rules import Rules, error_lines, month_range
 from exchequer_sdk import AuthenticatedClient, Client
-from exchequer_sdk.models import RefreshRequest, RuleScript
+from exchequer_sdk.models import RefreshRequest
 from exchequer_sdk.types import UNSET
 
 # What the server's sessions show this CLI as (`exchequer sessions list`);
@@ -135,48 +134,10 @@ def import_(a: argparse.Namespace) -> int:
     return _calling(run)
 
 
-def _rules(run: Callable[[Rules], int]) -> int:
-    def call() -> int:
-        cfg = config.load()
-        with _client(cfg, timeout=None) as client:
-            return run(Rules(client, print))
-
-    return _calling(call)
-
-
 def _print(lines: list[str]) -> int:
     for line in lines:
         print(line)
     return 0
-
-
-def rules_upload(a: argparse.Namespace) -> int:
-    def run(r: Rules) -> int:
-        _, expected = r.active()
-        result = r.upload(a.file.read_text(), a.note, expected)
-        if isinstance(result, RuleScript):
-            print(f"v{result.version} is active")
-            return 0
-        _print(["refused:", *error_lines(result)])
-        return 1
-
-    return _rules(run)
-
-
-def rules_dry_run(a: argparse.Namespace) -> int:
-    def run(r: Rules) -> int:
-        if a.month:
-            first, last = month_range(a.month)
-        elif a.start and a.end:
-            first = datetime.date.fromisoformat(a.start)
-            last = datetime.date.fromisoformat(a.end)
-        else:
-            raise ApiError(0, "give --month, or --from and --to")
-        code, lines = r.dry_run(first, last, a.file.read_text() if a.file else None)
-        _print(lines)
-        return code
-
-    return _rules(run)
 
 
 def prices_refresh(a: argparse.Namespace) -> int:
@@ -302,59 +263,6 @@ def parser() -> argparse.ArgumentParser:
         "--account", help="The account the files are for, as `Owner · Name`, if they don't say."
     )
     p.add_argument("--yes", "-y", action="store_true", help="Take every default; ask nothing.")
-
-    rules = _group(commands, "rules", "The rules script: suggestions you write (docs/ai.md).")
-
-    def note(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--note", "-m", help="Why, like a commit message.")
-
-    p = _command(
-        rules, "show", lambda a: _rules(lambda r: _print([r.show(a.version)])), "Print the script."
-    )
-    p.add_argument("version", nargs="?", type=int, help="A version; the active one if omitted.")
-    p = _command(
-        rules,
-        "edit",
-        lambda a: _rules(lambda r: r.edit(a.note)),
-        "Edit the active script in $EDITOR; upload it on save. A refused script "
-        "is reopened at its first error.",
-    )
-    note(p)
-    p = _command(rules, "upload", rules_upload, "Upload a file as the new version.")
-    p.add_argument("file", type=_file)
-    note(p)
-    _command(
-        rules,
-        "log",
-        lambda _: _rules(lambda r: _print(r.log())),
-        "List the versions, newest (the active one) first.",
-    )
-    p = _command(
-        rules,
-        "diff",
-        lambda a: _rules(lambda r: _print(r.diff(a.a, a.b))),
-        "Show what changed between two versions.",
-    )
-    p.add_argument("a", type=int, help="The older version.")
-    p.add_argument("b", nargs="?", type=int, help="The newer one; the active one if omitted.")
-    p = _command(
-        rules,
-        "rollback",
-        lambda a: _rules(lambda r: r.rollback(a.version, a.note)),
-        "Make an old version's script active again, as a new version.",
-    )
-    p.add_argument("version", type=int, help="The version to go back to.")
-    note(p)
-    p = _command(
-        rules,
-        "dry-run",
-        rules_dry_run,
-        "Show what a script would label differently in the ledger's past.",
-    )
-    p.add_argument("--month", help="A month, YYYY-MM (instead of --from and --to).")
-    p.add_argument("--from", dest="start", help="First day, YYYY-MM-DD.")
-    p.add_argument("--to", dest="end", help="Last day, YYYY-MM-DD.")
-    p.add_argument("--file", type=_file, help="A candidate script; the active one if omitted.")
 
     prices = _group(commands, "prices", "Prices (design §3.4).")
     p = _command(

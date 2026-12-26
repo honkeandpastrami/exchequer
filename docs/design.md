@@ -9,7 +9,7 @@ how each part operates is in its own doc:
 |---|---|
 | [`requirements.md`](requirements.md) | Why Exchequer exists, what it must do |
 | [`import.md`](import.md) | How import behaves: duplicates, transfers, review, commit |
-| [`ai.md`](ai.md) | How suggestions behave: rules, local AI, remote AI |
+| [`ai.md`](ai.md) | How suggestions behave: local AI, remote AI |
 | [`ux.md`](ux.md) | How the web app looks and behaves |
 | [`firefly-migration.md`](firefly-migration.md) | Migrating from Firefly III |
 | [`deployment.md`](deployment.md) | Pull requests, releases, deployment |
@@ -49,7 +49,7 @@ Sam, and the *Household* itself. Amounts are round and illustrative.
 ```
  ┌──────────────┐   ┌──────────────┐   ┌──────────────┐
  │     CLI      │   │   Web app    │   │ any other    │
- │ import,rules │   │ everything   │   │ client       │
+ │ import       │   │ everything   │   │ client       │
  └──────┬───────┘   └──────┬───────┘   └──────┬───────┘
         │   HTTPS + bearer token (OpenAPI contract)
         └──────────────────┼──────────────────┘
@@ -76,7 +76,7 @@ valuation needs one it lacks (§3.4); **bank files** the user downloads and a cl
 | Valuation and prices (§3.4) | `ledger::valuation` (choosing a price), `api` (fetching), `external-calls` (sources) | Accounts, Reports, Setup → Prices | `prices refresh` |
 | Settlement (§4) | `ledger`, `api` | Settlement | — |
 | Import: parse, match, stage, commit (§6) | `bank-import`, `api` | Imports | `import` |
-| Suggestions (§8) | `suggest`, `suggest-rules`, `suggest-local-ai`, `suggest-remote-ai` | Imports (review) | `rules` |
+| Suggestions (§8) | `suggest`, `suggest-local-ai`, `suggest-remote-ai` | Imports (review) | — |
 | Reports and queries (§7) | `ledger::query`, `api` | Reports, Accounts | — |
 | Balance checks (§7.1) | `ledger::discrepancy`, `api` | Checks | — |
 | Tools for AI agents (§20) | `api::mcp`, `api::agents` (sign-in) | approval page, Setup → Security | — |
@@ -99,7 +99,6 @@ valuation needs one it lacks (§3.4); **bank files** the user downloads and a cl
 | **Category / Tag** | A category classifies an income or expense (*Groceries*, *Salary*), never where money went. Tags are free-form. There are no budgets: owner and purpose do their job |
 | **Settlement** | One month's closing: open or closed, with each person's stipend and each business's funder for the month. Its amounts are always computed live (§4.4) |
 | **Price** | `1 BASE = rate QUOTE` on a date, entered by hand or fetched from a source (§3.4) |
-| **RuleScript** | The import rules: one script, versioned, append-only (§8) |
 | **BalanceCheck** | What the bank says an account held on a date (§7.1) |
 | **ImportBatch / staged import** | The import workflow's state (§6) |
 | **AuditLog** | Append-only history of which token changed what, each entity before and after. With the rows deletes removed, History undoes from it for [`EXCHEQUER_UNDO_DAYS`](../server/crates/server/src/config.rs) |
@@ -304,7 +303,7 @@ by rule, is in [`import.md`](import.md).
 
 ```
 upload raw file ─▶ detect ─▶ parse ─▶ resolve account ─▶ match (duplicates, transfers)
-     ─▶ suggest (rules → local AI → remote AI) ─▶ STAGED import
+     ─▶ suggest (local AI → remote AI) ─▶ STAGED import
      ─▶ client review (a choice and labels per row) ─▶ COMMIT (atomic)
 ```
 
@@ -400,7 +399,7 @@ on that date.
   nothing.
 - A check is deleted, with its adjustment, but never edited.
 
-## 8. Component: classification (rules and AI)
+## 8. Component: suggestions
 
 **Job:** propose each imported row's labels, so a person only reviews what the system isn't
 sure of. How it operates is in [`ai.md`](ai.md).
@@ -411,7 +410,7 @@ sure of. How it operates is in [`ai.md`](ai.md).
 - **Transfers are suggested like anything else:** a row's counterparty label is its *other
   side*, a counterparty or one of your accounts. Pairing two staged rows into one transfer
   is a rule, not a suggestion (§6.4).
-- **Three levels, tried in order: rules → local AI → remote AI.** A level runs while a label
+- **Two levels, tried in order: local AI → remote AI.** A level runs while a label
   is below the confidence threshold; labels already settled (by you, or confidently by an
   earlier level) are given to it as facts. Below the threshold everywhere, the best
   suggestion is kept, shown as unsure. The stack runs again whenever the evidence changes
@@ -424,14 +423,11 @@ sure of. How it operates is in [`ai.md`](ai.md).
 
 The levels, each behind one interface (`suggest::Suggester`) so any can be replaced:
 
-1. **Rules:** one [Rhai](https://rhai.rs) script in the DB, sandboxed, with no floats.
-   Uploading validates every name it uses; an invalid script never becomes active. Every
-   version is kept. It starts empty: rules are written where local AI is measurably wrong.
-2. **Local AI:** in-process, pure Rust, learning from the ledger itself; its confidence is
+1. **Local AI:** in-process, pure Rust, learning from the ledger itself; its confidence is
    calibrated on the ledger's own past, so *p* means right about a fraction *p* of the time.
    Methods are interchangeable and measured by a backtest.
-3. **Remote AI, optional:** a decision model asked multiple-choice questions whose options
-   are the ledger's own names, only about what the levels before it left unsure, and shown
+2. **Remote AI, optional:** a decision model asked multiple-choice questions whose options
+   are the ledger's own names, only about what local AI left unsure, and shown
    only what §19.2 allows. The system works fully without it.
 
 ## 9. Component: bills and recurrences
@@ -483,8 +479,8 @@ What becomes what, how a year fits the server's data, and the acceptance check (
 
 ## 12. Component: CLI
 
-**Job:** the terminal's way to do what's done from files: import bank files and edit the
-rules script, plus signing in and refreshing prices. Everything else is the web app.
+**Job:** the terminal's way to do what's done from files: import bank files, plus
+signing in and refreshing prices. Everything else is the web app.
 
 A thin client on the generated Python SDK; it never imports server code, and never prints
 its token. Commands: `exchequer --help`.
@@ -576,7 +572,6 @@ spec.
 | `store` | Postgres access and migrations | `ledger`, `suggest` |
 | `bank-import` | Parsers, matching (duplicates, transfer pairs), staging | `ledger`, `suggest` |
 | `suggest` | The suggestion interface every level implements, the stack, the backtest | — |
-| `suggest-rules` | The Rhai rules script as a suggester | `suggest` |
 | `suggest-local-ai` | Local AI methods, normalization, calibration; the one crate allowed floats | `suggest` |
 | `suggest-remote-ai` | The decision model as a suggester: its questions and what it's shown | `suggest`, `suggest-local-ai` (normalization), `external-calls` |
 | `external-calls` | Every outbound client (the decision model, price sources): the only place data leaves the server | — |
@@ -656,7 +651,7 @@ with the pull request that builds it.
 | 18 | Stack | Rust server; Python CLI and migration; TypeScript + SvelteKit web app | §15 |
 | 19 | Code organization | One public monorepo; household data in the DB; deployment config private | §16 |
 | 20 | License | BSD-2-Clause, no GPL dependencies | §16.4 |
-| 21 | Import rules | One Rhai script, versioned in the DB, validated before it becomes active | §8 |
+| 21 | Suggestions | AI only, no rules: what it gets wrong is fixed in the AI | §8 |
 | 22 | Repo hygiene | Conventions only: fictional examples, synthetic fixtures, push protection | §16.3 |
 | 23 | PII at runtime | `AccountNumber` masking, no bodies in logs; remote AI gets features, not identifiers | §19.2 |
 | 24 | Name | Exchequer: originally the treasury of the royal household | — |
@@ -680,7 +675,6 @@ decimal arithmetic in every layer. A float touching one is a bug.
 | API | Amounts are JSON strings; a JSON number is rejected |
 | CLI | `decimal.Decimal` end to end; `just python-check` rejects floats in client code |
 | Web app | Amounts stay strings; the rare client-side math goes through `money.ts`; lint bans `Number()`/`parseFloat` |
-| Rules scripts | Rhai built without floats; amounts arrive as `Amount` |
 | AI | Amounts go into prompts as strings; no arithmetic is ever taken from a model |
 
 **Rounding** happens only at explicit boundaries: ledger amounts are exact (too many decimals

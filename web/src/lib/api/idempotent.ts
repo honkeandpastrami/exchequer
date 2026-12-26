@@ -3,7 +3,7 @@
 // or a proxy fails it, so the server never does the work twice.
 
 /** POSTs that only read, or answer with a secret the server mustn't keep. */
-const UNKEYED = [/^\/query$/, /^\/rules\/dry-run$/, /^\/tokens$/, /^\/auth\//];
+const UNKEYED = [/^\/query$/, /^\/tokens$/, /^\/auth\//];
 
 /** Proxy answers that mean the request may not have reached the server. */
 const RETRY_STATUS = new Set([502, 503, 504]);

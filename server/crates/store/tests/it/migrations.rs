@@ -121,9 +121,7 @@ async fn cash_leaves_your_counterparties_alone(pool: PgPool) {
                  id, '00000000-0000-0000-0000-0000000000a1', 10,
                  '00000000-0000-0000-0000-000000000001',
                  '00000000-0000-0000-0000-0000000000f1'
-             FROM counterparty WHERE system IS NULL;
-         INSERT INTO rule_script (version, source)
-             VALUES (1, 'fn classify(row, s) { s.counterparty(\"Cash\"); }');",
+             FROM counterparty WHERE system IS NULL;",
     )
     .execute(&pool)
     .await
@@ -147,19 +145,6 @@ async fn cash_leaves_your_counterparties_alone(pool: PgPool) {
 
     let cash = store::counterparties::cash(&pool).await.unwrap().unwrap();
     assert!(ours.iter().all(|(id, _)| cash.to_string() != *id));
-    let names = store::rules::names(&mut pool.acquire().await.unwrap())
-        .await
-        .unwrap();
-    assert_eq!(names.cash, Some(cash));
-    // The script's "Cash" is still yours: names are your counterparties only.
-    let cashes: Vec<String> = names
-        .counterparties
-        .iter()
-        .filter(|c| c.1 == "Cash")
-        .map(|c| c.0.to_string())
-        .collect();
-    assert_eq!(cashes, [ours[0].0]);
-
     // Yours stay unique among themselves.
     let dup = sqlx::query("INSERT INTO counterparty (id, name) VALUES (gen_random_uuid(), 'Cash')")
         .execute(&pool)
@@ -534,4 +519,40 @@ async fn a_wrong_opening_balance_stops_the_upgrade(pool: PgPool) {
             .await
             .unwrap();
     }
+}
+
+/// The rules script goes (0038), its versions kept with the upgrade's
+/// record; a past import still says a rule suggested a row's label.
+#[sqlx::test(migrations = false)]
+async fn rules_go_but_past_imports_name_them(pool: PgPool) {
+    upgrade_to(&pool, 37).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO rule_script (version, source) VALUES (1, 'fn a() {}'), (2, 'fn b() {}');
+         INSERT INTO suggester (id, kind, name, version, details)
+             VALUES ('00000000-0000-0000-0000-0000000000a9', 'rule', 'rules', '2', '{}');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    upgrade_to(&pool, 38).await.unwrap();
+
+    let gone: Option<String> = sqlx::query_scalar("SELECT to_regclass('rule_script')::text")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(gone, None);
+    let kept: Vec<String> = sqlx::query_scalar(
+        "SELECT before->>'source' FROM upgrade_row
+         WHERE version = 38 AND table_name = 'rule_script' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, ["fn a() {}", "fn b() {}"]);
+    let suggesters: i64 = sqlx::query_scalar("SELECT count(*) FROM suggester WHERE kind = 'rule'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(suggesters, 1);
 }

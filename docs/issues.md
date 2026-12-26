@@ -25,7 +25,7 @@ and `AI`, plus `web UX` if it's about the screen):
 | `CLI/TUI` | The command-line tools |
 | `API` | The server's API |
 | `data import` | Bank files, staging, duplicates, transfers, commit; migration from Firefly |
-| `AI` | Suggestions: rules, local AI, remote AI, backtests |
+| `AI` | Suggestions: local AI, remote AI, backtests |
 | `tools/deployment` | Containers, releases, backups, CI, dev tooling |
 | `documentation` | The docs: design, requirements, guides |
 

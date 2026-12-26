@@ -43,8 +43,7 @@ files. It also replaces Firefly III for people who need the features below.
 - The monthly result is a set of transfers: each person (and each business) either deposits
   into shared savings or draws from it.
 - **Owners** (account → person, household or business) are set once. **Purposes** are the
-  manual part, so the app must make them fast: simple rules written as code, plus
-  suggestions learned from history and from an LLM.
+  manual part, so the app must make them fast: suggestions learned from history and from an LLM.
 
 ## Other requirements
 

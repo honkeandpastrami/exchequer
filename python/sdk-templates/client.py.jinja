@@ -26,7 +26,7 @@ def identity() -> dict[str, str]:
 
 
 # POSTs that only read, or answer with a secret the server mustn't keep.
-_UNKEYED = re.compile(r"/api/v1/(query|rules/dry-run|tokens|auth/.*)$")
+_UNKEYED = re.compile(r"/api/v1/(query|tokens|auth/.*)$")
 # Proxy answers that mean the request may not have reached the server.
 _RETRY_STATUS = {502, 503, 504}
 _TRIES = 3

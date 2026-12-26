@@ -714,7 +714,7 @@ async fn ai_suggestions_short_of_certain_are_unconfirmed(pool: PgPool) {
                 .unwrap();
         }
     };
-    // Rules are yours: ready.
+    // A rule's, from when there were rules, counts as yours: ready.
     set([rule, rule], 950).await;
     assert_eq!(
         read(&pool, &h, &id).await.body["readiness"]["state"],
