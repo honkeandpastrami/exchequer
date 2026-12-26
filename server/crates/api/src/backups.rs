@@ -1,25 +1,27 @@
 //! Backups (design §14.2). They follow changes, never a schedule: soon after
 //! a settlement is closed or bank files are imported, and once other changes
-//! have stopped for an hour. The backup manager makes, stores and expires
+//! have stopped for an hour; or someone asks for one. The backup manager makes, stores and expires
 //! them. `/api/v1/backups` says whether they work.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::{Request, State};
+use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::Response;
-use backup_client::{Client, Reason};
+use backup_client::{Backup, Client, Reason};
 use serde::Serialize;
 use sqlx::PgPool;
 use time::OffsetDateTime;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::AppState;
-use crate::problem::Problem;
+use crate::prices::WaitParams;
+use crate::problem::{Problem, Query};
 
 /// How long after the last change its backup starts.
 #[derive(Debug, Clone, Copy)]
@@ -60,6 +62,17 @@ struct Inner {
     waiting: Mutex<Option<Waiting>>,
     /// Told when what's waiting changes.
     asked: Notify,
+    /// How many backups are being made, or wait for the manager.
+    running: watch::Sender<usize>,
+}
+
+/// A backup being made, until dropped.
+struct Running(Arc<Inner>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.running.send_modify(|n| *n -= 1);
+    }
 }
 
 /// A backup that will start.
@@ -79,6 +92,7 @@ impl Backups {
             waits,
             waiting: Mutex::new(None),
             asked: Notify::new(),
+            running: watch::Sender::new(0),
         })))
     }
 
@@ -101,14 +115,12 @@ impl Backups {
                 if w.reason == Reason::Changes && !inner.unsaved(&pool).await? {
                     return Ok(None);
                 }
-                let made = inner.client.backup(w.reason).await;
-                made.map(Some).map_err(|e| e.to_string())
+                inner.running.send_modify(|n| *n += 1);
+                let running = Running(inner.clone());
+                running.make(w.reason).await.map(Some)
             };
             match made.await {
-                Ok(None) => {}
-                Ok(Some(b)) => {
-                    tracing::info!(file = b.file, bytes = b.bytes, reason = ?w.reason, "backed up");
-                }
+                Ok(_) => {}
                 Err(error) => {
                     let failed = w.failed + 1;
                     tracing::error!(error, reason = ?w.reason, failed, "backup failed");
@@ -132,7 +144,38 @@ pub async fn follow(State(state): State<AppState>, req: Request, next: Next) -> 
     res
 }
 
+impl Running {
+    async fn make(self, reason: Reason) -> Result<Backup, String> {
+        let b = self
+            .0
+            .client
+            .backup(reason)
+            .await
+            .map_err(|e| e.to_string())?;
+        tracing::info!(file = b.file, bytes = b.bytes, ?reason, "backed up");
+        Ok(b)
+    }
+}
+
 impl Inner {
+    /// Backs up in the background, unless a backup is already being made.
+    fn start(self: &Arc<Self>) {
+        let started = self.running.send_if_modified(|n| {
+            let idle = *n == 0;
+            *n += usize::from(idle);
+            idle
+        });
+        if !started {
+            return;
+        }
+        let running = Running(self.clone());
+        tokio::spawn(async move {
+            if let Err(error) = running.make(Reason::Manual).await {
+                tracing::error!(error, reason = ?Reason::Manual, "backup failed");
+            }
+        });
+    }
+
     fn wait(&self, reason: Reason, failed: u32) {
         let mut waiting = self.waiting.lock().expect("not poisoned");
         let wait = match reason {
@@ -197,7 +240,7 @@ async fn unsaved_since(
 }
 
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(get))
+    OpenApiRouter::new().routes(routes!(get, create))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -261,6 +304,8 @@ pub struct AvailableBackup {
 pub struct BackupStatus {
     /// Anything but `ok` needs attention.
     state: BackupState,
+    /// A backup is being made: `GET /backups?wait=…` waits for it.
+    running: bool,
     /// The newest good backup.
     last_backup: Option<LastBackup>,
     /// The last failure, which later backups may have made up for.
@@ -274,23 +319,67 @@ pub struct BackupStatus {
     backups: Vec<AvailableBackup>,
 }
 
-/// Whether backups work: the newest one, the last failure, and what's stored.
+/// Whether backups work: the newest one, the last failure, and what's stored;
+/// once no backup is being made or the wait is over.
 #[utoipa::path(get, path = "/backups", tag = "backups", security(("bearer" = [])),
+    params(WaitParams),
     responses((status = OK, body = BackupStatus)))]
-async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, Problem> {
-    let nothing = |state, last_failure| {
-        axum::Json(BackupStatus {
-            state,
-            last_backup: None,
-            last_failure,
-            unsaved_since: None,
-            stored: None,
-            backups: Vec::new(),
-        })
+async fn get(
+    State(state): State<AppState>,
+    Query(p): Query<WaitParams>,
+) -> Result<axum::Json<BackupStatus>, Problem> {
+    if let Some(inner) = &state.backups.0 {
+        let mut running = inner.running.subscribe();
+        let _ = tokio::time::timeout(p.duration(), running.wait_for(|n| *n == 0)).await;
+    }
+    status(&state).await.map(axum::Json)
+}
+
+/// Back up now. It answers at once; `GET /backups` waits for it and tells how
+/// it went. While a backup is being made, another isn't started.
+#[utoipa::path(post, path = "/backups", tag = "backups", security(("bearer" = [])),
+    responses((status = ACCEPTED, body = BackupStatus),
+              (status = SERVICE_UNAVAILABLE, description = "No backup manager is set up, or it doesn't answer", body = Problem, content_type = "application/problem+json")))]
+async fn create(
+    State(state): State<AppState>,
+) -> Result<(StatusCode, axum::Json<BackupStatus>), Problem> {
+    let unavailable = |detail: String| {
+        Problem::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "backups-unavailable",
+            "Can't back up",
+        )
+        .detail(detail)
+    };
+    let inner = state
+        .backups
+        .0
+        .as_ref()
+        .ok_or_else(|| unavailable("no backup manager is set up".to_owned()))?;
+    inner
+        .client
+        .healthy()
+        .await
+        .map_err(|e| unavailable(e.to_string()))?;
+    inner.start();
+    Ok((StatusCode::ACCEPTED, axum::Json(status(&state).await?)))
+}
+
+async fn status(state: &AppState) -> Result<BackupStatus, Problem> {
+    let nothing = |state, running, last_failure| BackupStatus {
+        state,
+        running,
+        last_backup: None,
+        last_failure,
+        unsaved_since: None,
+        stored: None,
+        backups: Vec::new(),
     };
     let Some(inner) = &state.backups.0 else {
-        return Ok(nothing(BackupState::Off, None));
+        return Ok(nothing(BackupState::Off, false, None));
     };
+    // Read first: a backup that ends meanwhile is then in what's stored.
+    let running = *inner.running.borrow() > 0;
     let now = OffsetDateTime::now_utc();
     let (local, backups) = match inner.client.status().await {
         Ok(s) => (s.local, s.backups),
@@ -299,7 +388,7 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
                 at: now,
                 error: e.to_string(),
             };
-            return Ok(nothing(BackupState::Unreachable, Some(failure)));
+            return Ok(nothing(BackupState::Unreachable, running, Some(failure)));
         }
     };
     let newest = local.newest.as_ref();
@@ -319,8 +408,9 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
     } else {
         BackupState::Ok
     };
-    Ok(axum::Json(BackupStatus {
+    Ok(BackupStatus {
         state,
+        running,
         last_backup: local.newest.map(|b| LastBackup {
             at: b.at,
             bytes: b.bytes,
@@ -346,5 +436,5 @@ async fn get(State(state): State<AppState>) -> Result<axum::Json<BackupStatus>, 
                 location: b.location,
             })
             .collect(),
-    }))
+    })
 }

@@ -1,6 +1,7 @@
 //! `/api/v1/backups`, and when the server asks for backups, against a
 //! stand-in backup manager. Needs `just db-up`.
 
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,6 +22,8 @@ use crate::common::{call, new_token};
 struct Manager {
     status: Arc<Mutex<Value>>,
     asked: Arc<Mutex<Vec<String>>>,
+    /// How long a backup takes, in milliseconds.
+    takes: Arc<AtomicU64>,
     backups: api::Backups,
 }
 
@@ -38,10 +41,12 @@ impl Manager {
         let m = Self {
             status: Arc::new(Mutex::new(status(newest))),
             asked: Arc::default(),
+            takes: Arc::default(),
             backups: api::Backups::new(client, waits),
         };
-        let (said, heard) = (m.status.clone(), m.asked.clone());
+        let (said, heard, takes) = (m.status.clone(), m.asked.clone(), m.takes.clone());
         let app = axum::Router::new()
+            .route("/healthz", get(async || Json(true)))
             .route(
                 "/status",
                 get(move || async move { Json(said.lock().unwrap().clone()) }),
@@ -51,6 +56,7 @@ impl Manager {
                 post(move |Json(r): Json<Value>| async move {
                     let reason = r["reason"].as_str().unwrap().to_owned();
                     heard.lock().unwrap().push(reason.clone());
+                    tokio::time::sleep(Duration::from_millis(takes.load(Relaxed))).await;
                     let failed = json!({ "at": ago(time::Duration::ZERO), "reason": reason, "error": "disk full" });
                     (StatusCode::INTERNAL_SERVER_ERROR, Json(failed)).into_response()
                 }),
@@ -264,4 +270,37 @@ async fn asked_after_imports_and_closed_settlements(pool: PgPool) {
         assert_eq!(m.asked(2).await, ["import", "settlement"], "{action}");
     }
     run.abort();
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn backs_up_when_asked(pool: PgPool) {
+    let (_, t) = new_token(&pool).await;
+    let send = async |method: &str, path: &str, b: &api::Backups| {
+        call(&pool, method, path).token(&t).backups(b).send().await
+    };
+
+    let nobody = backup_client::Client::new("http://127.0.0.1:1");
+    let nobody = api::Backups::new(nobody, api::Waits::default());
+    for b in [api::Backups::default(), nobody] {
+        let r = send("POST", "/api/v1/backups", &b).await;
+        assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.body);
+        assert_eq!(r.body["type"], "urn:exchequer:problem:backups-unavailable");
+    }
+
+    let m = Manager::new(Some(time::Duration::ZERO), 60_000, 60_000).await;
+    m.takes.store(700, Relaxed);
+    // It answers before the backup is done, and a second one joins it.
+    for _ in 0..2 {
+        let r = send("POST", "/api/v1/backups", &m.backups).await;
+        assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+        assert_eq!(r.body["running"], true);
+    }
+    assert_eq!(read(&pool, &t, &m.backups).await["running"], true);
+    let r = send("GET", "/api/v1/backups?wait=20", &m.backups).await;
+    assert_eq!(r.body["running"], false, "{}", r.body);
+    assert_eq!(m.asked(1).await, ["manual"]);
+
+    // The next one is its own.
+    send("POST", "/api/v1/backups", &m.backups).await;
+    assert_eq!(m.asked(2).await, ["manual"; 2]);
 }

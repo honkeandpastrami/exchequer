@@ -44,9 +44,23 @@ export const unmoved = (s: BackupStatus) => s.state === 'off' || s.state === 'ol
 export const MOVING =
 	'https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md#moving-from-the-backup-timer';
 
-/** Whether the last failure still stands: no backup has worked since. */
+/**
+ * Whether the last failure still stands: no backup has worked since. A
+ * backup's time is in whole seconds: one in the failure's own came after it.
+ */
 export const current = (s: BackupStatus): boolean =>
-	!!s.last_failure && (!s.last_backup || new Date(s.last_backup.at) < new Date(s.last_failure.at));
+	!!s.last_failure && (!s.last_backup || second(s.last_backup.at) < second(s.last_failure.at));
+
+const second = (at: string) => Math.floor(new Date(at).getTime() / 1000);
+
+export type Ended = 'made' | 'failed';
+
+/** How a backup ended, from the status before and after it; `null` if neither shows. */
+export function ended(before: BackupStatus, after: BackupStatus): Ended | null {
+	if (after.last_backup && after.last_backup.at !== before.last_backup?.at) return 'made';
+	if (after.last_failure && after.last_failure.at !== before.last_failure?.at) return 'failed';
+	return null;
+}
 
 const DAY = 86_400_000;
 
