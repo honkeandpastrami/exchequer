@@ -3,6 +3,8 @@
 //! `just db-up`.
 
 use sqlx::PgPool;
+use sqlx::migrate::Migrator;
+use store::upgrade;
 
 /// Applies the migrations up to `version`, as the server would have.
 async fn migrate_to(pool: &PgPool, version: i64) {
@@ -25,6 +27,14 @@ async fn migrate_from(pool: &PgPool, version: i64) {
                 panic!("{} {}: {e}", m.version, m.description);
             });
     }
+}
+
+/// Applies the migrations up to `version` as the server does, recorded and
+/// checked.
+async fn upgrade_to(pool: &PgPool, version: i64) -> Result<(), upgrade::Error> {
+    let these = store::MIGRATOR.iter().filter(|m| m.version <= version);
+    let these = Migrator::with_migrations(these.cloned().collect());
+    upgrade::run(pool, &these, "1.0.0", None).await.map(|_| ())
 }
 
 /// Every kind of token there was before sessions (0026) keeps working, as
@@ -188,4 +198,132 @@ async fn a_cash_account_stops_the_upgrade(pool: PgPool) {
         .await
         .unwrap();
     migrate_from(&pool, 30).await;
+}
+
+/// *Reconciliation* adjustments with and without a balance check.
+async fn orphan_reconciliations(pool: &PgPool) {
+    // t1 has its check. t2 and t3 are of one day: one check. t4 is in another
+    // commodity that day, t5 beside an expense, t6 on another account.
+    sqlx::raw_sql(
+        "INSERT INTO party (id, name, kind)
+             VALUES ('00000000-0000-0000-0000-000000000001', 'Alex', 'person');
+         INSERT INTO commodity (id, code, kind, precision) VALUES
+             ('00000000-0000-0000-0000-0000000000a1', 'USD', 'fiat', 2),
+             ('00000000-0000-0000-0000-0000000000a2', 'EUR', 'fiat', 2);
+         INSERT INTO category (id, name) VALUES ('00000000-0000-0000-0000-0000000000f1', 'Travel');
+         INSERT INTO account (id, name, kind, owner_id, liquid) VALUES
+             ('00000000-0000-0000-0000-0000000000b1', 'Card', 'credit_card',
+              '00000000-0000-0000-0000-000000000001', true),
+             ('00000000-0000-0000-0000-0000000000b2', 'Savings', 'savings',
+              '00000000-0000-0000-0000-000000000001', true);
+         INSERT INTO counterparty (id, name)
+             VALUES ('00000000-0000-0000-0000-0000000000c1', 'Store');
+         INSERT INTO import_batch (id, kind)
+             VALUES ('00000000-0000-0000-0000-0000000000e1', 'manual');
+         INSERT INTO transaction (id, date, description, import_batch_id)
+             SELECT ('00000000-0000-0000-0000-0000000000d' || n)::uuid, day::date, 'T',
+                    '00000000-0000-0000-0000-0000000000e1'
+             FROM (VALUES (1, '2026-05-02'), (2, '2026-05-09'), (3, '2026-05-09'),
+                          (4, '2026-05-09'), (5, '2026-06-09'), (6, '2026-05-09')) v (n, day);
+         -- From the account: t1 3.00, t2 10.00, t4 7 EUR, t5 1.00 beside a 5.00 expense.
+         INSERT INTO split (transaction_id, position, from_account_id, from_commodity_id,
+                 from_quantity, to_counterparty_id, to_commodity_id, to_quantity)
+             SELECT ('00000000-0000-0000-0000-0000000000d' || n)::uuid, 0,
+                    '00000000-0000-0000-0000-0000000000b1', m.id, q, c.id, m.id, q
+             FROM (VALUES (1, 'USD', 3.00), (2, 'USD', 10.00), (4, 'EUR', 7.00),
+                          (5, 'USD', 1.00)) v (n, code, q)
+             JOIN commodity m ON m.code = v.code
+             JOIN counterparty c ON c.system = 'reconciliation';
+         INSERT INTO split (transaction_id, position, from_account_id, from_commodity_id,
+                 from_quantity, to_counterparty_id, to_commodity_id, to_quantity,
+                 purpose_id, category_id)
+             VALUES ('00000000-0000-0000-0000-0000000000d5', 1,
+                     '00000000-0000-0000-0000-0000000000b1',
+                     '00000000-0000-0000-0000-0000000000a1', 5.00,
+                     '00000000-0000-0000-0000-0000000000c1',
+                     '00000000-0000-0000-0000-0000000000a1', 5.00,
+                     '00000000-0000-0000-0000-000000000001',
+                     '00000000-0000-0000-0000-0000000000f1');
+         -- To an account: t3 4.00 back to the card, t6 2.50 to the savings.
+         INSERT INTO split (transaction_id, position, from_counterparty_id, from_commodity_id,
+                 from_quantity, to_account_id, to_commodity_id, to_quantity)
+             SELECT ('00000000-0000-0000-0000-0000000000d' || n)::uuid, 0, c.id, m.id, q,
+                    a.id, m.id, q
+             FROM (VALUES (3, 'Card', 4.00), (6, 'Savings', 2.50)) v (n, account, q)
+             JOIN account a ON a.name = v.account
+             JOIN commodity m ON m.code = 'USD'
+             JOIN counterparty c ON c.system = 'reconciliation';
+         INSERT INTO balance_check (id, account_id, commodity_id, date, balance, source)
+             VALUES (gen_random_uuid(), '00000000-0000-0000-0000-0000000000b1',
+                     '00000000-0000-0000-0000-0000000000a1', '2026-05-02', -3.00, 'ofx');",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Each *Reconciliation* adjustment without a balance check gets one matching
+/// the ledger on its day (0035); nothing else changes.
+#[sqlx::test(migrations = false)]
+async fn orphaned_reconciliations_get_a_check(pool: PgPool) {
+    upgrade_to(&pool, 34).await.unwrap();
+    orphan_reconciliations(&pool).await;
+    let ledger = "SELECT string_agg(s::text, ';' ORDER BY transaction_id, position) FROM split s";
+    let before: String = sqlx::query_scalar(ledger).fetch_one(&pool).await.unwrap();
+
+    upgrade_to(&pool, 35).await.unwrap();
+
+    let checks: Vec<(String, String, String, String, String)> = sqlx::query_as(
+        "SELECT a.name, m.code, b.date::text, b.balance::text, b.source
+         FROM balance_check b
+         JOIN account a ON a.id = b.account_id
+         JOIN commodity m ON m.id = b.commodity_id
+         ORDER BY a.name, m.code, b.date",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let expected = [
+        ("Card", "EUR", "2026-05-09", "-7.00", "user"),
+        ("Card", "USD", "2026-05-02", "-3.00", "ofx"),
+        ("Card", "USD", "2026-05-09", "-9.00", "user"),
+        ("Card", "USD", "2026-06-09", "-15.00", "user"),
+        ("Savings", "USD", "2026-05-09", "2.50", "user"),
+    ]
+    .map(|(a, m, d, b, s)| (a.into(), m.into(), d.into(), b.into(), s.into()));
+    assert_eq!(checks, expected);
+    let after: String = sqlx::query_scalar(ledger).fetch_one(&pool).await.unwrap();
+    assert_eq!(after, before);
+    // Each reads as matching the ledger.
+    let rows = store::balance_checks::list(&pool, None, None, None, None, 10)
+        .await
+        .unwrap();
+    assert!(rows.iter().all(|r| r.balance == r.ledger), "{rows:?}");
+}
+
+/// A check that comes out different from the ledger stops 0035, naming it,
+/// and nothing is changed.
+#[sqlx::test(migrations = false)]
+async fn a_wrong_check_stops_the_upgrade(pool: PgPool) {
+    upgrade_to(&pool, 34).await.unwrap();
+    orphan_reconciliations(&pool).await;
+    sqlx::raw_sql(
+        "CREATE FUNCTION off_by_a_cent() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN NEW.balance := NEW.balance + 0.01; RETURN NEW; END $$;
+         CREATE TRIGGER off BEFORE INSERT ON balance_check
+             FOR EACH ROW WHEN (NEW.date = '2026-06-09') EXECUTE FUNCTION off_by_a_cent();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let err = upgrade_to(&pool, 35).await.unwrap_err().to_string();
+    assert!(
+        err.contains("Card on 2026-06-09: -14.99, ledger -15.00"),
+        "{err}"
+    );
+    let checks: i64 = sqlx::query_scalar("SELECT count(*) FROM balance_check")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(checks, 1, "only the one it had");
 }

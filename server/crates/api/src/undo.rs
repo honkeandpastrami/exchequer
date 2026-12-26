@@ -139,6 +139,15 @@ fn action(a: &str) -> Result<ChangeAction, Problem> {
     }
 }
 
+/// Whether an operation deleted a balance check and nothing but its
+/// reconciliation with it.
+fn deletes_check(entries: &[Entry]) -> bool {
+    entries.iter().any(|e| e.entity == "balance_check")
+        && entries.iter().all(|e| {
+            e.action == "delete" && matches!(e.entity.as_str(), "balance_check" | "transaction")
+        })
+}
+
 /// Why an operation can't be undone, given what it deleted rows of; `None`
 /// if it can.
 fn blocker(entries: &[Entry], deleted: &[&str]) -> Option<String> {
@@ -158,7 +167,7 @@ fn blocker(entries: &[Entry], deleted: &[&str]) -> Option<String> {
                     .is_some_and(|s| s.iter().any(|s| s["kind"] == "adjustment"))
             })
     };
-    if entries.iter().any(adjusts) {
+    if entries.iter().any(adjusts) && !deletes_check(entries) {
         Some("it changed an adjustment: reconcile or undo the balance check instead".to_owned())
     } else if entries.iter().all(fine) {
         None
@@ -262,7 +271,7 @@ async fn list(
     params(("id" = i64, Path)),
     responses((status = NO_CONTENT),
               (status = NOT_FOUND, description = "No such operation in the undo window", body = Problem, content_type = "application/problem+json"),
-              (status = CONFLICT, description = "Already undone, changed since, something took its place, or a closed month", body = Problem, content_type = "application/problem+json"),
+              (status = CONFLICT, description = "Already undone, changed since, something took its place, a balance check it would break, or a closed month", body = Problem, content_type = "application/problem+json"),
               (status = UNPROCESSABLE_ENTITY, description = "Can't be undone, or what it puts back breaks a rule now", body = Problem, content_type = "application/problem+json")))]
 async fn undo(
     State(state): State<AppState>,
@@ -298,6 +307,14 @@ async fn undo(
                 crate::transactions::delete_one(&mut tx, principal, e.entity_id).await?;
             }
             _ => {}
+        }
+    }
+
+    // A check comes back with its reconciliation, if that still fits.
+    if deletes_check(&entries) && entries.iter().any(|e| e.entity == "transaction") {
+        for e in entries.iter().filter(|e| e.entity == "balance_check") {
+            let before = e.before.as_ref().ok_or_else(Problem::internal)?;
+            crate::balance_checks::check_restorable(&mut tx, before).await?;
         }
     }
 

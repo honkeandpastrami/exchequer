@@ -463,3 +463,213 @@ async fn history_leaves_adjustments_to_the_check(pool: PgPool) {
     let r = h.send(&pool, "POST", &undo, None).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
 }
+
+fn path(c: &Value) -> String {
+    format!("/api/v1/balance-checks/{}", c["id"].as_str().unwrap())
+}
+
+/// A check with its difference reconciled.
+async fn reconciled(h: &H, pool: &PgPool, account: &str, date: &str, amount: &str) -> Value {
+    let c = check(
+        h,
+        pool,
+        json!({ "account_id": account, "date": date, "amount": amount }),
+    )
+    .await;
+    let r = h
+        .send(
+            pool,
+            "POST",
+            &format!("{}/reconcile", path(&c)),
+            Some(json!({ "difference": c["difference"] })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["status"], "matches");
+    r.body
+}
+
+async fn delete(h: &H, pool: &PgPool, c: &Value) -> common::Response {
+    let etag = h.send(pool, "GET", &path(c), None).await.etag();
+    call(pool, "DELETE", path(c))
+        .token(&h.t)
+        .if_match(&etag)
+        .send()
+        .await
+}
+
+async fn adjustment_status(h: &H, pool: &PgPool, c: &Value) -> StatusCode {
+    let t = c["reconciled"][0]["transaction_id"].as_str().unwrap();
+    h.send(pool, "GET", &format!("/api/v1/transactions/{t}"), None)
+        .await
+        .status
+}
+
+/// Undoes the newest operation in the history.
+async fn undo_last(h: &H, pool: &PgPool) -> common::Response {
+    let ops = h.send(pool, "GET", "/api/v1/history", None).await.body["items"].clone();
+    assert_eq!(ops[0]["undoable"], true, "{ops}");
+    h.send(
+        pool,
+        "POST",
+        &format!("/api/v1/history/{}/undo", ops[0]["id"]),
+        None,
+    )
+    .await
+}
+
+async fn close_may(h: &H, pool: &PgPool) {
+    h.put_params(
+        pool,
+        "2026-05",
+        json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }],
+                "funders": [{ "business_id": h.studio, "funder_id": h.household }] }),
+    )
+    .await;
+    assert_eq!(
+        h.post_month(pool, "2026-05", "close").await.status,
+        StatusCode::OK
+    );
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_check_is_deleted_with_its_reconciliation(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let c = reconciled(&h, &pool, &h.alex_checking, "2026-10-10", "0.05").await;
+
+    // Not while a later check relies on it.
+    let later = check(
+        &h,
+        &pool,
+        json!({ "account_id": h.alex_checking, "date": "2026-10-12", "amount": "0.05" }),
+    )
+    .await;
+    assert_eq!(later["status"], "matches");
+    let r = delete(&h, &pool, &c).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(adjustment_status(&h, &pool, &c).await, StatusCode::OK);
+    let r = delete(&h, &pool, &later).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+
+    // Another resolved check of the day keeps the adjustment.
+    let twin = check(
+        &h,
+        &pool,
+        json!({ "account_id": h.alex_checking, "date": "2026-10-10", "amount": "0.05" }),
+    )
+    .await;
+    let r = delete(&h, &pool, &twin).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert_eq!(adjustment_status(&h, &pool, &c).await, StatusCode::OK);
+
+    // The last one takes it along, and History brings both back.
+    let r = delete(&h, &pool, &c).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert_eq!(
+        adjustment_status(&h, &pool, &c).await,
+        StatusCode::NOT_FOUND
+    );
+    let r = undo_last(&h, &pool).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let back = h.send(&pool, "GET", &path(&c), None).await.body;
+    assert_eq!(back, c);
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_deleted_reconciliation_comes_back_only_where_it_fits(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let c = reconciled(&h, &pool, &h.alex_checking, "2026-05-10", "0.05").await;
+    let gone = |c: Value| {
+        let (h, pool) = (&h, &pool);
+        async move {
+            assert_eq!(
+                h.send(pool, "GET", &path(&c), None).await.status,
+                StatusCode::NOT_FOUND
+            );
+            assert_eq!(adjustment_status(h, pool, &c).await, StatusCode::NOT_FOUND);
+        }
+    };
+    let r = delete(&h, &pool, &c).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+
+    // A check of the same day, then a later one, resolved without it.
+    for date in ["2026-05-10", "2026-05-20"] {
+        let without = check(
+            &h,
+            &pool,
+            json!({ "account_id": h.alex_checking, "date": date, "amount": "0.00" }),
+        )
+        .await;
+        let ops = h.send(&pool, "GET", "/api/v1/history", None).await.body["items"].clone();
+        let op = ops
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["changes"].as_array().unwrap().len() == 2)
+            .unwrap()["id"]
+            .clone();
+        let undo = format!("/api/v1/history/{op}/undo");
+        let r = h.send(&pool, "POST", &undo, None).await;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+        gone(c.clone()).await;
+        let r = delete(&h, &pool, &without).await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    }
+
+    // Nor in a closed month, where a reconciled check isn't deleted either.
+    let kept = reconciled(&h, &pool, &h.joint_savings, "2026-05-10", "1.00").await;
+    close_may(&h, &pool).await;
+    let ops = h.send(&pool, "GET", "/api/v1/history", None).await.body["items"].clone();
+    let op = ops
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["changes"].as_array().unwrap().len() == 2)
+        .unwrap()["id"]
+        .clone();
+    let undo = format!("/api/v1/history/{op}/undo");
+    let r = h.send(&pool, "POST", &undo, None).await;
+    assert_eq!(r.body["type"], "urn:exchequer:problem:month-closed");
+    gone(c).await;
+    let r = delete(&h, &pool, &kept).await;
+    assert_eq!(r.body["type"], "urn:exchequer:problem:month-closed");
+    assert_eq!(h.send(&pool, "GET", &path(&kept), None).await.body, kept);
+}
+
+/// Deleting a check never takes an expense along with its adjustment.
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn an_expense_beside_the_reconciliation_stays(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let reconciliation: String =
+        sqlx::query_scalar("SELECT id::text FROM counterparty WHERE system = 'reconciliation'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let card = h.acct(&h.alex_credit);
+    let outside = ("counterparty_id", reconciliation.as_str());
+    let store = ("counterparty_id", h.store.as_str());
+    let mixed = h
+        .send(
+            &pool,
+            "POST",
+            "/api/v1/transactions",
+            Some(
+                json!({ "date": "2026-06-09", "description": "Mixed", "splits": [
+                { "from": h.leg(card, "5.00"), "to": h.leg(store, "5.00"),
+                  "purpose_id": h.alex, "category_id": h.shopping },
+                { "from": h.leg(card, "1.00"), "to": h.leg(outside, "1.00") }] }),
+            ),
+        )
+        .await;
+    assert_eq!(mixed.status, StatusCode::CREATED, "{}", mixed.body);
+    let c = check(
+        &h,
+        &pool,
+        json!({ "account_id": h.alex_credit, "date": "2026-06-09", "amount": "6.00" }),
+    )
+    .await;
+    assert_eq!(c["status"], "matches", "{c}");
+    let r = delete(&h, &pool, &c).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(adjustment_status(&h, &pool, &c).await, StatusCode::OK);
+}

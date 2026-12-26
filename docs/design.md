@@ -125,7 +125,7 @@ side:
   reports count it once, on the liquid side.
 - An **adjustment** sets or corrects a balance (an opening balance, a reconciliation). It's
   neither income nor expense and takes no purpose or category. The web app makes one only
-  by reconciling a balance check, and History doesn't undo one.
+  by reconciling a balance check, and History brings one back only with its check.
 - Changing a split's account or counterparty changes its kind, and nothing else needs
   updating. The API returns the kind read-only, for filters and reports.
 
@@ -394,6 +394,7 @@ on that date.
   window and returns candidates, most likely first, each saying why (recorded twice, not yet
   at the bank, dated across the boundary, a sign flip, a sum, swapped digits). It changes
   nothing.
+- A check is deleted, with its adjustment, but never edited.
 
 ## 8. Component: classification (rules and AI)
 

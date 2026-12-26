@@ -173,6 +173,25 @@ export function rowOf(op: Operation, ref: Reference): Row {
 			]
 		};
 	}
+	const check = deletes.find((x) => x.entity === 'balance_check');
+	if (check && c.every((x) => x === check || txDeletes.includes(x))) {
+		const s = snap(check.before);
+		const code = ref.commodities.get(str(s.commodity_id))?.code ?? '?';
+		return {
+			date,
+			title: entityLabel('balance_check', s, ref),
+			noun: noun('balance_check'),
+			amount: amountOf({ splits: txDeletes.flatMap((x) => splitsOf(snap(x.before))) }, ref),
+			tone: tone('error'),
+			words: `Deleted`,
+			by,
+			values: [
+				{ name: 'Dated', value: dayName(str(s.date)) },
+				{ name: 'Bank', value: `${formatAmount(str(s.amount))} ${code}` },
+				...(txDeletes.length ? [{ name: 'With', value: 'its reconciliation' }] : [])
+			]
+		};
+	}
 	const edits = c.filter((x) => x.action === 'update' && x.entity === 'transaction');
 	if (edits.length === 1 && c.length === 1) {
 		const x = edits[0];
