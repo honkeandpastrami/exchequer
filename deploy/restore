@@ -31,6 +31,9 @@ fi
 [ "$#" -eq 1 ] || usage
 [ -f "$1" ] || die "$1 not found"
 name=$(basename "$1")
+case $name in
+    *.age) die "$name is encrypted, nothing was changed: decrypt it first (deploy/README.md, \"Restore from Azure\")" ;;
+esac
 
 # Restore from a private copy: after the safety dump the manager deletes old
 # ones, and FILE may be among them.

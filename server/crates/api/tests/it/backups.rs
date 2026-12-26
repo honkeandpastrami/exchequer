@@ -136,6 +136,7 @@ async fn status_says_what_needs_attention(pool: PgPool) {
         (&json!(1000), &json!("local"))
     );
     assert_eq!(listed["at"], r["last_backup"]["at"]);
+    assert_eq!(r["copies"], Value::Null);
     changed(&pool, time::Duration::hours(49)).await;
     let r = read(&pool, &h.t, &m.backups).await;
     assert_eq!(r["state"], "overdue", "{r}");
@@ -170,6 +171,42 @@ async fn status_says_what_needs_attention(pool: PgPool) {
     m.status.lock().unwrap()["local"]["old_container"] = json!(true);
     let r = read(&pool, &h.t, &m.backups).await;
     assert_eq!(r["state"], "old_container");
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn says_whether_copies_to_the_cloud_work(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let m = Manager::new(Some(time::Duration::ZERO), 50, 50).await;
+    let hours = time::Duration::hours;
+    let failure = json!({ "at": ago(hours(1)), "error": "Azure refused the link." });
+    for (failure, waiting, keeps_deleted, state) in [
+        (Value::Null, None, false, "ok"),
+        // Waiting for its turn, or for the host to be awake.
+        (Value::Null, Some(hours(60)), false, "ok"),
+        (failure.clone(), Some(hours(47)), false, "ok"),
+        (failure.clone(), None, false, "ok"),
+        (failure, Some(hours(49)), false, "copy_overdue"),
+        (Value::Null, None, true, "copies_kept"),
+    ] {
+        m.status.lock().unwrap()["copies"] = json!({
+            "location": "azure:books/exchequer", "count": 1, "bytes": 1200,
+            "newest": { "file": "exchequer-x.dump.age", "at": ago(hours(50)), "bytes": 1200,
+                        "schema": 33, "location": "azure:books/exchequer" },
+            "max_age_days": 365, "max_bytes": 7000, "failure": failure,
+            "waiting_since": waiting.map(ago), "keeps_deleted": keeps_deleted,
+        });
+        let r = read(&pool, &h.t, &m.backups).await;
+        assert_eq!(r["state"], state, "{r}");
+        let c = &r["copies"];
+        assert_eq!(c["location"], "azure:books/exchequer");
+        assert_eq!(c["last_copy"]["bytes"], 1200);
+        assert_eq!(c["stored"]["max_bytes"], 7000);
+        assert_eq!(c["failure"]["error"], failure["error"]);
+        assert_eq!(c["waiting_since"].is_string(), waiting.is_some());
+    }
+    // What's wrong locally comes first.
+    m.status.lock().unwrap()["local"]["bytes"] = json!(5001);
+    assert_eq!(read(&pool, &h.t, &m.backups).await["state"], "over_limit");
 }
 
 /// Adds a party, as any change to the ledger.

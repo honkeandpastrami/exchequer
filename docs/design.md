@@ -521,12 +521,16 @@ commands are in `deploy/README.md`.
   can't delete one. A dump's name has its time, database version and release.
 - **Limits:** an age and a total size
   ([`retention.rs`](../server/crates/backup-manager/src/retention.rs)).
-- **Failing backups** show on every page of the web app; Setup → Backups has the details.
+- **Copies in Azure,** optional: the newest backup, not every one, encrypted with `age`
+  to a key whose private half is never on the host
+  ([`copies.rs`](../server/crates/backup-manager/src/copies.rs)). They have limits of their
+  own, and nothing waits for them.
+- **Failing backups** and copies show on every page of the web app; Setup → Backups has the details.
 
 Restore is an admin command, never an endpoint, and is tested in CI. It says whether the
 server can use the dump, from a table of releases and database versions built from the git
 tags ([`deploy/versions`](../deploy/versions)). It's for losing the
-database; a wrong edit or delete is undone from History (§3.1). No offsite copy yet: #38.
+database; a wrong edit or delete is undone from History (§3.1).
 
 ### 14.3 Upgrading the database
 

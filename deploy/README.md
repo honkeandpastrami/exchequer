@@ -10,7 +10,7 @@ since paths and schedules are yours.
 | `exchequer.network` | Private network shared by the three containers |
 | `exchequer-db.volume`, `exchequer-db.container` | PostgreSQL 17, no published port |
 | `exchequer-server.container` | The API, published on `127.0.0.1:7438` |
-| `exchequer-backup-manager.container` | Backs up to a local drive when the server asks, and deletes old backups |
+| `exchequer-backup-manager.container` | Backs up to a local drive when the server asks, copies to Azure if set up, and deletes old backups |
 | `../restore` | Restores a backup |
 | `../build-images` | Builds both images from a checkout, as a fallback to the released ones |
 
@@ -205,6 +205,69 @@ The web app warns on every page when backups fail; Setup → Backups says why, a
 podman exec exchequer-backup-manager exchequer-backup-manager backup
 ```
 
+### Copies in Azure
+
+Optional: until it's set up, backups stay on the local drive only. Once it is, the newest
+backup is encrypted and copied to Azure after it's made, at most one a day. A failed copy is
+tried again until it works, and never affects the local backup or an upgrade.
+
+1. On your own computer, not the server, install [age](https://github.com/FiloSottile/age)
+   and make a key:
+
+   ```sh
+   age-keygen -o exchequer-backup.key
+   ```
+
+   It prints the public key (`age1…`). Keep the file in your password manager: without it the
+   copies can't be read, and it can't be made again.
+
+2. In the [Azure portal](https://portal.azure.com), create a storage account (Standard), with
+   blob versioning off, and in it a private container, e.g. `exchequer`.
+
+3. In the container's *…* menu, *Access policy*, under *Immutable blob storage*, add a
+   *Time-based retention* policy of 30 days, without version-level immutability. For that
+   long nobody can delete or change a copy, even with the link from step 4. Leave the policy
+   unlocked, so you can still remove it.
+
+4. In the same menu, *Generate SAS*: signing method *Account key*, permissions *Create*,
+   *Delete* and *List* only, and an expiry date, e.g. in 2 years. Copy the *Blob SAS URL*.
+
+5. On the server, store the link, pasted on stdin (then Enter and Ctrl-D):
+
+   ```sh
+   podman secret create exchequer_azure_url -
+   ```
+
+6. In `~/.config/containers/systemd/exchequer-backup-manager.container`, add to
+   `[Container]`, with your public key:
+
+   ```ini
+   Secret=exchequer_azure_url
+   Environment=EXCHEQUER_BACKUP_AZURE_URL_FILE=/run/secrets/exchequer_azure_url
+   Environment=EXCHEQUER_BACKUP_AZURE_PUBLIC_KEY=age1...
+   Environment=EXCHEQUER_BACKUP_AZURE_MAX_AGE_DAYS=365
+   Environment=EXCHEQUER_BACKUP_AZURE_MAX_SIZE_GB=10
+   ```
+
+7. Restart it, which copies the newest backup right away:
+
+   ```sh
+   systemctl --user daemon-reload
+   systemctl --user restart exchequer-backup-manager.service
+   ```
+
+It worked if Setup → Backups shows today's *Last Azure copy*. If not, it shows the *Azure
+error*. The web app warns on every page once copies have failed for 2 days, and if blob
+versioning is on. Then rehearse [a restore](#restore-from-azure) once.
+
+The two limits work like the local ones, and default to the values above. The size limit is
+never passed: if every copy that could make room is still locked, nothing is uploaded until a
+lock ends, and that shows as an error.
+
+When the link expires, repeat step 4, then `podman secret rm exchequer_azure_url`, step 5 and
+the restart. To stop the copies, remove the lines of step 6 and restart; those in Azure stay
+until you delete them.
+
 ### Moving from the backup timer
 
 Up to 3.7, a timer ran `exchequer-backup` every night. Updating the server doesn't touch it:
@@ -290,5 +353,18 @@ step fails, the API is left stopped; fix the problem and run it again.
 
 If the current database is too damaged to dump, or the manager isn't running, nothing is
 restored; then run `deploy/restore --no-safety-dump FILE`.
+
+### Restore from Azure
+
+1. In the Azure portal, open the container and download the copy you want
+   (`exchequer-….dump.age`).
+2. Where the key from [step 1](#copies-in-azure) is, decrypt it, keeping the rest of its name:
+
+   ```sh
+   age -d -i exchequer-backup.key -o exchequer-….dump exchequer-….dump.age
+   ```
+
+3. Copy the `.dump` file to the server, and restore it as above. On a new server,
+   [install](#install) first.
 
 The same restore runs in the test suite (`just backup-test`).

@@ -20,6 +20,13 @@ Volume=/mnt/backup/exchequer:/backups:Z
 # all of them together are bigger than this (GB). The newest always stays.
 Environment=EXCHEQUER_BACKUP_MAX_AGE_DAYS=365
 Environment=EXCHEQUER_BACKUP_MAX_SIZE_GB=10
+# Encrypted copies in Azure: deploy/README.md, "Copies in Azure". The limits
+# are separate from the ones above.
+#Secret=exchequer_azure_url
+#Environment=EXCHEQUER_BACKUP_AZURE_URL_FILE=/run/secrets/exchequer_azure_url
+#Environment=EXCHEQUER_BACKUP_AZURE_PUBLIC_KEY=age1...
+#Environment=EXCHEQUER_BACKUP_AZURE_MAX_AGE_DAYS=365
+#Environment=EXCHEQUER_BACKUP_AZURE_MAX_SIZE_GB=10
 HealthCmd=["exchequer-backup-manager", "healthcheck"]
 HealthInterval=30s
 HealthOnFailure=kill
