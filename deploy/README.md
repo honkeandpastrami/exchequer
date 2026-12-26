@@ -32,8 +32,8 @@ Run everything as the non-root user that will own the service, from a clone of t
    store the key, pasted on stdin, and uncomment its lines in `exchequer-server.container`:
 
    ```sh
-   podman secret create exchequer_remote_ai_key -     # Azure AI Foundry
-   podman secret create exchequer_tiingo_api_key -    # Tiingo
+   cat | podman secret create exchequer_remote_ai_key -     # Azure AI Foundry
+   cat | podman secret create exchequer_tiingo_api_key -    # Tiingo
    ```
 
 5. Start it, now and at every boot:
@@ -63,6 +63,9 @@ Run everything as the non-root user that will own the service, from a clone of t
 
 If something doesn't start, `journalctl --user -u 'exchequer-*'` says why. If you lose every
 passkey, repeat step 7, then delete the lost ones in Setup → Security.
+
+To also keep encrypted copies of the backups in Azure, see
+[Backup copies in Azure](azure-copies.md).
 
 ## Reverse proxy
 
@@ -150,3 +153,5 @@ It backs up the current database first, so you can undo a restore by restoring t
 If the current database is too damaged for that, add `--no-safety-dump` before the file.
 
 If it fails halfway, the server stays stopped: fix the problem and run it again.
+
+To restore from Azure, see [Backup copies in Azure](azure-copies.md#restore).

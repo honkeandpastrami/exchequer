@@ -2,6 +2,8 @@
 # restore: replace the Exchequer database with a backup dump.
 #
 #   deploy/restore [--no-safety-dump] FILE
+#   deploy/restore [--no-safety-dump] --azure NAME
+#   deploy/restore --azure    lists the backups in Azure
 #
 # Stops the API, has the backup manager take a safety dump of the current
 # database (so a wrong FILE can be undone), restores FILE with the manager's
@@ -20,16 +22,30 @@ die() {
 }
 
 usage() {
-    die "usage: deploy/restore [--no-safety-dump] FILE"
+    die "usage: deploy/restore [--no-safety-dump] FILE | --azure [NAME]"
+}
+
+manager() {
+    podman exec exchequer-backup-manager exchequer-backup-manager "$@"
 }
 
 safety=1
-if [ "$#" -ge 1 ] && [ "$1" = --no-safety-dump ]; then
-    safety=""
+azure=""
+while [ "$#" -ge 1 ]; do
+    case $1 in
+        --no-safety-dump) safety="" ;;
+        --azure) azure=1 ;;
+        -*) usage ;;
+        *) break ;;
+    esac
     shift
+done
+if [ -n "$azure" ] && [ "$#" -eq 0 ]; then
+    manager list-azure
+    exit
 fi
 [ "$#" -eq 1 ] || usage
-[ -f "$1" ] || die "$1 not found"
+[ -n "$azure" ] || [ -f "$1" ] || die "$1 not found"
 name=$(basename "$1")
 
 # Restore from a private copy: after the safety dump the manager deletes old
@@ -41,12 +57,19 @@ owner=$(git -C "$root" remote get-url origin | sed -E 's#.*[:/]([^/]+)/[^/]+$#\1
 registry=${EXCHEQUER_REGISTRY:-ghcr.io/$owner}
 
 # Before stopping anything: hosts still on the old backup timer have no manager.
-[ -z "$safety" ] || podman container exists exchequer-backup-manager ||
+[ -z "$safety$azure" ] || podman container exists exchequer-backup-manager ||
     die "the backup manager isn't running, nothing was changed: set it up (deploy/examples/exchequer-backup-manager.container), or use --no-safety-dump"
 
 copy=$(mktemp -d)
 trap 'rm -rf "$copy"' EXIT
-cp "$1" "$copy/$name"
+if [ -n "$azure" ]; then
+    # Opening it takes a passkey, on a page of the web app: this prints the link.
+    site=$(podman exec exchequer-server /exchequer-server origin) ||
+        die "the server isn't running, nothing was changed (systemctl --user start exchequer-server.service)"
+    manager fetch-azure "$name" "$site" > "$copy/$name" || die "can't get $name from Azure, nothing was changed"
+else
+    cp "$1" "$copy/$name"
+fi
 
 max=$(podman run --rm "$registry/exchequer-server:latest" schema-version)
 # Only for the messages; servers before 4.0.0 can't tell.
@@ -57,7 +80,7 @@ stopped="the API is stopped (systemctl --user start exchequer-server.service)"
 
 if [ -n "$safety" ]; then
     # After stopping the API, so nothing changes between this dump and the restore.
-    dump=$(podman exec exchequer-backup-manager exchequer-backup-manager backup) ||
+    dump=$(manager backup) ||
         die "the safety dump failed, nothing was restored; $stopped. If the database can't be dumped, rerun with --no-safety-dump"
     echo "safety dump, in the backup directory: ${dump#wrote }"
 fi

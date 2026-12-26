@@ -214,6 +214,10 @@ case "$*" in
     "exec exchequer-backup-manager exchequer-backup-manager backup")
         echo backup >> "$CALLS"
         exec "$MANAGER" backup ;;
+    "exec exchequer-backup-manager exchequer-backup-manager list-azure") basename "$AZURE" ;;
+    "exec exchequer-server /exchequer-server origin") echo https://books.example.org ;;
+    "exec exchequer-backup-manager exchequer-backup-manager fetch-azure "*" https://books.example.org")
+        [ "$5" = "$(basename "$AZURE")" ] && cat "$AZURE" ;;
     "run --rm --network exchequer "*"/exchequer-backup-manager:latest exchequer-backup-manager restore "*)
         echo restore >> "$CALLS"
         while [ "$1" != exchequer-backup-manager ]; do
@@ -246,6 +250,8 @@ psql -XAq -v ON_ERROR_STOP=1 -d $src -c 'DELETE FROM split'
 start_manager PGDATABASE=$src
 refuses "nothing was changed" host_restore NO_MANAGER=1 "$here/../restore" "$old"
 called ""
+refuses "from Azure, nothing was changed" host_restore AZURE="$old" "$here/../restore" --azure missing.dump
+called ""
 refuses "This server, 4.0.0, can't use it" host_restore SCHEMA=$((latest - 1)) "$here/../restore" "$old"
 called "$stop,backup,restore,"
 [ "$(splits)" -eq 0 ] || fail "deploy/restore restored a dump it refused"
@@ -254,6 +260,12 @@ called "$stop,backup,restore,$start,"
 grep -q "^safety dump, .*exchequer-.*\.dump$" "$work/out" || fail "no safety dump: $(cat "$work/out")"
 [ ! -e "$old" ] || fail "the safety dump kept a backup past its age"
 [ "$(splits)" -eq 1 ] || fail "deploy/restore didn't restore"
+psql -XAq -v ON_ERROR_STOP=1 -d $src -c 'DELETE FROM split'
+[ "$(host_restore AZURE="$dump" "$here/../restore" --azure)" = "$name" ] || fail "didn't list Azure's"
+called ""
+host_restore AZURE="$dump" "$here/../restore" --azure "$name" > /dev/null
+called "$stop,backup,restore,$start,"
+[ "$(splits)" -eq 1 ] || fail "deploy/restore --azure didn't restore"
 stop_manager
 psql -XAq -v ON_ERROR_STOP=1 -d $src -c 'DELETE FROM split'
 start_manager PGDATABASE=exchequer_backup_missing

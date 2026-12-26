@@ -37,6 +37,8 @@ enum Command {
     SchemaVersion,
     /// Print this release, such as `4.0.0`.
     Release,
+    /// Print the web app's address, `EXCHEQUER_ORIGIN`.
+    Origin,
     /// Exit 0 if the server at `EXCHEQUER_BIND` answers `/healthz` with 200;
     /// 1 otherwise. The container's health
     /// check: the image has no shell or curl.
@@ -79,6 +81,16 @@ async fn main() -> ExitCode {
             println!("{}", api::release());
             ExitCode::SUCCESS
         }
+        Command::Origin => match std::env::var("EXCHEQUER_ORIGIN") {
+            Ok(origin) if !origin.is_empty() => {
+                println!("{origin}");
+                ExitCode::SUCCESS
+            }
+            _ => {
+                eprintln!("error: EXCHEQUER_ORIGIN isn't set: passkeys need it");
+                ExitCode::FAILURE
+            }
+        },
         Command::Healthcheck => match healthcheck().await {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {

@@ -1,8 +1,16 @@
 // Signing in with a passkey, and registering one.
 
-import { api, ok } from './api/client';
+import { api, done, ok } from './api/client';
 import { signIn } from './session.svelte';
-import { creationOptions, credentialJson, deviceName, requestOptions } from './webauthn';
+import { backups } from './backups.svelte';
+import {
+	creationOptions,
+	credentialJson,
+	deviceName,
+	requestOptions,
+	secretOf,
+	secretOptions
+} from './webauthn';
 
 type Json = Record<string, unknown>;
 
@@ -22,7 +30,11 @@ export async function register(invite: string): Promise<void> {
 	const session = ok(
 		await api.POST('/api/v1/auth/register/{id}', {
 			params: { path: { id: start.id } },
-			body: { credential: credentialJson(credential), name: deviceName(navigator.userAgent) }
+			body: {
+				credential: credentialJson(credential),
+				name: deviceName(navigator.userAgent),
+				backup_secret: secretOf(credential)
+			}
 		})
 	);
 	signIn(session.token);
@@ -37,8 +49,34 @@ export async function signInWithPasskey(): Promise<void> {
 	const session = ok(
 		await api.POST('/api/v1/auth/sign-in/{id}', {
 			params: { path: { id: start.id } },
-			body: { credential: credentialJson(credential) }
+			body: { credential: credentialJson(credential), backup_secret: secretOf(credential) }
 		})
 	);
 	signIn(session.token);
+}
+
+/** A passkey's secret, for backups in the cloud. */
+async function askSecret(): Promise<{ id: string; secret: string }> {
+	const credential = (await navigator.credentials
+		.get(secretOptions())
+		.catch(cancelled)) as PublicKeyCredential;
+	const secret = secretOf(credential);
+	if (!secret) throw new Error('This passkey can’t lock or open backups in this browser.');
+	return { id: credential.id, secret };
+}
+
+/** Lets a passkey of yours open the backups in the cloud from now on. */
+export async function lockBackups(): Promise<void> {
+	const { id, secret } = await askSecret();
+	backups.status = ok(
+		await api.POST('/api/v1/backups/passkey', {
+			body: { credential_id: id, backup_secret: secret }
+		})
+	);
+}
+
+/** Opens the backup that the restore with this code waits for. */
+export async function openBackup(code: string): Promise<void> {
+	const { secret } = await askSecret();
+	done(await api.POST('/api/v1/auth/open-backup', { body: { code, backup_secret: secret } }));
 }

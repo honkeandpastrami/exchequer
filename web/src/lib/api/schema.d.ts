@@ -132,6 +132,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/auth/open-backup': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Open a backup in the cloud with a passkey, for the restore that waits for
+		 *     it. Needs no token: on a new server nobody can sign in before the restore.
+		 */
+		post: operations['auth_open_backup'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/auth/register': {
 		parameters: {
 			query?: never;
@@ -225,6 +245,26 @@ export interface paths {
 		 *     last one is still up to date.
 		 */
 		post: operations['backups_create'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/backups/passkey': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Let one of your passkeys open backups in the cloud. Signing in with it does
+		 *     the same.
+		 */
+		post: operations['backups_add_passkey'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1627,12 +1667,34 @@ export interface components {
 			at: string;
 			error: string;
 		};
+		/** @description A passkey that can open backups in the cloud. */
+		BackupPasskey: {
+			/**
+			 * @description The secret the passkey gives this app (WebAuthn's PRF extension), as
+			 *     base64url. It isn't kept.
+			 */
+			backup_secret: string;
+			/** @description The credential's ID, as base64url. */
+			credential_id: string;
+		};
 		/** @enum {string} */
 		BackupState:
-			'ok' | 'off' | 'unreachable' | 'upgrade_blocked' | 'overdue' | 'old_container' | 'over_limit';
+			| 'ok'
+			| 'off'
+			| 'unreachable'
+			| 'upgrade_blocked'
+			| 'overdue'
+			| 'old_container'
+			| 'over_limit'
+			| 'copies_link_expired'
+			| 'copies_need_passkey'
+			| 'copy_overdue'
+			| 'copies_link_expiring'
+			| 'copies_kept';
 		BackupStatus: {
-			/** @description Every stored backup, newest first. */
+			/** @description Every stored backup and copy, newest first. */
 			backups: components['schemas']['AvailableBackup'][];
+			copies?: components['schemas']['CloudCopies'] | null;
 			last_backup?: components['schemas']['LastBackup'] | null;
 			last_failure?: components['schemas']['BackupFailure'] | null;
 			/** @description A backup is being made: `GET /backups?wait=…` waits for it. */
@@ -1798,6 +1860,24 @@ export interface components {
 		 * @enum {string}
 		 */
 		CheckStatus: 'matches' | 'resolved' | 'ambiguous' | 'open' | 'too_busy';
+		/** @description The copies in the cloud, encrypted to the household's passkeys. */
+		CloudCopies: {
+			failure?: components['schemas']['BackupFailure'] | null;
+			last_copy?: components['schemas']['LastBackup'] | null;
+			/**
+			 * Format: date-time
+			 * @description When the link to the cloud storage stops working, if that's known.
+			 */
+			link_expires?: string | null;
+			/** @description The vendor and container, e.g. `azure:books/exchequer`. */
+			location: string;
+			stored: components['schemas']['StoredBackups'];
+			/**
+			 * Format: date-time
+			 * @description When the oldest backup newer than every copy was made.
+			 */
+			waiting_since?: string | null;
+		};
 		CommitReady: {
 			/** @description The imports you saw as ready. */
 			ids: string[];
@@ -1971,12 +2051,24 @@ export interface components {
 		/** @enum {string} */
 		FileFormat: 'ofx' | 'csv';
 		FinishRegistration: {
+			/**
+			 * @description The secret the passkey gives this app (WebAuthn's PRF extension), as
+			 *     base64url: what only it can open, such as backups in the cloud, is
+			 *     encrypted to the key it makes. The secret isn't kept.
+			 */
+			backup_secret?: string | null;
 			/** @description The browser's `PublicKeyCredential`, as JSON (binary fields base64url). */
 			credential: unknown;
 			/** @description What to call the passkey, e.g. `iPhone`. */
 			name?: string | null;
 		};
 		FinishSignIn: {
+			/**
+			 * @description The secret the passkey gives this app (WebAuthn's PRF extension), as
+			 *     base64url: what only it can open, such as backups in the cloud, is
+			 *     encrypted to the key it makes. The secret isn't kept.
+			 */
+			backup_secret?: string | null;
 			/** @description The browser's `PublicKeyCredential`, as JSON (binary fields base64url). */
 			credential: unknown;
 		};
@@ -2419,6 +2511,16 @@ export interface components {
 			id: string;
 			/** @example 6789 */
 			last4: string;
+		};
+		/** @description A passkey's secret, for a backup being restored from the cloud. */
+		OpenBackup: {
+			/**
+			 * @description The secret the passkey gives this app (WebAuthn's PRF extension), as
+			 *     base64url.
+			 */
+			backup_secret: string;
+			/** @description From the link that `deploy/restore --azure` prints. */
+			code: string;
 		};
 		/** @description What the account held in one commodity when tracking it started. */
 		OpeningBalance: {
@@ -3516,7 +3618,7 @@ export interface components {
 			/** Format: uuid */
 			party_id: string;
 		};
-		/** @description What's stored on the local drive, and its limits. */
+		/** @description What's stored in one place, and its limits. */
 		StoredBackups: {
 			/** Format: int64 */
 			bytes: number;
@@ -4285,6 +4387,37 @@ export interface operations {
 			};
 		};
 	};
+	auth_open_backup: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['OpenBackup'];
+			};
+		};
+		responses: {
+			/** @description The restore goes on */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No restore waits for this code */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
 	auth_start_register: {
 		parameters: {
 			query?: never;
@@ -4510,6 +4643,39 @@ export interface operations {
 			};
 			/** @description No backup manager is set up, or it doesn't answer */
 			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	backups_add_passkey: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['BackupPasskey'];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupStatus'];
+				};
+			};
+			/** @description Not a person signed in */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};

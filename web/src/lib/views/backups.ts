@@ -8,7 +8,14 @@ export type BackupStatus = Schemas['BackupStatus'];
 
 /** The status in words, and its mark. */
 export function said(s: BackupStatus): { tone: Tone; words: string } {
+	const link = s.copies?.link_expires;
 	switch (s.state) {
+		case 'copies_link_expired':
+		case 'copies_link_expiring':
+			if (current(s) || !link) return said({ ...s, state: 'ok' });
+			return s.state === 'copies_link_expired'
+				? { tone: 'error', words: `Not copied to Azure: the link expired on ${stampName(link)}` }
+				: { tone: 'warning', words: `The Azure link expires on ${stampName(link)}` };
 		case 'ok':
 			if (current(s)) return { tone: 'error', words: 'Last backup failed' };
 			return s.last_backup
@@ -34,14 +41,35 @@ export function said(s: BackupStatus): { tone: Tone; words: string } {
 			return { tone: 'error', words: 'Old backup container still running: it deletes backups' };
 		case 'over_limit':
 			return { tone: 'warning', words: 'Newest backup is over the size limit' };
+		case 'copies_need_passkey':
+			return { tone: 'warning', words: 'Not copied to Azure: needs a passkey' };
+		case 'copy_overdue':
+			return {
+				tone: 'error',
+				words: s.copies?.waiting_since
+					? `Not copied to Azure since ${stampName(s.copies.waiting_since)}`
+					: 'Not copied to Azure'
+			};
+		case 'copies_kept':
+			return { tone: 'warning', words: 'Azure keeps deleted copies: blob versioning is on' };
 	}
 }
 
-/** Whether backups fail, which shows on every page. */
-export const alarming = (s: BackupStatus | null) => !!s && s.state !== 'ok' && !unmoved(s);
+/** Why, if the status is a failure that has a reason. */
+export function reason(s: BackupStatus): string | null {
+	if (s.state === 'copy_overdue') return s.copies?.failure?.error ?? null;
+	return current(s) ? s.last_failure!.error : null;
+}
 
-/** Whether the manager has yet to be set up: said here, not on every page. */
-const unmoved = (s: BackupStatus) => s.state === 'off' || s.state === 'old_container';
+/** Whether backups fail, which shows on every page. */
+export const alarming = (s: BackupStatus | null) => !!s && s.state !== 'ok' && !quiet(s);
+
+/** What only the Backups page says. */
+const quiet = (s: BackupStatus) => s.state === 'off' || s.state === 'old_container' || linkEnds(s);
+
+/** Whether the link to Azure has expired, or soon will. */
+const linkEnds = (s: BackupStatus) =>
+	s.state === 'copies_link_expired' || s.state === 'copies_link_expiring';
 
 export const START =
 	'https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md#backup-manager-not-set-up';
@@ -54,6 +82,25 @@ export const current = (s: BackupStatus): boolean =>
 	!!s.last_failure && (!s.last_backup || second(s.last_backup.at) < second(s.last_failure.at));
 
 const second = (at: string) => Math.floor(new Date(at).getTime() / 1000);
+
+/** A backup on the timeline: one mark, wherever it's stored. */
+export interface Mark {
+	at: string;
+	bytes: number;
+	/** Where it is, if some are in the cloud. */
+	where: string | null;
+}
+
+/** One mark for a backup and its copy. */
+export function marks(s: BackupStatus): Mark[] {
+	const byTime = new Map<string, Schemas['AvailableBackup'][]>();
+	for (const b of s.backups) byTime.set(b.at, [...(byTime.get(b.at) ?? []), b]);
+	return [...byTime.values()].map((same) => {
+		const local = same.find((b) => b.location === 'local');
+		const where = local ? (same.length > 1 ? 'local and Azure' : 'local') : 'Azure';
+		return { at: same[0].at, bytes: (local ?? same[0]).bytes, where: s.copies ? where : null };
+	});
+}
 
 const DAY = 86_400_000;
 

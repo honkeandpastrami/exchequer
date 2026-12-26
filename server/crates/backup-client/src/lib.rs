@@ -7,6 +7,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+pub mod keys;
 pub mod versions;
 
 /// The longest a dump may take: the manager stops it then.
@@ -53,7 +54,7 @@ pub struct Backup {
     /// The release that last ran on the database; `None` in older ones.
     #[serde(default)]
     pub release: Option<String>,
-    /// Where it is: [`LOCAL`]; for a cloud copy (#38), its vendor and bucket.
+    /// Where it is: [`LOCAL`]; for a cloud copy, its vendor and container.
     pub location: String,
 }
 
@@ -84,13 +85,55 @@ pub struct Stored {
     pub old_container: bool,
 }
 
+/// The copies in the cloud, encrypted, and their limits.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Copies {
+    pub location: String,
+    pub newest: Option<Backup>,
+    pub count: u64,
+    pub bytes: u64,
+    pub max_age_days: u32,
+    pub max_bytes: u64,
+    /// Why the last try failed; `None` once one works.
+    pub failure: Option<CopyFailed>,
+    /// When the oldest local backup newer than every copy was made.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub waiting_since: Option<OffsetDateTime>,
+    /// Blob versioning is on: Azure keeps what the manager deletes.
+    pub keeps_deleted: bool,
+    /// When the link to the cloud storage stops working, if that's known.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub link_expires: Option<OffsetDateTime>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyFailed {
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    pub error: String,
+}
+
 /// `GET /status`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Status {
-    /// The local drive. A cloud copy (#38) would be a second [`Stored`].
+    /// The local drive.
     pub local: Stored,
+    /// `None` if no cloud storage is set up.
+    #[serde(default)]
+    pub copies: Option<Copies>,
     /// Every stored backup, newest first.
     pub backups: Vec<Backup>,
+}
+
+/// Someone at a terminal wants to open a copy, and waits for a passkey's secret
+/// from the page they were sent to.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Opening {
+    /// Part of the page's link: whoever has it may answer.
+    pub code: String,
+    /// `None` until the page answers.
+    #[serde(default)]
+    pub secret: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -148,6 +191,54 @@ impl Client {
 
     pub async fn status(&self) -> Result<Status, Error> {
         self.get("status").await
+    }
+
+    /// There's a new key to encrypt copies to: copies the newest backup if it's
+    /// waiting for one.
+    pub async fn copy(&self) -> Result<(), Error> {
+        self.post("copies", &()).await.map(|_: bool| ())
+    }
+
+    /// Starts an opening; an earlier one ends.
+    pub async fn start_opening(&self) -> Result<Opening, Error> {
+        self.post("openings", &()).await
+    }
+
+    /// The opening, once it has been answered or a while has passed; `None` if
+    /// it's over.
+    pub async fn opening(&self, code: &str) -> Result<Option<Opening>, Error> {
+        let asked = Opening {
+            code: code.to_owned(),
+            secret: None,
+        };
+        self.post("openings/wait", &asked).await
+    }
+
+    /// Answers one; whether it was waiting for that.
+    pub async fn answer(&self, opening: &Opening) -> Result<bool, Error> {
+        self.post("openings/answer", opening).await
+    }
+
+    async fn post<T: DeserializeOwned + Send + 'static>(
+        &self,
+        path: &'static str,
+        body: &impl Serialize,
+    ) -> Result<T, Error> {
+        let body = serde_json::to_vec(body).map_err(unreachable)?;
+        let client = self.clone();
+        blocking(move || {
+            let r = client
+                .agent
+                .post(format!("{}/{path}", client.url))
+                .config()
+                .timeout_global(Some(Duration::from_secs(60)))
+                .build()
+                .content_type("application/json")
+                .send(&body[..])
+                .map_err(unreachable)?;
+            read(r)
+        })
+        .await
     }
 
     async fn get<T: DeserializeOwned + Send + 'static>(

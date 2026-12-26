@@ -6,12 +6,14 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::extract::{Request, State};
+use axum::extract::{Extension, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::Response;
-use backup_client::{Backup, Client, Reason};
-use serde::Serialize;
+use backup_client::{Backup, Client, Opening, Reason};
+use base64::Engine;
+use base64::prelude::BASE64_URL_SAFE_NO_PAD;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use tokio::sync::{Notify, watch};
@@ -20,8 +22,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::AppState;
+use crate::auth::Principal;
 use crate::prices::WaitParams;
-use crate::problem::{Problem, Query};
+use crate::problem::{Json, Problem, Query};
 
 /// How long after the last change its backup starts.
 #[derive(Debug, Clone, Copy)]
@@ -46,8 +49,11 @@ impl Default for Waits {
 const LOOK: Duration = Duration::from_secs(30);
 /// How often a backup is tried; after that, the next change asks again.
 const TRIES: u32 = 3;
-/// Changes without a backup for longer than this are a warning.
+/// Changes without a backup, or a backup without a copy in the cloud, for
+/// longer than this are a warning.
 const OVERDUE: time::Duration = time::Duration::days(2);
+/// How long before it the end of the link to the cloud storage is announced.
+const EXPIRES_SOON: time::Duration = time::Duration::days(14);
 /// A change is dated when its transaction began, but a dump holds only those
 /// committed before it: changes this close before one count as missed.
 const OVERLAP: time::Duration = time::Duration::minutes(1);
@@ -102,6 +108,31 @@ impl Backups {
         if let Some(inner) = &self.0 {
             inner.wait(reason, 0);
         }
+    }
+
+    /// Tells the manager there's a new key to encrypt copies to. If it doesn't
+    /// hear, it sees the key when it next starts or makes a backup.
+    pub(crate) fn copy(&self) {
+        if let Some(inner) = self.0.clone() {
+            tokio::spawn(async move {
+                if let Err(e) = inner.client.copy().await {
+                    tracing::warn!(error = %e, "can't ask for a copy in the cloud");
+                }
+            });
+        }
+    }
+
+    /// Hands a passkey's secret to the restore waiting for it; whether one was.
+    pub(crate) async fn answer(&self, code: String, secret: String) -> Result<bool, Problem> {
+        let Some(inner) = &self.0 else {
+            return Ok(false);
+        };
+        let secret = Some(secret);
+        inner
+            .client
+            .answer(&Opening { code, secret })
+            .await
+            .map_err(|e| unavailable(e.to_string()))
     }
 
     /// Starts the backups asked for; never returns. Changes from before the
@@ -241,7 +272,38 @@ async fn unsaved_since(
 }
 
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(get, create))
+    OpenApiRouter::new()
+        .routes(routes!(get, create))
+        .routes(routes!(add_passkey))
+}
+
+/// The key backups in the cloud are encrypted to for a passkey; `None` if the
+/// passkey or the browser can't make one.
+pub(crate) struct Key(Option<String>);
+
+impl Key {
+    pub fn of(secret: Option<&str>) -> Result<Self, Problem> {
+        secret
+            .map(|s| {
+                backup_client::keys::public(s)
+                    .ok_or_else(|| Problem::invalid("backup_secret must be 32 bytes, base64url"))
+            })
+            .transpose()
+            .map(Self)
+    }
+
+    /// Keeps it with the user's passkey; whether it's new.
+    pub async fn save(
+        &self,
+        db: &mut sqlx::PgConnection,
+        user: ledger::UserId,
+        credential_id: &[u8],
+    ) -> Result<bool, sqlx::Error> {
+        match &self.0 {
+            Some(key) => store::users::set_backup_key(db, user, credential_id, key).await,
+            None => Ok(false),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -261,6 +323,20 @@ pub enum BackupState {
     OldContainer,
     /// The newest backup alone is over the size limit.
     OverLimit,
+    /// Backups work, but the link to the cloud storage has expired, so nothing
+    /// more is copied: see `copies.link_expires`.
+    CopiesLinkExpired,
+    /// Backups work, but no passkey could open copies in the cloud yet, so none
+    /// are made: `POST /backups/passkey`, or any sign-in, changes that.
+    CopiesNeedPasskey,
+    /// Backups work, but copying them to the cloud has failed for over 2 days.
+    CopyOverdue,
+    /// Backups and copies work, but the link to the cloud storage expires within
+    /// 14 days.
+    CopiesLinkExpiring,
+    /// Backups work, but the cloud storage keeps the copies that are deleted
+    /// (Azure's blob versioning), so nothing limits them.
+    CopiesKept,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -277,13 +353,31 @@ pub struct BackupFailure {
     error: String,
 }
 
-/// What's stored on the local drive, and its limits.
+/// What's stored in one place, and its limits.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct StoredBackups {
     count: u64,
     bytes: u64,
     max_age_days: u32,
     max_bytes: u64,
+}
+
+/// The copies in the cloud, encrypted to the household's passkeys.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CloudCopies {
+    /// The vendor and container, e.g. `azure:books/exchequer`.
+    location: String,
+    /// The newest backup copied.
+    last_copy: Option<LastBackup>,
+    /// Why the last try failed; `None` once one works.
+    failure: Option<BackupFailure>,
+    /// When the oldest backup newer than every copy was made.
+    #[serde(with = "time::serde::rfc3339::option")]
+    waiting_since: Option<OffsetDateTime>,
+    /// When the link to the cloud storage stops working, if that's known.
+    #[serde(with = "time::serde::rfc3339::option")]
+    link_expires: Option<OffsetDateTime>,
+    stored: StoredBackups,
 }
 
 /// A backup that can be restored.
@@ -315,9 +409,12 @@ pub struct BackupStatus {
     /// don't count.
     #[serde(with = "time::serde::rfc3339::option")]
     unsaved_since: Option<OffsetDateTime>,
-    /// `None` if the backup manager doesn't answer or isn't set up.
+    /// On the local drive; `None` if the backup manager doesn't answer or isn't
+    /// set up.
     stored: Option<StoredBackups>,
-    /// Every stored backup, newest first.
+    /// `None` if no cloud storage is set up, or it isn't known.
+    copies: Option<CloudCopies>,
+    /// Every stored backup and copy, newest first.
     backups: Vec<AvailableBackup>,
 }
 
@@ -347,14 +444,6 @@ async fn get(
 async fn create(
     State(state): State<AppState>,
 ) -> Result<(StatusCode, axum::Json<BackupStatus>), Problem> {
-    let unavailable = |detail: String| {
-        Problem::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "backups-unavailable",
-            "Can't back up",
-        )
-        .detail(detail)
-    };
     let inner = state
         .backups
         .0
@@ -373,6 +462,50 @@ async fn create(
     Ok((StatusCode::ACCEPTED, axum::Json(status(&state).await?)))
 }
 
+fn unavailable(detail: String) -> Problem {
+    Problem::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "backups-unavailable",
+        "Can't reach the backup manager",
+    )
+    .detail(detail)
+}
+
+/// A passkey that can open backups in the cloud.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BackupPasskey {
+    /// The credential's ID, as base64url.
+    credential_id: String,
+    /// The secret the passkey gives this app (WebAuthn's PRF extension), as
+    /// base64url. It isn't kept.
+    backup_secret: String,
+}
+
+/// Let one of your passkeys open backups in the cloud. Signing in with it does
+/// the same.
+#[utoipa::path(post, path = "/backups/passkey", tag = "backups", security(("bearer" = [])),
+    request_body = BackupPasskey,
+    responses((status = OK, body = BackupStatus),
+              (status = FORBIDDEN, description = "Not a person signed in", body = Problem, content_type = "application/problem+json")))]
+async fn add_passkey(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Json(req): Json<BackupPasskey>,
+) -> Result<axum::Json<BackupStatus>, Problem> {
+    let (user, _) = crate::tokens::person_of(&state.pool, principal).await?;
+    let key = Key::of(Some(&req.backup_secret))?;
+    let id = BASE64_URL_SAFE_NO_PAD
+        .decode(&req.credential_id)
+        .map_err(|_| Problem::invalid("credential_id must be base64url"))?;
+    let mut db = state.pool.acquire().await?;
+    if key.save(&mut db, user, &id).await? {
+        state.backups.copy();
+    }
+    drop(db);
+    status(&state).await.map(axum::Json)
+}
+
 async fn status(state: &AppState) -> Result<BackupStatus, Problem> {
     let nothing = |state, running, last_failure| BackupStatus {
         state,
@@ -381,6 +514,7 @@ async fn status(state: &AppState) -> Result<BackupStatus, Problem> {
         last_failure,
         unsaved_since: None,
         stored: None,
+        copies: None,
         backups: Vec::new(),
     };
     let Some(inner) = &state.backups.0 else {
@@ -389,8 +523,8 @@ async fn status(state: &AppState) -> Result<BackupStatus, Problem> {
     // Read first: a backup that ends meanwhile is then in what's stored.
     let running = *inner.running.borrow() > 0;
     let now = OffsetDateTime::now_utc();
-    let (local, backups) = match inner.client.status().await {
-        Ok(s) => (s.local, s.backups),
+    let (local, copies, backups) = match inner.client.status().await {
+        Ok(s) => (s.local, s.copies, s.backups),
         Err(e) => {
             let failure = BackupFailure {
                 at: now,
@@ -405,6 +539,8 @@ async fn status(state: &AppState) -> Result<BackupStatus, Problem> {
         .last_failure
         .as_ref()
         .is_some_and(|f| f.reason == Reason::Migration && newest.is_none_or(|b| b.at < f.at));
+    let link_ends_by =
+        |at| (copies.as_ref().and_then(|c| c.link_expires)).is_some_and(|end| end <= at);
     let state = if blocked {
         BackupState::UpgradeBlocked
     } else if unsaved_since.is_some_and(|at| now - at > OVERDUE) {
@@ -413,6 +549,18 @@ async fn status(state: &AppState) -> Result<BackupStatus, Problem> {
         BackupState::OldContainer
     } else if local.bytes > local.max_bytes {
         BackupState::OverLimit
+    } else if link_ends_by(now) {
+        BackupState::CopiesLinkExpired
+    } else if copies.is_some() && !store::users::any_backup_key(&state.pool).await? {
+        BackupState::CopiesNeedPasskey
+    } else if copies.as_ref().is_some_and(|c| {
+        c.failure.is_some() && c.waiting_since.is_some_and(|at| now - at > OVERDUE)
+    }) {
+        BackupState::CopyOverdue
+    } else if link_ends_by(now + EXPIRES_SOON) {
+        BackupState::CopiesLinkExpiring
+    } else if copies.as_ref().is_some_and(|c| c.keeps_deleted) {
+        BackupState::CopiesKept
     } else {
         BackupState::Ok
     };
@@ -433,6 +581,25 @@ async fn status(state: &AppState) -> Result<BackupStatus, Problem> {
             bytes: local.bytes,
             max_age_days: local.max_age_days,
             max_bytes: local.max_bytes,
+        }),
+        copies: copies.map(|c| CloudCopies {
+            location: c.location,
+            last_copy: c.newest.map(|b| LastBackup {
+                at: b.at,
+                bytes: b.bytes,
+            }),
+            failure: c.failure.map(|f| BackupFailure {
+                at: f.at,
+                error: f.error,
+            }),
+            waiting_since: c.waiting_since,
+            link_expires: c.link_expires,
+            stored: StoredBackups {
+                count: c.count,
+                bytes: c.bytes,
+                max_age_days: c.max_age_days,
+                max_bytes: c.max_bytes,
+            },
         }),
         backups: backups
             .into_iter()

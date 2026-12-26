@@ -19,7 +19,10 @@ use time::macros::format_description;
 use crate::retention::{self, Kept, Limits};
 
 const STAMP: &[FormatItem<'_>] = format_description!("[year][month][day]T[hour][minute][second]Z");
-const PARTIAL: &str = ".partial";
+/// What an unfinished file's name ends in.
+pub const PARTIAL: &str = ".partial";
+/// What an encrypted copy's name ends in, after its backup's.
+pub const ENCRYPTED: &str = ".age";
 
 pub struct Local {
     dir: PathBuf,
@@ -29,9 +32,21 @@ pub struct Local {
     made: Mutex<HashSet<String>>,
 }
 
-struct Entry {
-    backup: Backup,
-    before_migration: bool,
+/// A backup, and what the limits need to know of it.
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub backup: Backup,
+    pub before_migration: bool,
+}
+
+impl Entry {
+    pub const fn kept(&self) -> Kept {
+        Kept {
+            at: self.backup.at,
+            bytes: self.backup.bytes,
+            before_migration: self.before_migration,
+        }
+    }
 }
 
 impl Local {
@@ -91,19 +106,8 @@ impl Local {
             .ok_or_else(|| io::Error::other("misnamed dump"))
     }
 
-    /// Every backup, newest first.
     fn entries(&self) -> io::Result<Vec<Entry>> {
-        let mut out = Vec::new();
-        for f in fs::read_dir(&self.dir)? {
-            let f = f?;
-            if let Some(name) = f.file_name().to_str()
-                && let Some(e) = parse(name, f.metadata()?.len())
-            {
-                out.push(e);
-            }
-        }
-        out.sort_by(|a, b| b.backup.file.cmp(&a.backup.file));
-        Ok(out)
+        entries(&self.dir)
     }
 
     pub fn list(&self) -> io::Result<Vec<Backup>> {
@@ -124,14 +128,7 @@ impl Local {
     /// so failing ones never use up the good ones.
     pub fn expire(&self, now: OffsetDateTime) -> io::Result<()> {
         let entries = self.entries()?;
-        let kept: Vec<Kept> = entries
-            .iter()
-            .map(|e| Kept {
-                at: e.backup.at,
-                bytes: e.backup.bytes,
-                before_migration: e.before_migration,
-            })
-            .collect();
+        let kept: Vec<Kept> = entries.iter().map(Entry::kept).collect();
         for i in retention::expired(&kept, now, self.limits) {
             self.delete(&entries[i])?;
         }
@@ -139,13 +136,14 @@ impl Local {
     }
 
     /// At startup: applies a size limit that was lowered, which may be what
-    /// makes room on a full drive, and removes what a killed dump left.
+    /// makes room on a full drive, and removes what a killed dump or
+    /// encryption left.
     pub fn tidy(&self) -> io::Result<()> {
         for f in fs::read_dir(&self.dir)? {
             let f = f?;
             if let Some(n) = f.file_name().to_str()
                 && let Some(dump) = n.strip_suffix(PARTIAL)
-                && parse(dump, 0).is_some()
+                && parse(dump.strip_suffix(ENCRYPTED).unwrap_or(dump), 0).is_some()
             {
                 fs::remove_file(f.path())?;
             }
@@ -163,6 +161,21 @@ impl Local {
         tracing::info!(file = e.backup.file, "deleted an old backup");
         Ok(())
     }
+}
+
+/// Every backup in `dir`, newest first.
+pub fn entries(dir: &Path) -> io::Result<Vec<Entry>> {
+    let mut out = Vec::new();
+    for f in fs::read_dir(dir)? {
+        let f = f?;
+        if let Some(name) = f.file_name().to_str()
+            && let Some(e) = parse(name, f.metadata()?.len())
+        {
+            out.push(e);
+        }
+    }
+    out.sort_by(|a, b| b.backup.file.cmp(&a.backup.file));
+    Ok(out)
 }
 
 fn name(at: OffsetDateTime, schema: i64, release: Option<&str>, reason: Reason) -> String {
@@ -191,7 +204,7 @@ pub fn named(file: &str) -> Option<Backup> {
     parse(file, 0).map(|e| e.backup)
 }
 
-fn parse(file: &str, bytes: u64) -> Option<Entry> {
+pub fn parse(file: &str, bytes: u64) -> Option<Entry> {
     let rest = file.strip_prefix("exchequer-")?.strip_suffix(".dump")?;
     let (rest, before_migration) = match rest.strip_suffix("-migration") {
         Some(r) => (r, true),

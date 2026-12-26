@@ -1,7 +1,7 @@
-//! `exchequer-backup-manager`: makes a backup when asked,
-//! stores it, and deletes old ones. It has no schedule: the server decides
-//! when. It's reachable only on the containers' private network, and nothing
-//! it answers can delete a backup.
+//! `exchequer-backup-manager`: makes a backup when asked, stores it, copies it
+//! to Azure if that's set up, and deletes old ones. It has no schedule: the
+//! server decides when. It's reachable only on the containers' private
+//! network, and nothing it answers can delete a backup.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -18,12 +18,16 @@ use time::OffsetDateTime;
 use tokio::sync::Mutex;
 use tracing_subscriber::EnvFilter;
 
+use copies::Copies;
 use dump::Postgres;
 use local::Local;
 use retention::Limits;
 
+mod azure;
+mod copies;
 mod dump;
 mod local;
+mod openings;
 mod restore;
 mod retention;
 
@@ -56,6 +60,15 @@ enum Command {
         server_schema: Option<i64>,
         /// What `exchequer-server release` prints, for the messages.
         server_release: Option<String>,
+    },
+    /// List the backups in Azure, newest first.
+    ListAzure,
+    /// Write a backup in Azure to the standard output, once it's been opened
+    /// with a passkey on the web app's page.
+    FetchAzure {
+        file: String,
+        /// The web app's address.
+        site: String,
     },
     /// Exit 0 if the running manager answers; the container's health check.
     Healthcheck,
@@ -93,6 +106,8 @@ async fn main() -> ExitCode {
             });
             restore(&file, server, replace).await
         }
+        Command::ListAzure => copies::print_all(),
+        Command::FetchAzure { file, site } => copies::fetch(&here(), &file, &site).await,
         Command::Healthcheck => here().healthy().await.map_err(|e| e.to_string()),
     };
     match done {
@@ -129,6 +144,9 @@ fn port() -> u16 {
 struct Manager {
     postgres: Postgres,
     local: Local,
+    /// `None` if Azure isn't set up.
+    copies: Option<Arc<Copies>>,
+    openings: openings::Openings,
     failure_file: PathBuf,
     last_failure: std::sync::Mutex<Option<Failed>>,
     /// Held while dumping: one at a time.
@@ -154,6 +172,8 @@ async fn serve() -> Result<(), String> {
         postgres: Postgres {
             passfile: dump::passfile()?,
         },
+        copies: Copies::from_env(&dir).map(Arc::new),
+        openings: openings::Openings::default(),
         local: Local::new(dir, limits, OffsetDateTime::now_utc()),
         failure_file,
         last_failure: std::sync::Mutex::new(last_failure),
@@ -162,9 +182,16 @@ async fn serve() -> Result<(), String> {
     if let Err(e) = manager.local.tidy() {
         tracing::error!(error = %e, "can't tidy the backup directory");
     }
+    if let Some(c) = &manager.copies {
+        tokio::spawn(c.clone().run(manager.postgres.clone()));
+    }
     let app = Router::new()
         .route("/backups", post(backup))
         .route("/status", get(status))
+        .route("/copies", post(copy))
+        .route("/openings", post(openings::start))
+        .route("/openings/wait", post(openings::wait))
+        .route("/openings/answer", post(openings::answer))
         .route("/healthz", get(async || Json(true)))
         .with_state(manager);
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port()))
@@ -211,11 +238,19 @@ async fn backup(State(m): State<Arc<Manager>>, Json(r): Json<Request>) -> Respon
     }
 }
 
+/// There's a new passkey to encrypt copies to.
+async fn copy(State(m): State<Arc<Manager>>) -> Json<bool> {
+    if let Some(c) = &m.copies {
+        c.ask();
+    }
+    Json(true)
+}
+
 async fn status(State(m): State<Arc<Manager>>) -> Response {
     let limits = m.local.limits();
     match m.local.list() {
-        Ok(all) => Json(Status {
-            local: Stored {
+        Ok(all) => {
+            let local = Stored {
                 count: all.len() as u64,
                 bytes: all.iter().map(|b| b.bytes).sum(),
                 newest: all.first().cloned(),
@@ -223,10 +258,20 @@ async fn status(State(m): State<Arc<Manager>>) -> Response {
                 max_age_days: limits.max_age_days,
                 max_bytes: limits.max_bytes,
                 old_container: m.local.others(&all),
-            },
-            backups: all,
-        })
-        .into_response(),
+            };
+            let copies = m.copies.as_ref().map(|c| c.status(&all));
+            let mut backups = all;
+            if let Some(c) = &m.copies {
+                backups.extend(c.list());
+                backups.sort_by_key(|b| std::cmp::Reverse(b.at));
+            }
+            Json(Status {
+                local,
+                copies,
+                backups,
+            })
+            .into_response()
+        }
         Err(e) => {
             tracing::error!(error = %e, "can't read the backup directory");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -250,6 +295,10 @@ impl Manager {
                 tracing::info!(file = b.file, bytes = b.bytes, ?reason, "backed up");
                 if let Err(e) = self.local.expire(OffsetDateTime::now_utc()) {
                     tracing::error!(error = %e, "can't delete old backups");
+                }
+                // In the background: whoever asked waits for the local one only.
+                if let Some(c) = &self.copies {
+                    c.ask();
                 }
                 Ok(b)
             }
@@ -295,7 +344,7 @@ impl Manager {
     }
 }
 
-/// A dump being written: deleted unless it became a backup.
+/// A file being written: deleted unless it became a backup.
 struct Partial(PathBuf);
 
 impl Drop for Partial {

@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { creationOptions, deviceName, requestOptions, toBase64url, toBytes } from './webauthn';
+import { describe, expect, it, vi } from 'vitest';
+import {
+	creationOptions,
+	credentialJson,
+	deviceName,
+	requestOptions,
+	secretOf,
+	toBase64url,
+	toBytes
+} from './webauthn';
 
 const bytes = (b: ArrayBuffer | BufferSource) => [...new Uint8Array(b as ArrayBuffer)];
 
@@ -42,5 +50,30 @@ describe('deviceName', () => {
 		expect(deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)')).toBe('iPhone');
 		expect(deviceName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('Mac');
 		expect(deviceName('curl/8')).toBe('Passkey');
+	});
+});
+
+describe('the secret for backups', () => {
+	const answer = (prf?: object) =>
+		({
+			id: 'x',
+			rawId: new ArrayBuffer(1),
+			type: 'public-key',
+			response: { clientDataJSON: new ArrayBuffer(1) },
+			getClientExtensionResults: () => ({ prf, credProps: { rk: true } })
+		}) as unknown as PublicKeyCredential;
+
+	it('is read apart from the answer', () => {
+		vi.stubGlobal('AuthenticatorAttestationResponse', class {});
+		vi.stubGlobal('AuthenticatorAssertionResponse', class {});
+		const c = answer({ results: { first: new Uint8Array([1, 2, 3]).buffer } });
+		expect(secretOf(c)).toBe('AQID');
+		expect(credentialJson(c).extensions).toEqual({ credProps: { rk: true } });
+		vi.unstubAllGlobals();
+	});
+
+	it('may be missing', () => {
+		expect(secretOf(answer())).toBe(null);
+		expect(secretOf(answer({ enabled: true }))).toBe(null);
 	});
 });

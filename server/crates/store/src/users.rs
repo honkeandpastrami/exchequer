@@ -248,6 +248,37 @@ pub async fn passkey_used(
     Ok(())
 }
 
+/// Sets the key that backups in the cloud are encrypted to for this passkey of
+/// `user`'s; whether it changed.
+pub async fn set_backup_key(
+    db: impl PgExecutor<'_>,
+    user: UserId,
+    credential_id: &[u8],
+    key: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query!(
+        "UPDATE passkey SET backup_key = $3
+         WHERE user_id = $1 AND credential_id = $2 AND backup_key IS DISTINCT FROM $3",
+        user.as_uuid(),
+        credential_id,
+        key,
+    )
+    .execute(db)
+    .await
+    .map(|r| r.rows_affected() > 0)
+}
+
+/// Whether any passkey can open backups in the cloud.
+pub async fn any_backup_key(db: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+             SELECT FROM passkey p JOIN app_user u ON u.id = p.user_id
+             WHERE u.removed_at IS NULL AND p.backup_key IS NOT NULL) AS "any!""#
+    )
+    .fetch_one(db)
+    .await
+}
+
 /// Holds the passkey until the transaction ends, so nothing signs in with
 /// it meanwhile, and forgets the sign-ins it approved that no one has
 /// collected yet.
