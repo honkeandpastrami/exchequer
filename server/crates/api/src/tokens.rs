@@ -1,5 +1,5 @@
 //! `/api/v1/tokens`: create, list and revoke scripts' tokens (design §10).
-//! Browsers and the CLI sign in with tokens too, but they're managed as
+//! Browsers sign in with tokens too, but they're managed as
 //! sessions (`/sessions`). Every token belongs to a user and expires;
 //! `POST /revoke-all` revokes them all.
 
@@ -90,15 +90,15 @@ pub(crate) fn audit_json(r: &TokenRow) -> serde_json::Value {
     })
 }
 
-/// The person behind the request: the user of a browser's or the CLI's
-/// token, and the passkey it was signed in with. A script's token can't
-/// make tokens or approve sign-ins, so a leaked one can't make itself
+/// The person behind the request: the user of a browser's token (or
+/// one the old CLI left), and the passkey it was signed in with. A script's
+/// token can't make tokens or approve sign-ins, so a leaked one can't make itself
 /// successors.
 pub(crate) async fn person_of(
     db: impl sqlx::PgExecutor<'_>,
     principal: Principal,
 ) -> Result<(UserId, Option<PasskeyId>), Problem> {
-    let refused = || Problem::forbidden("only a person signed in (a browser or the CLI) can");
+    let refused = || Problem::forbidden("only a person signed in can");
     let id = principal.actor().ok_or_else(refused)?;
     let token = store::tokens::find(db, id).await?.ok_or_else(refused)?;
     match token.kind {
@@ -200,8 +200,8 @@ pub struct CreatedToken {
     token: String,
 }
 
-/// Every script's token, revoked and expired ones included. (Browsers and
-/// the CLI are signed in with tokens too: see `/sessions`.)
+/// Every script's token, revoked and expired ones included. (Browsers
+/// are signed in with tokens too: see `/sessions`.)
 #[utoipa::path(
     get,
     path = "/tokens",
@@ -217,8 +217,7 @@ async fn list(State(state): State<AppState>) -> Result<axum::Json<Vec<Token>>, P
     Ok(axum::Json(rows.into_iter().map(Token::from).collect()))
 }
 
-/// Make a token for a script: it belongs to the user signed in (in a browser
-/// or the CLI), and works for `ttl_days` unless revoked.
+/// Make a token for a script: it belongs to the user signed in, and works for `ttl_days` unless revoked.
 #[utoipa::path(
     post,
     path = "/tokens",
@@ -228,7 +227,7 @@ async fn list(State(state): State<AppState>) -> Result<axum::Json<Vec<Token>>, P
     responses(
         (status = CREATED, body = CreatedToken),
         (status = UNAUTHORIZED, body = Problem, content_type = "application/problem+json"),
-        (status = FORBIDDEN, description = "Not a browser's or the CLI's token", body = Problem, content_type = "application/problem+json"),
+        (status = FORBIDDEN, description = "Not a browser's token", body = Problem, content_type = "application/problem+json"),
         (status = CONFLICT, description = "Name already used", body = Problem, content_type = "application/problem+json"),
         (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json"),
     ),
@@ -296,8 +295,8 @@ async fn remove(
 }
 
 /// The kill switch: sign everyone out and revoke every token, this
-/// request's too. Browsers, the CLI, scripts and AI agents all stop working; passkeys
-/// still sign in, and `exchequer login` signs the CLI in again.
+/// request's too. Browsers, scripts and AI agents all stop working; passkeys
+/// still sign in.
 #[utoipa::path(
     post,
     path = "/revoke-all",

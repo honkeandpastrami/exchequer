@@ -3,7 +3,7 @@
 //! A token looks like `exq_<id>_<secret>`: 32 hex digits of token ID, then 64
 //! hex digits (256 bits) of random secret. The server stores only the SHA-256
 //! of the secret, finds the token by its ID, and compares hashes in constant
-//! time. Invites (`exi_`) and the CLI's device codes (`exd_`) are made and
+//! time. Invites (`exi_`) are made and
 //! checked the same way, and so are an AI agent's: the code it collects once
 //! approved (`exc_`), and its access (`exa_`) and refresh (`exr_`) tokens.
 //!
@@ -54,7 +54,6 @@ impl Principal {
 pub enum Kind {
     Token,
     Invite,
-    Device,
     AgentCode,
     AgentAccess,
     AgentRefresh,
@@ -65,7 +64,6 @@ impl Kind {
         match self {
             Self::Token => "exq_",
             Self::Invite => "exi_",
-            Self::Device => "exd_",
             Self::AgentCode => "exc_",
             Self::AgentAccess => "exa_",
             Self::AgentRefresh => "exr_",

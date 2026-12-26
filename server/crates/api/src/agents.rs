@@ -346,7 +346,7 @@ fn answer(agents: &Agents, redirect: &Url, outcome: (&str, &str), state: Option<
     responses(
         (status = OK, body = RequestingAgent),
         (status = UNAUTHORIZED, body = Problem, content_type = "application/problem+json"),
-        (status = FORBIDDEN, description = "Not a browser's or the CLI's token", body = Problem, content_type = "application/problem+json"),
+        (status = FORBIDDEN, description = "Not a browser's token", body = Problem, content_type = "application/problem+json"),
         (status = NOT_FOUND, description = "Agents can't sign in: no `EXCHEQUER_ORIGIN`", body = Problem, content_type = "application/problem+json"),
         (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json"),
     ),
@@ -384,7 +384,7 @@ async fn check(
     responses(
         (status = OK, body = ApprovedAgent),
         (status = UNAUTHORIZED, body = Problem, content_type = "application/problem+json"),
-        (status = FORBIDDEN, description = "Not a browser's or the CLI's token", body = Problem, content_type = "application/problem+json"),
+        (status = FORBIDDEN, description = "Not a browser's token", body = Problem, content_type = "application/problem+json"),
         (status = NOT_FOUND, description = "Agents can't sign in: no `EXCHEQUER_ORIGIN`", body = Problem, content_type = "application/problem+json"),
         (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json"),
     ),

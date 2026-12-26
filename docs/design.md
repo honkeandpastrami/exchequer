@@ -11,7 +11,6 @@ how each part operates is in its own doc:
 | [`import.md`](import.md) | How import behaves: duplicates, transfers, review, commit |
 | [`ai.md`](ai.md) | How suggestions behave: local AI, remote AI |
 | [`ux.md`](ux.md) | How the web app looks and behaves |
-| [`firefly-migration.md`](firefly-migration.md) | Migrating from Firefly III |
 | [`deployment.md`](deployment.md) | Pull requests, releases, deployment |
 | [`deploy/README.md`](../deploy/README.md) | Installing and operating a server |
 | [`issues.md`](issues.md) | How issues are posted; work not built is tracked as issues |
@@ -32,8 +31,8 @@ Sam, and the *Household* itself. Amounts are round and illustrative.
    in: no cron jobs, timers or background workers, so it can sleep for days and lose nothing.
 3. **The server reaches the internet only because of a request** (§19.3). Clients do the
    local work: reading files and talking to people.
-4. **The API contract is the product.** The OpenAPI spec is the boundary; the CLI and the
-   web app are clients like any other, and neither is privileged.
+4. **The API contract is the product.** The OpenAPI spec is the boundary; the web
+   app is a client like any other, not privileged.
 5. **Store facts, derive everything else.** Balances, holdings, settlements and reports are
    computed from stored transactions when asked. Editing a transaction changes every result
    that depends on it.
@@ -48,10 +47,10 @@ Sam, and the *Household* itself. Amounts are round and illustrative.
 
 ```
  ┌──────────────┐   ┌──────────────┐   ┌──────────────┐
- │     CLI      │   │   Web app    │   │ any other    │
- │ import       │   │ everything   │   │ client       │
+ │   Web app    │   │  AI agents   │   │ any other    │
+ │ everything   │   │ MCP (§20)    │   │ client       │
  └──────┬───────┘   └──────┬───────┘   └──────┬───────┘
-        │   HTTPS + bearer token (OpenAPI contract)
+        │   HTTPS + bearer token (OpenAPI contract, MCP tools)
         └──────────────────┼──────────────────┘
                     ┌──────▼───────┐        outbound only on request:
                     │  API server  │ ─────▶ FX / quote provider (prices)
@@ -68,21 +67,20 @@ valuation needs one it lacks (§3.4); **bank files** the user downloads and a cl
 
 **Where each job lives:**
 
-| Job | Server crate | Web app | CLI |
-|---|---|---|---|
-| Ledger rules: kinds, invariants, settlement math (§3, §4) | `ledger` | everywhere | — |
-| Storage, migrations | `store` | — | — |
-| HTTP, auth, the spec (§5, §10) | `api` | Setup → Security | `login`, `tokens`, `sessions` |
-| Valuation and prices (§3.4) | `ledger::valuation` (choosing a price), `api` (fetching), `external-calls` (sources) | Accounts, Reports, Setup → Prices | `prices refresh` |
-| Settlement (§4) | `ledger`, `api` | Settlement | — |
-| Import: parse, match, stage, commit (§6) | `bank-import`, `api` | Imports | `import` |
-| Suggestions (§8) | `suggest`, `suggest-local-ai`, `suggest-remote-ai` | Imports (review) | — |
-| Reports and queries (§7) | `ledger::query`, `api` | Reports, Accounts | — |
-| Balance checks (§7.1) | `ledger::discrepancy`, `api` | Checks | — |
-| Tools for AI agents (§20) | `api::mcp`, `api::agents` (sign-in) | approval page, Setup → Security | — |
-| Data leaving the server (§19.2, §19.3) | `external-calls` | — | — |
-| Configuration, startup | `server` | — | — |
-| Migration from Firefly (§11) | — (a client) | — | `firefly-migrate` |
+| Job | Server crate | Web app |
+|---|---|---|
+| Ledger rules: kinds, invariants, settlement math (§3, §4) | `ledger` | everywhere |
+| Storage, migrations | `store` | — |
+| HTTP, auth, the spec (§5, §10) | `api` | Setup → Security |
+| Valuation and prices (§3.4) | `ledger::valuation` (choosing a price), `api` (fetching), `external-calls` (sources) | Accounts, Reports, Setup → Prices |
+| Settlement (§4) | `ledger`, `api` | Settlement |
+| Import: parse, match, stage, commit (§6) | `bank-import`, `api` | Imports |
+| Suggestions (§8) | `suggest`, `suggest-local-ai`, `suggest-remote-ai` | Imports (review) |
+| Reports and queries (§7) | `ledger::query`, `api` | Reports, Accounts |
+| Balance checks (§7.1) | `ledger::discrepancy`, `api` | Checks |
+| Tools for AI agents (§20) | `api::mcp`, `api::agents` (sign-in) | approval page, Setup → Security |
+| Data leaving the server (§19.2, §19.3) | `external-calls` | — |
+| Configuration, startup | `server` | — |
 
 ## 3. Core domain model
 
@@ -288,8 +286,8 @@ on migrated history (§11).
 **Job:** the one way in, for every client (principle 4).
 
 - **Contract-first:** the OpenAPI spec is generated from the server code (each route
-  registered with its spec entry), versioned under `/api/v1`, and committed; clients and
-  SDKs are generated from it. The resources are what the spec lists.
+  registered with its spec entry), versioned under `/api/v1`, and committed; the web app's
+  client is generated from it. The resources are what the spec lists.
 - **Conventions every resource shares:** cursor pagination; `If-Match`/ETag on edits, so
   two edits can't overwrite each other; idempotency keys on POSTs, which the clients send
   and retry with, so nothing is done twice; errors as RFC 9457 Problem Details naming the rule that was broken.
@@ -445,10 +443,9 @@ server that would let a thief sign in.
   registers a passkey for them (a new user, or another device for an existing one). The
   first invite is made on the server itself (`exchequer-server invite`): shell access is the
   authority, so there's no bootstrap token over the network.
-- **Everything runs on bearer tokens.** Signing in gives the browser a token; the CLI gets
-  its own by being approved from a signed-in browser (like OAuth's device flow); scripts
+- **Everything runs on bearer tokens.** Signing in gives the browser a token; scripts
   get named tokens made by a user. Every token belongs to a user, expires, and is stored
-  hashed. Only a browser's or the CLI's token can make tokens, so a leaked script token
+  hashed. Only a browser's token can make tokens, so a leaked script token
   can't outlive itself.
 - **AI agents sign in through the browser**, by OAuth 2.1 as MCP asks for it
   ([`agents.rs`](../server/crates/api/src/agents.rs)): a signed-in person approves the agent,
@@ -469,21 +466,13 @@ server that would let a thief sign in.
 **One ledger, several people.** Everyone signed in sees and edits everything; the audit log
 records which token, and so which user, changed what. One household per server.
 
-## 11. Component: Firefly III migration (one-time)
+## 11. Ledgers migrated from Firefly III
 
-**Job:** move a household from Firefly III one calendar year at a time, writing only through
-Exchequer's REST API and stopping before anything could duplicate or corrupt data. A Python
-client (`firefly-migrate`); no migration code lives in the server, and Firefly is only read.
-What becomes what, how a year fits the server's data, and the acceptance check (§4.5) are in
-[`firefly-migration.md`](firefly-migration.md).
+No tool migrates from Firefly III any more. What was migrated stays an ordinary part of the
+ledger: its import batches can still be read and undone, and its transactions keep their
+Firefly IDs, readable and searchable through the API.
 
-## 12. Component: CLI
-
-**Job:** the terminal's way to do what's done from files: import bank files, plus
-signing in and refreshing prices. Everything else is the web app.
-
-A thin client on the generated Python SDK; it never imports server code, and never prints
-its token. Commands: `exchequer --help`.
+## 12. (No longer used)
 
 ## 13. Component: web app
 
@@ -563,7 +552,7 @@ is in [`deployment.md`](deployment.md#migrations).
 
 ## 15. Stack
 
-**Rust server, Python CLI and migration tool, TypeScript web app**, meeting at the OpenAPI
+**Rust server, TypeScript web app**, meeting at the OpenAPI
 spec.
 
 | Crate | Its job | Depends on |
@@ -580,8 +569,7 @@ spec.
 | `api` | HTTP handlers, auth, price fetching, the OpenAPI spec | all of the above |
 | `server` | The binary: configuration, wiring, startup migrations | `api` and the crates it configures |
 
-The CLI is argparse on an SDK generated from the spec, with amounts as `decimal.Decimal`. The
-web app is SvelteKit with a client generated from the spec and exact decimal-string math in
+The web app is SvelteKit with a client generated from the spec and exact decimal-string math in
 `src/lib/money.ts`. Dependencies are in each toolchain's manifest.
 
 ## 16. Code organization
@@ -590,21 +578,21 @@ web app is SvelteKit with a client generated from the spec and exact decimal-str
 
 One public monorepo, BSD-2-Clause, with **nothing specific to any household**: no names,
 institutions, account numbers, rules, amounts, mappings or bank files. Household data lives
-in the database; deployment config and the migration mapping live with the operator.
+in the database; deployment config lives with the operator.
 
-The spec couples server and clients, so an API change, the regenerated SDKs and the client
-updates land in one commit, and CI checks they agree.
+The spec couples server and web app, so an API change, the regenerated client and the web
+app's updates land in one commit, and CI checks they agree.
 
 ### 16.2 Layout
 
 One top-level directory per toolchain, each with its own manifest and lockfile: `server/`
-(Cargo workspace), `python/` (uv workspace: SDK, CLI, Firefly migration), `web/` (npm),
+(Cargo workspace), `web/` (npm),
 plus `api/` (the committed spec and MCP tools), `deploy/` (restore, examples), `docs/`.
 
 ### 16.3 Conventions
 
-- **The spec and both SDKs are generated and committed,** so API changes show as readable
-  diffs, and CI fails on drift.
+- **The spec, the MCP tools and the web client are generated and committed,** so API
+  changes show as readable diffs, and CI fails on drift.
 - **Every change reaches `main` through a pull request, and every merge is a release**
   ([`deployment.md`](deployment.md)). **One version for everything,** taken from git tags,
   so nothing is edited to release.
@@ -648,7 +636,7 @@ with the pull request that builds it.
 | 15 | Privacy within the household | Everyone sees and edits everything | §10 |
 | 16 | Investment proceeds into personal accounts | Income with a purpose like any other: a claim, settled when moved on | §4.2 |
 | 17 | Mortgage | Household-owned and never liquid; its principal is spending | §3.2, §4.2 |
-| 18 | Stack | Rust server; Python CLI and migration; TypeScript + SvelteKit web app | §15 |
+| 18 | Stack | Rust server; TypeScript + SvelteKit web app | §15 |
 | 19 | Code organization | One public monorepo; household data in the DB; deployment config private | §16 |
 | 20 | License | BSD-2-Clause, no GPL dependencies | §16.4 |
 | 21 | Suggestions | AI only, no rules: what it gets wrong is fixed in the AI | §8 |
@@ -673,7 +661,6 @@ decimal arithmetic in every layer. A float touching one is a bug.
 | Postgres | `NUMERIC`; a schema test fails on any `real` or `double precision` column |
 | Server (Rust) | `Amount` (`rust_decimal`) and `Rate` (`bigdecimal`) accept no `f32`/`f64`, so mixing is a compile error; `Amount` arithmetic is checked. Float lints and `disallowed_types` are denied workspace-wide; code that needs a float for something else opts out locally, with a reason |
 | API | Amounts are JSON strings; a JSON number is rejected |
-| CLI | `decimal.Decimal` end to end; `just python-check` rejects floats in client code |
 | Web app | Amounts stay strings; the rare client-side math goes through `money.ts`; lint bans `Number()`/`parseFloat` |
 | AI | Amounts go into prompts as strings; no arithmetic is ever taken from a model |
 

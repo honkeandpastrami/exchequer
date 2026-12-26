@@ -1,5 +1,4 @@
-//! Users, invites, passkey sign-in and the CLI's device sign-in, end to end
-//! (design §10). Needs the dev database: `just db-up`.
+//! Users, invites and passkey sign-in, end to end (design §10). Needs the dev database: `just db-up`.
 
 use crate::common;
 
@@ -298,79 +297,6 @@ async fn a_deleted_passkey_stops_working(pool: PgPool) {
         sign_in(&pool, &mut key).await.status,
         StatusCode::UNAUTHORIZED
     );
-}
-
-#[sqlx::test(migrator = "store::MIGRATOR")]
-async fn the_cli_signs_in_when_a_user_approves(pool: PgPool) {
-    let (alex, invite) = add_user(&pool, "Alex").await;
-    let session = token(&register(&pool, &mut Authenticator::new(1), &invite).await);
-
-    let r = call(&pool, "POST", "/api/v1/auth/device")
-        .json(json!({ "client": "cli on laptop", "ttl_days": 90 }))
-        .send()
-        .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let device_code = r.body["device_code"].as_str().unwrap().to_owned();
-    let user_code = r.body["user_code"].as_str().unwrap().to_owned();
-    let poll = || {
-        call(&pool, "POST", "/api/v1/auth/device/token")
-            .json(json!({ "device_code": device_code }))
-            .send()
-    };
-    assert_eq!(poll().await.body["token"], Value::Null, "waiting");
-
-    // Typed loosely by the approver.
-    let typed = user_code.to_lowercase().replace('-', "");
-    let r = call(&pool, "GET", format!("/api/v1/devices/{typed}"))
-        .token(&session)
-        .send()
-        .await;
-    assert_eq!(r.body["client"], "cli on laptop");
-    assert_eq!(
-        r.body["ttl_days"], 90,
-        "the approver sees how long it lasts"
-    );
-
-    // Only a person can approve: not a script.
-    let (_, script) = script_token(&pool, "script").await;
-    for t in [script.as_str()] {
-        let r = call(
-            &pool,
-            "POST",
-            format!("/api/v1/devices/{user_code}/approve"),
-        )
-        .token(t)
-        .send()
-        .await;
-        assert!(r.status == StatusCode::FORBIDDEN, "{}", r.body);
-    }
-    let r = call(
-        &pool,
-        "POST",
-        format!("/api/v1/devices/{user_code}/approve"),
-    )
-    .token(&session)
-    .send()
-    .await;
-    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
-
-    let cli = token(&poll().await);
-    let r = me(&pool, &cli).await;
-    assert_eq!(r.body["user"]["id"], alex.as_str());
-    assert_eq!(r.body["session"]["kind"], "cli");
-    assert_eq!(
-        r.body["session"]["signed_in_with"], "Test key",
-        "the passkey its approver signed in with"
-    );
-    let expires = time::OffsetDateTime::parse(
-        r.body["session"]["expires_at"].as_str().unwrap(),
-        &time::format_description::well_known::Rfc3339,
-    )
-    .unwrap();
-    let left = expires - time::OffsetDateTime::now_utc();
-    assert!(left > time::Duration::days(89), "the TTL the CLI asked for");
-    // Handed out once.
-    assert_eq!(poll().await.status, StatusCode::NOT_FOUND);
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]

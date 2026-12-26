@@ -132,40 +132,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/v1/auth/device': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/** The CLI starts signing in: it shows `user_code` and a link, and polls. */
-		post: operations['auth_start_device'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/auth/device/token': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/** The CLI polls: its token once a user has approved, handed out once. */
-		post: operations['auth_device_token'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	'/api/v1/auth/register': {
 		parameters: {
 			query?: never;
@@ -433,40 +399,6 @@ export interface paths {
 		head?: never;
 		/** Rename a counterparty. */
 		patch: operations['counterparties_update'];
-		trace?: never;
-	};
-	'/api/v1/devices/{code}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** The CLI waiting for approval under this code (`ABCD-EFGH`). */
-		get: operations['users_device'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/devices/{code}/approve': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/** Approve the CLI waiting under this code: it signs in as you. */
-		post: operations['users_approve_device'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
 		trace?: never;
 	};
 	'/api/v1/history': {
@@ -1063,8 +995,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * The kill switch: sign everyone out and revoke every token, this
-		 *     request's too. Browsers, the CLI, scripts and AI agents all stop working; passkeys
-		 *     still sign in, and `exchequer login` signs the CLI in again.
+		 *     request's too. Browsers, scripts and AI agents all stop working; passkeys
+		 *     still sign in.
 		 */
 		post: operations['tokens_revoke_all'];
 		delete?: never;
@@ -1280,15 +1212,12 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Every script's token, revoked and expired ones included. (Browsers and
-		 *     the CLI are signed in with tokens too: see `/sessions`.)
+		 * Every script's token, revoked and expired ones included. (Browsers
+		 *     are signed in with tokens too: see `/sessions`.)
 		 */
 		get: operations['tokens_list'];
 		put?: never;
-		/**
-		 * Make a token for a script: it belongs to the user signed in (in a browser
-		 *     or the CLI), and works for `ttl_days` unless revoked.
-		 */
+		/** Make a token for a script: it belongs to the user signed in, and works for `ttl_days` unless revoked. */
 		post: operations['tokens_create'];
 		delete?: never;
 		options?: never;
@@ -1970,37 +1899,6 @@ export interface components {
 			reason: string;
 			suggester: components['schemas']['Suggester'];
 		};
-		/** @description Show `user_code` to the user; poll with `device_code` until approved. */
-		DeviceCode: {
-			/** @description The CLI's secret. Shown only in this response. */
-			device_code: string;
-			/** Format: date-time */
-			expires_at: string;
-			/**
-			 * Format: int32
-			 * @description Seconds between polls.
-			 */
-			interval: number;
-			/** @description What the user approves in the web app, at `#/device/<user_code>`. */
-			user_code: string;
-		};
-		/** @description The CLI waiting to sign in, as the approver sees it. */
-		DeviceSignIn: {
-			/** @description What the CLI called itself, e.g. `cli on laptop`. */
-			client: string;
-			/** Format: date-time */
-			expires_at: string;
-			/**
-			 * Format: int32
-			 * @description How many days its token will work.
-			 */
-			ttl_days: number;
-		};
-		/** @description The CLI's token once approved; none while waiting. */
-		DeviceToken: {
-			/** @description Shown only once: store it in the token file. */
-			token?: string | null;
-		};
 		/**
 		 * @description One edge of the settlement tree (a child and its parent) for one month.
 		 *     Positive amounts go from the child to the parent.
@@ -2391,7 +2289,6 @@ export interface components {
 			 * @description Default: today in the server's time zone.
 			 */
 			date?: string | null;
-			reconcile?: components['schemas']['Reconcile'] | null;
 		};
 		NewCategory: {
 			name: string;
@@ -2890,9 +2787,6 @@ export interface components {
 			last_used_at?: string | null;
 			name: string;
 		};
-		PollDevice: {
-			device_code: string;
-		};
 		Price: {
 			/** Format: uuid */
 			base_id: string;
@@ -3282,7 +3176,7 @@ export interface components {
 			/** @description An AI agent's name, as its site gives it. */
 			agent?: string | null;
 			/**
-			 * @description What it last used: `Safari on iPhone`, `exchequer-cli 1.4.0`. As the
+			 * @description What it last used: `Safari on iPhone`, `backup 1.4.0`. As the
 			 *     client reports it (`User-Agent`).
 			 */
 			client?: string | null;
@@ -3311,8 +3205,8 @@ export interface components {
 			last_used_at: string;
 			/**
 			 * Format: uuid
-			 * @description The passkey a browser signed in with, or the CLI's or an agent's
-			 *     approver did; none for a script's.
+			 * @description The passkey a browser signed in with, or an agent's approver
+			 *     did; none for a script's.
 			 */
 			passkey_id?: string | null;
 			/**
@@ -3526,15 +3420,6 @@ export interface components {
 			 */
 			state: components['schemas']['ReviewState'];
 			suggested_account?: components['schemas']['AccountSuggestion'] | null;
-		};
-		StartDevice: {
-			/** @description What the CLI calls itself, shown to the approver: `cli on laptop`. */
-			client: string;
-			/**
-			 * Format: int32
-			 * @description How many days its token works, 1-365; shown to the approver.
-			 */
-			ttl_days: number;
 		};
 		StartRegistration: {
 			/** @description The invite's code. */
@@ -4248,7 +4133,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Not a browser's or the CLI's token */
+			/** @description Not a browser's token */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4308,7 +4193,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Not a browser's or the CLI's token */
+			/** @description Not a browser's token */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4353,72 +4238,6 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['AuthInfo'];
-				};
-			};
-		};
-	};
-	auth_start_device: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['StartDevice'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['DeviceCode'];
-				};
-			};
-			/** @description Unprocessable Entity */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	auth_device_token: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['PollDevice'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['DeviceToken'];
-				};
-			};
-			/** @description No such device code, or it expired */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
 		};
@@ -4666,7 +4485,7 @@ export interface operations {
 					'application/json': components['schemas']['BalanceCheck'];
 				};
 			};
-			/** @description No commodity given and no USD commodity; or, reconciling, the difference is another, a later check is resolved, or the month is closed */
+			/** @description No commodity given and no USD commodity */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -5467,95 +5286,6 @@ export interface operations {
 			};
 			/** @description Precondition Required */
 			428: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	users_device: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The code the CLI shows */
-				code: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['DeviceSignIn'];
-				};
-			};
-			/** @description Unauthorized */
-			401: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description No such code, or it expired */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	users_approve_device: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The code the CLI shows */
-				code: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description No Content */
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description Unauthorized */
-			401: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Not a session or the CLI's token */
-			403: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description No such code, or it expired */
-			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -7863,7 +7593,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
-			/** @description Not a browser's or the CLI's token */
+			/** @description Not a browser's token */
 			403: {
 				headers: {
 					[name: string]: unknown;

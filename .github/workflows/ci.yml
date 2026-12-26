@@ -1,6 +1,6 @@
 # Every check, for a pull request, for it on top of main in the merge queue,
 # and again on main after the merge. Each area
-# (server, web, python) runs only when its paths changed; `gate` passes only if
+# (server, web) runs only when its paths changed; `gate` passes only if
 # nothing that ran failed, and it's the one check the ruleset requires. Each
 # area runs the same `just` recipe as a local checkout.
 name: ci
@@ -29,7 +29,6 @@ jobs:
     outputs:
       server: ${{ steps.areas.outputs.server }}
       web: ${{ steps.areas.outputs.web }}
-      python: ${{ steps.areas.outputs.python }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,7 +47,6 @@ jobs:
           {
               echo "server=$(touches 'server/|api/|deploy/|web/|justfile$|Containerfile$|\.dockerignore$')"
               echo "web=$(touches 'web/|api/|justfile$')"
-              echo "python=$(touches 'python/|api/|justfile$|deploy/build-cli-deb$|deploy/tests/cli-deb-smoke\.sh$|deploy/build-python-source$|deploy/exchequer-cli-formula$|deploy/exchequer-cli\.rb\.template$|deploy/tests/cli-formula-smoke\.sh$')"
           } >> "$GITHUB_OUTPUT"
 
   # The Rust server: format, lints, licenses, tests, backup round trip.
@@ -173,54 +171,12 @@ jobs:
           tool: just
       - run: just web-check
 
-  # The Python workspace: lint, types, tests, licences, and the generated SDK
-  # matching api/openapi.json.
-  python:
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
-        with:
-          tool: just
-      - run: just python-check
-
-  # The CLI's Debian package, as the release builds it, installed on Debian 13.
-  deb:
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: deploy/tests/cli-deb-smoke.sh "$(deploy/build-cli-deb)"
-
-  # The CLI's Homebrew formula, installed from a tarball of this commit. On
-  # Linux: GitHub often has no macOS runner to give.
-  brew:
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      # The image ships Homebrew but leaves it off PATH.
-      - run: |
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          deploy/tests/cli-formula-smoke.sh
-
   # The one required check: every job above succeeded or was skipped (its area
   # didn't change). Runs even when one failed, so a failure blocks the merge
   # instead of leaving the check missing.
   gate:
     if: always()
-    needs: [changes, server, image, web, python, deb, brew]
+    needs: [changes, server, image, web]
     runs-on: ubuntu-24.04
     steps:
       - env:

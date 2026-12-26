@@ -53,7 +53,6 @@ files. It also replaces Firefly III for people who need the features below.
 - **Exact arithmetic.** No floating point for money, quantities, prices or rates, anywhere.
 - **Bills that start and stop.** Recurring expectations have a lifecycle and can be learned
   from history.
-- **One-time migration from Firefly III,** at least one calendar year of history.
 - **Authentication:** it runs on a private network behind a VPN, but still needs real auth:
   at minimum static tokens, preferably sign-in through a reputable identity provider.
 - **Privacy:** household data never leaves the server except where a feature needs it

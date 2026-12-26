@@ -570,7 +570,7 @@
             }
           },
           "403": {
-            "description": "Not a browser's or the CLI's token",
+            "description": "Not a browser's token",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -646,7 +646,7 @@
             }
           },
           "403": {
-            "description": "Not a browser's or the CLI's token",
+            "description": "Not a browser's token",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -697,88 +697,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuthInfo"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/auth/device": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "The CLI starts signing in: it shows `user_code` and a link, and polls.",
-        "operationId": "auth_start_device",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StartDevice"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeviceCode"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/auth/device/token": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "The CLI polls: its token once a user has approved, handed out once.",
-        "operationId": "auth_device_token",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PollDevice"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeviceToken"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such device code, or it expired",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1144,7 +1062,7 @@
             }
           },
           "409": {
-            "description": "No commodity given and no USD commodity; or, reconciling, the difference is another, a later check is resolved, or the month is closed",
+            "description": "No commodity given and no USD commodity",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2376,123 +2294,6 @@
           },
           "428": {
             "description": "Precondition Required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/devices/{code}": {
-      "get": {
-        "tags": [
-          "users"
-        ],
-        "summary": "The CLI waiting for approval under this code (`ABCD-EFGH`).",
-        "operationId": "users_device",
-        "parameters": [
-          {
-            "name": "code",
-            "in": "path",
-            "description": "The code the CLI shows",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeviceSignIn"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such code, or it expired",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/devices/{code}/approve": {
-      "post": {
-        "tags": [
-          "users"
-        ],
-        "summary": "Approve the CLI waiting under this code: it signs in as you.",
-        "operationId": "users_approve_device",
-        "parameters": [
-          {
-            "name": "code",
-            "in": "path",
-            "description": "The code the CLI shows",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not a session or the CLI's token",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such code, or it expired",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5011,7 +4812,7 @@
         "tags": [
           "tokens"
         ],
-        "summary": "The kill switch: sign everyone out and revoke every token, this\nrequest's too. Browsers, the CLI, scripts and AI agents all stop working; passkeys\nstill sign in, and `exchequer login` signs the CLI in again.",
+        "summary": "The kill switch: sign everyone out and revoke every token, this\nrequest's too. Browsers, scripts and AI agents all stop working; passkeys\nstill sign in.",
         "operationId": "tokens_revoke_all",
         "responses": {
           "200": {
@@ -5981,7 +5782,7 @@
         "tags": [
           "tokens"
         ],
-        "summary": "Every script's token, revoked and expired ones included. (Browsers and\nthe CLI are signed in with tokens too: see `/sessions`.)",
+        "summary": "Every script's token, revoked and expired ones included. (Browsers\nare signed in with tokens too: see `/sessions`.)",
         "operationId": "tokens_list",
         "responses": {
           "200": {
@@ -6018,7 +5819,7 @@
         "tags": [
           "tokens"
         ],
-        "summary": "Make a token for a script: it belongs to the user signed in (in a browser\nor the CLI), and works for `ttl_days` unless revoked.",
+        "summary": "Make a token for a script: it belongs to the user signed in, and works for `ttl_days` unless revoked.",
         "operationId": "tokens_create",
         "requestBody": {
           "content": {
@@ -6052,7 +5853,7 @@
             }
           },
           "403": {
-            "description": "Not a browser's or the CLI's token",
+            "description": "Not a browser's token",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8366,73 +8167,6 @@
           }
         }
       },
-      "DeviceCode": {
-        "type": "object",
-        "description": "Show `user_code` to the user; poll with `device_code` until approved.",
-        "required": [
-          "device_code",
-          "user_code",
-          "expires_at",
-          "interval"
-        ],
-        "properties": {
-          "device_code": {
-            "type": "string",
-            "description": "The CLI's secret. Shown only in this response."
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "interval": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Seconds between polls.",
-            "minimum": 0
-          },
-          "user_code": {
-            "type": "string",
-            "description": "What the user approves in the web app, at `#/device/<user_code>`."
-          }
-        }
-      },
-      "DeviceSignIn": {
-        "type": "object",
-        "description": "The CLI waiting to sign in, as the approver sees it.",
-        "required": [
-          "client",
-          "ttl_days",
-          "expires_at"
-        ],
-        "properties": {
-          "client": {
-            "type": "string",
-            "description": "What the CLI called itself, e.g. `cli on laptop`."
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "ttl_days": {
-            "type": "integer",
-            "format": "int32",
-            "description": "How many days its token will work."
-          }
-        }
-      },
-      "DeviceToken": {
-        "type": "object",
-        "description": "The CLI's token once approved; none while waiting.",
-        "properties": {
-          "token": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Shown only once: store it in the token file."
-          }
-        }
-      },
       "Edge": {
         "type": "object",
         "description": "One edge of the settlement tree (a child and its parent) for one month.\nPositive amounts go from the child to the parent.",
@@ -9363,17 +9097,6 @@
             ],
             "format": "date",
             "description": "Default: today in the server's time zone."
-          },
-          "reconcile": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Reconcile",
-                "description": "Reconcile it at once, whatever may account for the difference: for a\nreconciliation made elsewhere, such as in the system it's migrated\nfrom. The difference is the check's own, `ledger − amount`."
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "additionalProperties": false
@@ -10699,18 +10422,6 @@
           }
         }
       },
-      "PollDevice": {
-        "type": "object",
-        "required": [
-          "device_code"
-        ],
-        "properties": {
-          "device_code": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
       "Price": {
         "type": "object",
         "required": [
@@ -11612,7 +11323,7 @@
               "string",
               "null"
             ],
-            "description": "What it last used: `Safari on iPhone`, `exchequer-cli 1.4.0`. As the\nclient reports it (`User-Agent`)."
+            "description": "What it last used: `Safari on iPhone`, `backup 1.4.0`. As the\nclient reports it (`User-Agent`)."
           },
           "expires_at": {
             "type": "string",
@@ -11651,7 +11362,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The passkey a browser signed in with, or the CLI's or an agent's\napprover did; none for a script's."
+            "description": "The passkey a browser signed in with, or an agent's approver\ndid; none for a script's."
           },
           "signed_in_with": {
             "type": [
@@ -12168,26 +11879,6 @@
             ]
           }
         }
-      },
-      "StartDevice": {
-        "type": "object",
-        "required": [
-          "client",
-          "ttl_days"
-        ],
-        "properties": {
-          "client": {
-            "type": "string",
-            "description": "What the CLI calls itself, shown to the approver: `cli on laptop`."
-          },
-          "ttl_days": {
-            "type": "integer",
-            "format": "int32",
-            "description": "How many days its token works, 1-365; shown to the approver.",
-            "minimum": 0
-          }
-        },
-        "additionalProperties": false
       },
       "StartRegistration": {
         "type": "object",

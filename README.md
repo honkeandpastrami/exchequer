@@ -8,7 +8,8 @@ between each person and the household's shared money every month.
   arrives.
 - Accounts hold several currencies and securities at once, with exact decimal arithmetic
   everywhere (no floating point).
-- Clients are a Python CLI/TUI and a SvelteKit web app, both generated from the OpenAPI spec.
+- A SvelteKit web app, on a client generated from the OpenAPI spec.
+- An MCP server, so AI agents can answer questions from the live data.
 
 **Docs:** [`docs/design.md`](docs/design.md) maps the pieces and links the rest.
 

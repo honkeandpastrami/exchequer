@@ -36,12 +36,15 @@ pub async fn set_up(h: &H, pool: &PgPool) -> Value {
         .send()
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let body = json!({ "account_id": a, "date": "2026-01-31", "amount": "80.00",
-                       "reconcile": { "difference": "20.00" } });
+    let body = json!({ "account_id": a, "date": "2026-01-31", "amount": "80.00" });
     let r = h
         .send(pool, "POST", "/api/v1/balance-checks", Some(body))
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let path = format!("/api/v1/balance-checks/{}/reconcile", r.id());
+    let body = json!({ "difference": "20.00" });
+    let r = h.send(pool, "POST", &path, Some(body)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     r.body
 }
 

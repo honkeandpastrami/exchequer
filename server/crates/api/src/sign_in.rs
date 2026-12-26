@@ -1,5 +1,5 @@
 //! `/api/v1/auth`: getting a token without one (design §10). Registering a
-//! passkey from an invite, signing in with one, and the CLI's device sign-in.
+//! passkey from an invite, and signing in with one.
 //!
 //! Each passkey ceremony is two calls: the first returns the options for the
 //! browser's `navigator.credentials` and keeps the challenge in the database
@@ -34,12 +34,6 @@ use crate::users::{User, valid_name};
 const CEREMONY_LIFE: Duration = Duration::minutes(5);
 /// How long a browser stays signed in.
 const SESSION_LIFE: Duration = Duration::days(30);
-/// How long the CLI waits for approval, and how often it asks.
-const DEVICE_LIFE: Duration = Duration::minutes(10);
-const DEVICE_INTERVAL_SECS: u32 = 2;
-/// User codes avoid vowels (no words) and look-alikes.
-const CODE_LETTERS: &[u8; 20] = b"BCDFGHJKLMNPQRSTVWXZ";
-
 /// The relying party for `origin` (`https://host[:port]`, any path ignored):
 /// passkeys are bound to its host.
 pub fn passkeys(origin: &str) -> Result<Arc<Webauthn>, String> {
@@ -66,8 +60,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(finish_register))
         .routes(routes!(start_sign_in))
         .routes(routes!(finish_sign_in))
-        .routes(routes!(start_device))
-        .routes(routes!(device_token))
 }
 
 /// What this server offers.
@@ -121,41 +113,6 @@ pub struct SignedIn {
     user: User,
 }
 
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct StartDevice {
-    /// What the CLI calls itself, shown to the approver: `cli on laptop`.
-    client: String,
-    /// How many days its token works, 1-365; shown to the approver.
-    ttl_days: u32,
-}
-
-/// Show `user_code` to the user; poll with `device_code` until approved.
-#[derive(Serialize, ToSchema)]
-pub struct DeviceCode {
-    /// The CLI's secret. Shown only in this response.
-    device_code: String,
-    /// What the user approves in the web app, at `#/device/<user_code>`.
-    user_code: String,
-    #[serde(with = "time::serde::rfc3339")]
-    expires_at: OffsetDateTime,
-    /// Seconds between polls.
-    interval: u32,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PollDevice {
-    device_code: String,
-}
-
-/// The CLI's token once approved; none while waiting.
-#[derive(Serialize, ToSchema)]
-pub struct DeviceToken {
-    /// Shown only once: store it in the token file.
-    token: Option<String>,
-}
-
 fn webauthn(state: &AppState) -> Result<&Webauthn, Problem> {
     state.passkeys.as_deref().ok_or_else(|| {
         Problem::new(
@@ -173,27 +130,6 @@ fn rejected() -> Problem {
 
 fn to_json(v: &impl Serialize) -> Result<serde_json::Value, Problem> {
     serde_json::to_value(v).map_err(|_| Problem::internal())
-}
-
-/// `ABCD-EFGH` from whatever the user typed (`abcd efgh`), if it can be one.
-pub(crate) fn user_code(typed: &str) -> Option<String> {
-    let letters: String = typed
-        .chars()
-        .filter(char::is_ascii_alphabetic)
-        .map(|c| c.to_ascii_uppercase())
-        .collect();
-    (letters.len() == 8 && letters.bytes().all(|b| CODE_LETTERS.contains(&b)))
-        .then(|| format!("{}-{}", &letters[..4], &letters[4..]))
-}
-
-fn new_user_code() -> Result<String, Problem> {
-    let letters: String = auth::random::<8>()?
-        .iter()
-        // 256 is a multiple of 20 plus 16: the first 16 letters are a hair
-        // likelier, which costs well under a bit of the code's 34.
-        .map(|b| char::from(CODE_LETTERS[usize::from(*b) % CODE_LETTERS.len()]))
-        .collect();
-    Ok(format!("{}-{}", &letters[..4], &letters[4..]))
 }
 
 /// Signs the browser in as the user, with the passkey: a token that
@@ -478,107 +414,6 @@ async fn finish_sign_in(
     let session = session(&mut tx, user, row.id, &client).await?;
     tx.commit().await?;
     Ok(axum::Json(session))
-}
-
-/// The CLI starts signing in: it shows `user_code` and a link, and polls.
-#[utoipa::path(
-    post,
-    path = "/auth/device",
-    tag = "auth",
-    request_body = StartDevice,
-    responses(
-        (status = OK, body = DeviceCode),
-        (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json"),
-    ),
-)]
-async fn start_device(
-    State(state): State<AppState>,
-    Json(req): Json<StartDevice>,
-) -> Result<axum::Json<DeviceCode>, Problem> {
-    let client = valid_name(&req.client)?;
-    tokens::ttl(req.ttl_days)?;
-    let ttl_days = i32::try_from(req.ttl_days).map_err(|_| Problem::internal())?;
-    let mut tx = state.pool.begin().await?;
-    store::sign_in::prune(&mut tx).await?;
-    let secret = auth::generate(auth::Kind::Device)?;
-    let expires_at = OffsetDateTime::now_utc() + DEVICE_LIFE;
-    let user_code = new_user_code()?;
-    store::sign_in::start_device(
-        &mut *tx,
-        secret.id,
-        &secret.hash,
-        &user_code,
-        client,
-        ttl_days,
-        expires_at,
-    )
-    .await
-    .map_err(|e| {
-        if is_unique_violation(&e) {
-            Problem::conflict("try again")
-        } else {
-            e.into()
-        }
-    })?;
-    tx.commit().await?;
-    Ok(axum::Json(DeviceCode {
-        device_code: secret.text,
-        user_code,
-        expires_at,
-        interval: DEVICE_INTERVAL_SECS,
-    }))
-}
-
-/// The CLI polls: its token once a user has approved, handed out once.
-#[utoipa::path(
-    post,
-    path = "/auth/device/token",
-    tag = "auth",
-    request_body = PollDevice,
-    responses(
-        (status = OK, body = DeviceToken),
-        (status = NOT_FOUND, description = "No such device code, or it expired", body = Problem, content_type = "application/problem+json"),
-    ),
-)]
-async fn device_token(
-    State(state): State<AppState>,
-    ClientOf(client): ClientOf,
-    Json(req): Json<PollDevice>,
-) -> Result<axum::Json<DeviceToken>, Problem> {
-    let gone = || Problem::not_found().detail("this sign-in expired; start again");
-    let id = auth::id_of(auth::Kind::Device, &req.device_code).ok_or_else(gone)?;
-    let mut tx = state.pool.begin().await?;
-    let device = store::sign_in::device(&mut *tx, id)
-        .await?
-        .ok_or_else(gone)?;
-    if !auth::check(auth::Kind::Device, &req.device_code, |_| {
-        Some(device.secret_hash.clone())
-    }) {
-        return Err(gone());
-    }
-    let Some(user) = device.approved_by else {
-        return Ok(axum::Json(DeviceToken { token: None }));
-    };
-    if !store::sign_in::take_device(&mut *tx, id).await? {
-        return Err(gone());
-    }
-    let user = store::users::find(&mut *tx, user)
-        .await?
-        .filter(|u| u.removed_at.is_none())
-        .ok_or_else(gone)?;
-    let days = u32::try_from(device.ttl_days).map_err(|_| Problem::internal())?;
-    let expires_at = OffsetDateTime::now_utc() + tokens::ttl(days)?;
-    let (_, token) = tokens::issue(
-        &mut tx,
-        None,
-        store::tokens::NewToken::Cli(device.passkey_id),
-        user.id,
-        expires_at,
-        &client,
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(axum::Json(DeviceToken { token: Some(token) }))
 }
 
 #[cfg(test)]

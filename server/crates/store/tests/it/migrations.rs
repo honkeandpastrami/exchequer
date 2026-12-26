@@ -556,3 +556,49 @@ async fn rules_go_but_past_imports_name_them(pool: PgPool) {
         .unwrap();
     assert_eq!(suggesters, 1);
 }
+
+/// The CLI's sign-ins in progress go (0039); a CLI signed in keeps its token,
+/// and what came from Firefly keeps its batch and IDs.
+#[sqlx::test(migrations = false)]
+async fn the_cli_goes_but_not_its_tokens(pool: PgPool) {
+    upgrade_to(&pool, 38).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO app_user (id, name) VALUES ('00000000-0000-0000-0000-00000000000a', 'Alex');
+         INSERT INTO api_token (id, kind, secret_hash, user_id, expires_at, access)
+             VALUES ('00000000-0000-0000-0000-0000000000a1', 'cli', 'x',
+                     '00000000-0000-0000-0000-00000000000a', now() + interval '9 days', '{api}');
+         INSERT INTO device_sign_in (id, secret_hash, user_code, client, ttl_days, expires_at)
+             VALUES (gen_random_uuid(), 'x', 'BCDF-GHJK', 'cli on laptop', 90,
+                     now() + interval '5 minutes');
+         INSERT INTO import_batch (id, kind)
+             VALUES ('00000000-0000-0000-0000-0000000000e1', 'migration');
+         INSERT INTO transaction (id, date, description, import_batch_id)
+             VALUES ('00000000-0000-0000-0000-0000000000d1', '2026-03-01', 'Shop',
+                     '00000000-0000-0000-0000-0000000000e1');
+         INSERT INTO transaction_external_ref (transaction_id, source, ref)
+             VALUES ('00000000-0000-0000-0000-0000000000d1', 'firefly', '41');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    upgrade_to(&pool, 39).await.unwrap();
+
+    let token = store::tokens::find(
+        &pool,
+        ledger::TokenId::from_uuid("00000000-0000-0000-0000-0000000000a1".parse().unwrap()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(token.kind, store::tokens::Kind::Cli);
+    assert!(token.active(time::OffsetDateTime::now_utc()));
+    let kept: (String, String) = sqlx::query_as(
+        "SELECT b.kind, r.ref FROM transaction t JOIN import_batch b ON b.id = t.import_batch_id
+         JOIN transaction_external_ref r ON r.transaction_id = t.id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, ("migration".into(), "41".into()));
+}

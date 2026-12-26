@@ -22,9 +22,8 @@ and `AI`, plus `web UX` if it's about the screen):
 | Label | Area |
 |---|---|
 | `web UX` | The web app |
-| `CLI/TUI` | The command-line tools |
 | `API` | The server's API |
-| `data import` | Bank files, staging, duplicates, transfers, commit; migration from Firefly |
+| `data import` | Bank files, staging, duplicates, transfers, commit |
 | `AI` | Suggestions: local AI, remote AI, backtests |
 | `tools/deployment` | Containers, releases, backups, CI, dev tooling |
 | `documentation` | The docs: design, requirements, guides |

@@ -1,5 +1,5 @@
-//! `/api/v1/users`, `/invites`, `/passkeys`, `/me` and `/devices`: who can
-//! sign in (design §10). Everyone signed in manages everyone, like the rest
+//! `/api/v1/users`, `/invites`, `/passkeys` and `/me`: who can sign
+//! in (design §10). Everyone signed in manages everyone, like the rest
 //! of the ledger. An invite is the one way in: it adds the user if need be,
 //! and registers a passkey; `exchequer-server invite` makes one on the server.
 //! It does nothing else: a user who lost a passkey signs in with the new one
@@ -24,7 +24,6 @@ use crate::auth::{self, Principal};
 use crate::conventions::{IfMatch, etag};
 use crate::problem::{Json, Path, Problem, is_unique_violation};
 use crate::sessions::{self, Session};
-use crate::tokens::person_of;
 
 /// How long an invite link works.
 const INVITE_LIFE: Duration = Duration::hours(3);
@@ -37,8 +36,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(remove_passkey))
         .routes(routes!(me))
         .routes(routes!(sign_out))
-        .routes(routes!(device))
-        .routes(routes!(approve_device))
 }
 
 /// A household member who signs in.
@@ -129,17 +126,6 @@ pub struct Invited {
 pub struct Me {
     user: Option<User>,
     session: Option<Session>,
-}
-
-/// The CLI waiting to sign in, as the approver sees it.
-#[derive(Serialize, ToSchema)]
-pub struct DeviceSignIn {
-    /// What the CLI called itself, e.g. `cli on laptop`.
-    client: String,
-    /// How many days its token will work.
-    ttl_days: i32,
-    #[serde(with = "time::serde::rfc3339")]
-    expires_at: OffsetDateTime,
 }
 
 /// A time as the API writes it.
@@ -506,60 +492,5 @@ async fn sign_out(
         crate::tokens::revoke(&mut tx, principal.actor(), token.id).await?;
     }
     tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// The CLI waiting for approval under this code (`ABCD-EFGH`).
-#[utoipa::path(
-    get,
-    path = "/devices/{code}",
-    tag = "users",
-    security(("bearer" = [])),
-    params(("code" = String, Path, description = "The code the CLI shows")),
-    responses(
-        (status = OK, body = DeviceSignIn),
-        (status = UNAUTHORIZED, body = Problem, content_type = "application/problem+json"),
-        (status = NOT_FOUND, description = "No such code, or it expired", body = Problem, content_type = "application/problem+json"),
-    ),
-)]
-async fn device(
-    State(state): State<AppState>,
-    Path(code): Path<String>,
-) -> Result<axum::Json<DeviceSignIn>, Problem> {
-    let code = crate::sign_in::user_code(&code).ok_or_else(Problem::not_found)?;
-    let d = store::sign_in::pending_device(&state.pool, &code)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    Ok(axum::Json(DeviceSignIn {
-        client: d.client,
-        ttl_days: d.ttl_days,
-        expires_at: d.expires_at,
-    }))
-}
-
-/// Approve the CLI waiting under this code: it signs in as you.
-#[utoipa::path(
-    post,
-    path = "/devices/{code}/approve",
-    tag = "users",
-    security(("bearer" = [])),
-    params(("code" = String, Path, description = "The code the CLI shows")),
-    responses(
-        (status = NO_CONTENT),
-        (status = UNAUTHORIZED, body = Problem, content_type = "application/problem+json"),
-        (status = FORBIDDEN, description = "Not a session or the CLI's token", body = Problem, content_type = "application/problem+json"),
-        (status = NOT_FOUND, description = "No such code, or it expired", body = Problem, content_type = "application/problem+json"),
-    ),
-)]
-async fn approve_device(
-    State(state): State<AppState>,
-    Extension(principal): Extension<Principal>,
-    Path(code): Path<String>,
-) -> Result<StatusCode, Problem> {
-    let code = crate::sign_in::user_code(&code).ok_or_else(Problem::not_found)?;
-    let (user, passkey) = person_of(&state.pool, principal).await?;
-    if !store::sign_in::approve_device(&state.pool, &code, user, passkey).await? {
-        return Err(Problem::not_found());
-    }
     Ok(StatusCode::NO_CONTENT)
 }

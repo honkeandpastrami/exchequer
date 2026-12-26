@@ -53,16 +53,3 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
     labels: [dependencies, "release:patch"]
-  # Only uv.lock: the floors in the packages' pyproject.toml files are what
-  # the published SDK and CLI ask of their users.
-  - package-ecosystem: uv
-    directory: /python
-    versioning-strategy: lockfile-only
-    schedule:
-      interval: weekly
-      day: friday
-    groups:
-      uv:
-        patterns: ["*"]
-        update-types: [minor, patch]
-    labels: [dependencies, "release:patch"]

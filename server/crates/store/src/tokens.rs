@@ -11,7 +11,8 @@ use uuid::Uuid;
 pub enum Kind {
     /// A browser signed in with a passkey.
     Browser,
-    /// `exchequer login`.
+    /// The command-line client's. There's no such client any more: only
+    /// tokens from when there was, until they expire.
     Cli,
     /// Made by hand, for a script.
     Script,
@@ -80,8 +81,7 @@ pub struct TokenRow {
     pub user_id: Option<UserId>,
     pub expires_at: OffsetDateTime,
     pub last_used_at: Option<OffsetDateTime>,
-    /// The passkey a browser signed in with, or the CLI's or an agent's
-    /// approver did.
+    /// The passkey a browser signed in with, or an agent's approver did.
     pub passkey_id: Option<PasskeyId>,
     pub access: Vec<Access>,
 }
@@ -133,7 +133,6 @@ impl From<Raw> for TokenRow {
 pub enum NewToken<'a> {
     Script(&'a str),
     Browser(Option<PasskeyId>),
-    Cli(Option<PasskeyId>),
     Agent(Option<PasskeyId>),
 }
 
@@ -149,7 +148,6 @@ pub async fn insert(
     let (kind, name, passkey) = match new {
         NewToken::Script(name) => (Kind::Script, Some(name), None),
         NewToken::Browser(p) => (Kind::Browser, None, p),
-        NewToken::Cli(p) => (Kind::Cli, None, p),
         NewToken::Agent(p) => (Kind::Agent, None, p),
     };
     let access = match kind {
@@ -305,8 +303,7 @@ pub struct SessionRow {
     pub token_id: TokenId,
     pub kind: Kind,
     pub user_id: Option<UserId>,
-    /// The passkey a browser signed in with, or the CLI's or an agent's
-    /// approver did.
+    /// The passkey a browser signed in with, or an agent's approver did.
     pub passkey_id: Option<PasskeyId>,
     /// The passkey's name, or the script's token's.
     pub signed_in_with: Option<String>,
@@ -360,8 +357,8 @@ impl From<RawSession> for SessionRow {
 }
 
 /// What tells a script's sessions apart: its tool (the `User-Agent`'s first
-/// word, without its version) and host. A browser, the CLI or an agent is one
-/// session per token, whatever it reports.
+/// word, without its version) and host. A browser or an agent is one session
+/// per token, whatever it reports.
 fn session_key(kind: Kind, client: &Client) -> String {
     if kind != Kind::Script {
         return String::new();

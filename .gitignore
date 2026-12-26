@@ -1,16 +1,6 @@
 # Rust
 /server/target/
 
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-.tox/
-.pytest_cache/
-.ruff_cache/
-.coverage
-/python/dist/
-
 # Web
 /web/node_modules/
 /web/.svelte-kit/

@@ -1,6 +1,6 @@
 # UX principles
 
-How the web app (and the CLI where it applies) behaves. A screen that can't follow these is
+How the web app behaves. A screen that can't follow these is
 a reason to change this doc, not to make an exception.
 
 ## 1. The user decides
@@ -27,7 +27,7 @@ a reason to change this doc, not to make an exception.
 
 ## 4. One vocabulary
 
-- One word per concept and per action, on every screen, in the CLI and the docs; the terms
+- One word per concept and per action, on every screen, in the docs; the terms
   are the design doc's.
 - A button is a verb, plus an object when the verb alone is ambiguous. No word with two
   readings.

@@ -3,11 +3,9 @@
 # the merge commit vX.Y.Z, stamps the server and backup manager images the merge
 # queue built from that commit with the version (building them only if there
 # are none), smoke-tests both, publishes them
-# to GitHub's container registry as X.Y.Z, X.Y and latest, creates a GitHub
-# Release with the Python packages and the CLI's .deb attached, has
-# honkeandpastrami/debian-repo publish that .deb, and updates the CLI's formula
-# in honkeandpastrami/homebrew-tap. Nothing in the repo holds
-# the version: every build takes it from the tag (deploy/version, hatch-vcs).
+# to GitHub's container registry as X.Y.Z, X.Y and latest, and creates a GitHub
+# Release. Nothing in the repo holds the version: every build takes it from the
+# tag (deploy/version).
 # The tag is pushed only once everything is built and tested, so a failed run
 # leaves nothing behind, and running it again picks the same version.
 name: release
@@ -44,7 +42,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Pick the version and tag it
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -118,23 +115,6 @@ jobs:
           done
       - name: Smoke test
         run: deploy/tests/image-smoke.sh exchequer-server exchequer-backup-manager "$VERSION"
-      - name: Build the Python packages
-        working-directory: python
-        run: |
-          uv build --package exchequer-sdk --out-dir dist
-          uv build --package exchequer-cli --out-dir dist
-          uv build --package firefly-migrate --out-dir dist
-          # Their version comes from the tag too (hatch-vcs).
-          ls dist/*"-$VERSION-"*.whl
-      - name: Build and smoke-test the CLI's Debian package
-        run: |
-          deb=$(deploy/build-cli-deb)
-          test "$deb" = "python/dist/exchequer-cli_${VERSION}_all.deb"
-          deploy/tests/cli-deb-smoke.sh "$deb"
-      # What the CLI's Homebrew formula installs from; the python workflow
-      # tests the formula on pull requests (deploy/tests/cli-formula-smoke.sh).
-      - name: Build the Python workspace's source tarball
-        run: test "$(deploy/build-python-source)" = "python/dist/exchequer-python-$VERSION.tar.gz"
       - name: Push the tag
         run: git push origin "v$VERSION"
       - name: Publish images
@@ -150,27 +130,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "v$VERSION" python/dist/* --verify-tag --generate-notes \
+          gh release create "v$VERSION" --verify-tag --generate-notes \
               --title "Exchequer $VERSION" \
               --notes "Images: \`$REGISTRY/exchequer-server:$VERSION\`, \`$REGISTRY/exchequer-backup-manager:$VERSION\`."
-      # debian-repo rebuilds the apt repository from releases, this one included.
-      - name: Update the apt repository
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_PUBLISH_TOKEN }}
-        run: gh api repos/honkeandpastrami/debian-repo/dispatches -f event_type=release
-      - name: Update the Homebrew tap
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_PUBLISH_TOKEN }}
-        run: |
-          tarball=python/dist/exchequer-python-$VERSION.tar.gz
-          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$VERSION/${tarball##*/}"
-          tap="$RUNNER_TEMP/homebrew-tap"
-          gh auth setup-git
-          git clone -q https://github.com/honkeandpastrami/homebrew-tap.git "$tap"
-          deploy/exchequer-cli-formula "$tarball" "$url" "$VERSION" > "$tap/Formula/exchequer-cli.rb"
-          # Add first: commit with a path skips a file git doesn't track yet.
-          git -C "$tap" add Formula/exchequer-cli.rb
-          git -C "$tap" -c user.name="github-actions[bot]" \
-              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -q -m "exchequer-cli $VERSION"
-          git -C "$tap" push -q
