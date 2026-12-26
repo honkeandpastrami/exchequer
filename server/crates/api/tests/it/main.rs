@@ -4,6 +4,7 @@
 mod common;
 
 mod account_numbers;
+mod adjustments;
 mod auth;
 mod backups;
 mod balance_checks;

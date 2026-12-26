@@ -3,10 +3,9 @@
 	// household, chosen alike from what matches as you type (docs/ux.md §7).
 	// Text that's no account is one of your counterparties' names, a new one
 	// if none has it. Cash and unknown are tags, offered first: picked,
-	// never typed, so one of yours with the same name stays yours. The
-	// other built-ins (opening balances, reconciliation) are the app's own,
-	// never offered, but shown when a side has one. A tag sits in the box
-	// before the cursor; Backspace removes it and typing replaces it.
+	// never typed, so one of yours with the same name stays yours. A
+	// tag sits in the box before the cursor; Backspace removes it and typing
+	// replaces it.
 	import type { Reference } from '../reference';
 	import {
 		cashId,

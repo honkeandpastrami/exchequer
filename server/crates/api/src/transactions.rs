@@ -22,6 +22,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::adjustments::{Adjustment, Stored};
 use crate::auth::Principal;
 use crate::common::{audit, delete_error, write_error};
 use crate::conventions::{IfMatch, etag};
@@ -48,13 +49,13 @@ pub(crate) const MAX_SPLITS: usize = 200;
 #[serde(deny_unknown_fields)]
 pub struct Leg {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    account_id: Option<Uuid>,
+    pub(crate) account_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    counterparty_id: Option<Uuid>,
-    commodity_id: Uuid,
+    pub(crate) counterparty_id: Option<Uuid>,
+    pub(crate) commodity_id: Uuid,
     /// Positive decimal string, e.g. `"80.00"`.
     #[schema(value_type = String, pattern = r"^[0-9]+(\.[0-9]+)?$", example = "80.00")]
-    quantity: Amount,
+    pub(crate) quantity: Amount,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -82,18 +83,17 @@ pub enum Kind {
     Income,
     Transfer,
     Conversion,
-    /// With Opening balances or Reconciliation: a balance set or corrected.
-    Adjustment,
 }
 
-impl From<ledger::Kind> for Kind {
-    fn from(k: ledger::Kind) -> Self {
+impl Kind {
+    /// `None` for an adjustment, which the API never shows as a split.
+    const fn of(k: ledger::Kind) -> Option<Self> {
         match k {
-            ledger::Kind::Expense => Self::Expense,
-            ledger::Kind::Income => Self::Income,
-            ledger::Kind::Transfer => Self::Transfer,
-            ledger::Kind::Conversion => Self::Conversion,
-            ledger::Kind::Adjustment => Self::Adjustment,
+            ledger::Kind::Expense => Some(Self::Expense),
+            ledger::Kind::Income => Some(Self::Income),
+            ledger::Kind::Transfer => Some(Self::Transfer),
+            ledger::Kind::Conversion => Some(Self::Conversion),
+            ledger::Kind::Adjustment => None,
         }
     }
 }
@@ -146,6 +146,8 @@ pub struct NewTransaction {
     /// own. On replace: omitted or unchanged, since a transaction never
     /// leaves the batch it entered with.
     import_batch_id: Option<Uuid>,
+    /// At least one, unless it replaces an opening balance or a
+    /// reconciliation: those have none, and keep their date.
     splits: Vec<NewSplit>,
 }
 
@@ -160,7 +162,12 @@ pub struct Transaction {
     external_refs: Vec<ExternalRef>,
     /// Read-only: the import batch the transaction entered with.
     import_batch_id: Uuid,
+    /// Empty for an opening balance or a reconciliation.
     splits: Vec<Split>,
+    /// Read-only: the opening balance or reconciliation it is. One is set on
+    /// its account, the other made on its balance check.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    adjustment: Option<Adjustment>,
     /// In a list: what its splits that pass the filter add up to, per
     /// commodity. Those amounts are what a report or a statement with the
     /// same filter counted of it.
@@ -316,6 +323,7 @@ fn output(
     batch: Uuid,
     req: NewTransaction,
     classified: Vec<Classified>,
+    stored: &Stored,
 ) -> Transaction {
     Transaction {
         id,
@@ -325,18 +333,24 @@ fn output(
         notes: req.notes,
         tags: req.tags,
         external_refs: req.external_refs,
+        adjustment: req
+            .splits
+            .iter()
+            .find_map(|s| stored.adjustment(&s.from, &s.to)),
         splits: req
             .splits
             .into_iter()
             .zip(classified)
-            .map(|(s, c)| Split {
-                from: s.from,
-                to: s.to,
-                purpose_id: s.purpose_id,
-                category_id: s.category_id,
-                description: s.description,
-                settles: s.settles,
-                kind: c.kind.into(),
+            .filter_map(|(s, c)| {
+                Some(Split {
+                    kind: Kind::of(c.kind)?,
+                    from: s.from,
+                    to: s.to,
+                    purpose_id: s.purpose_id,
+                    category_id: s.category_id,
+                    description: s.description,
+                    settles: s.settles,
+                })
             })
             .collect(),
         matched: None,
@@ -378,12 +392,20 @@ async fn from_full(db: &mut PgConnection, fulls: Vec<Full>) -> Result<Vec<Transa
         .flatten()
         .collect();
     let book = book_for(db, &all).await?;
+    let stored = Stored::load(db).await?;
     requests
         .into_iter()
         .map(|(t, req)| {
             let splits = ledger_splits(&req.splits).map_err(internal)?;
             let classified = classify_with(&book, splits).map_err(internal)?;
-            Ok(output(t.id, t.version, t.import_batch_id, req, classified))
+            Ok(output(
+                t.id,
+                t.version,
+                t.import_batch_id,
+                req,
+                classified,
+                &stored,
+            ))
         })
         .collect()
 }
@@ -731,31 +753,25 @@ async fn replace(
         ));
     }
     check_open(&mut tx, &[before.transaction.date, req.date]).await?;
+    let mut full = to_full(id, batch, &req);
+    let kept = before.splits.clone();
     let before = from_one(&mut tx, before).await?;
-    let classified = classify(&mut tx, &req.splits).await?;
-    // The rest can change around an adjustment that stays as it is.
-    let kept: Vec<_> = before
-        .splits
-        .iter()
-        .filter(|s| matches!(s.kind, Kind::Adjustment))
-        .map(|s| (before.date, &s.from, &s.to))
-        .collect();
-    let asked: Vec<_> = req
-        .splits
-        .iter()
-        .zip(&classified)
-        .filter(|(_, c)| c.kind == ledger::Kind::Adjustment)
-        .map(|(s, _)| (req.date, &s.from, &s.to))
-        .collect();
-    let resized = req.splits.len() != before.splits.len();
-    if kept != asked || (!kept.is_empty() && resized) {
-        no_adjustments(&classified)?;
-        return Err(Problem::invalid(format!("it's an adjustment: {ELSEWHERE}")));
+    if before.adjustment.is_some() {
+        // Its words can change; what it does to the account can't.
+        if !req.splits.is_empty() || req.date != before.date {
+            return Err(Problem::invalid(format!("it's an adjustment: {ELSEWHERE}")));
+        }
+        full.splits = kept;
+    } else {
+        no_adjustments(&classify(&mut tx, &req.splits).await?)?;
     }
-    let new_version = store::transactions::upsert(&mut tx, &to_full(id, batch, &req))
+    store::transactions::upsert(&mut tx, &full)
         .await
         .map_err(|e| write_error(e, duplicate_ref))?;
-    let after = output(id, new_version, batch, req, classified);
+    let after = store::transactions::get(&mut tx, id, false)
+        .await?
+        .ok_or_else(Problem::internal)?;
+    let after = from_one(&mut tx, after).await?;
     audit(
         &mut tx,
         principal,
@@ -791,7 +807,7 @@ async fn delete(
         return Err(Problem::stale());
     }
     let current = from_one(&mut tx, current).await?;
-    if current.adjusts() {
+    if current.adjustment.is_some() {
         return Err(Problem::conflict(format!(
             "it's an adjustment: {ELSEWHERE}"
         )));
@@ -956,7 +972,8 @@ pub(crate) async fn book(
     let version = store::transactions::upsert(&mut *db, &to_full(id, batch, &req))
         .await
         .map_err(|e| write_error(e, duplicate_ref))?;
-    let created = output(id, version, batch, req, classified);
+    let stored = Stored::load(&mut *db).await?;
+    let created = output(id, version, batch, req, classified, &stored);
     audit(
         db,
         principal,
@@ -973,13 +990,6 @@ pub(crate) async fn book(
 impl Transaction {
     pub(crate) const fn id(&self) -> Uuid {
         self.id
-    }
-
-    /// Whether any of it is an adjustment.
-    fn adjusts(&self) -> bool {
-        self.splits
-            .iter()
-            .any(|s| matches!(s.kind, Kind::Adjustment))
     }
 }
 

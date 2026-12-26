@@ -48,7 +48,6 @@ const ref: Reference = {
 	]),
 	counterparties: new Map([
 		['grocer', { id: 'grocer', name: 'Grocer' }],
-		['opening', { id: 'opening', name: 'Opening balances', system: 'opening_balances' }],
 		['cash', { id: 'cash', name: 'Cash', system: 'cash' }],
 		// Yours, with the built-in's name.
 		['cash-shop', { id: 'cash-shop', name: 'Cash' }]
@@ -100,15 +99,7 @@ describe('editor preview', () => {
 		expect(preview(split('alex', 'alex', { converted: true, toCommodity: 'eur' }), ref).kind).toBe(
 			'conversion'
 		);
-		// Opening balances are neither spending nor income.
-		expect(preview(split('alex', 'opening'), ref)).toMatchObject({
-			kind: 'adjustment',
-			category: false,
-			purpose: false
-		});
-		// Known by being built in, never by name: yours called that isn't it.
-		expect(preview(split('alex', 'Opening balances'), ref).kind).toBe('expense');
-		// Cash is spent and redeposited like any money: never an adjustment.
+		// Cash is spent and redeposited like any money.
 		expect(preview(split('alex', 'cash'), ref)).toMatchObject({
 			kind: 'expense',
 			category: true,

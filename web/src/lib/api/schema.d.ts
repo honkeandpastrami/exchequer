@@ -1611,6 +1611,24 @@ export interface components {
 			 */
 			opening_balances?: components['schemas']['OpeningBalance'][] | null;
 		};
+		/**
+		 * @description A balance set or corrected: an operation on one account, not money moved
+		 *     between two parties.
+		 */
+		Adjustment: {
+			/** Format: uuid */
+			account_id: string;
+			/**
+			 * @description Positive adds to the account, negative takes from it.
+			 * @example -20.00
+			 */
+			amount: string;
+			/** Format: uuid */
+			commodity_id: string;
+			type: components['schemas']['AdjustmentType'];
+		};
+		/** @enum {string} */
+		AdjustmentType: 'opening_balance' | 'reconciliation';
 		/** @description What this server offers. */
 		AuthInfo: {
 			/** @description Whether passkey sign-in is on (`EXCHEQUER_ORIGIN` is set). */
@@ -1937,10 +1955,7 @@ export interface components {
 			/** Format: uuid */
 			id: string;
 			name: string;
-			/**
-			 * @description `opening_balances`, `reconciliation` or `cash` for the built-in ones,
-			 *     known by this, never by name.
-			 */
+			/** @description `cash` for the built-in Cash, known by this, never by name. */
 			system?: string | null;
 		};
 		CreatedToken: components['schemas']['Token'] & {
@@ -2310,7 +2325,7 @@ export interface components {
 		 * @description Derived from who is on each side; never stored or entered.
 		 * @enum {string}
 		 */
-		Kind: 'expense' | 'income' | 'transfer' | 'conversion' | 'adjustment';
+		Kind: 'expense' | 'income' | 'transfer' | 'conversion';
 		/** @enum {string} */
 		KindName: 'expense' | 'income' | 'transfer' | 'conversion' | 'adjustment';
 		/**
@@ -2577,6 +2592,10 @@ export interface components {
 			 */
 			import_batch_id?: string | null;
 			notes?: string | null;
+			/**
+			 * @description At least one, unless it replaces an opening balance or a
+			 *     reconciliation: those have none, and keep their date.
+			 */
 			splits: components['schemas']['NewSplit'][];
 			/** @description Tag names; unknown ones are created. */
 			tags?: string[];
@@ -2757,10 +2776,7 @@ export interface components {
 				/** Format: uuid */
 				id: string;
 				name: string;
-				/**
-				 * @description `opening_balances`, `reconciliation` or `cash` for the built-in ones,
-				 *     known by this, never by name.
-				 */
+				/** @description `cash` for the built-in Cash, known by this, never by name. */
 				system?: string | null;
 			}[];
 			/** @description Pass as `cursor` to get the next page; absent on the last page. */
@@ -3761,6 +3777,7 @@ export interface components {
 			user_id?: string | null;
 		};
 		Transaction: {
+			adjustment?: components['schemas']['Adjustment'] | null;
 			/** Format: date */
 			date: string;
 			description: string;
@@ -3779,6 +3796,7 @@ export interface components {
 			 */
 			matched?: components['schemas']['CommodityAmount'][] | null;
 			notes?: string | null;
+			/** @description Empty for an opening balance or a reconciliation. */
 			splits: components['schemas']['Split'][];
 			tags: string[];
 		};
@@ -3903,7 +3921,9 @@ export interface components {
 		};
 		/**
 		 * @description One row a migration changed, by its columns in the database; numbers are
-		 *     decimal strings.
+		 *     decimal strings. A `split` that is an opening balance or a reconciliation
+		 *     has `adjustment` (which of them), `account_id`, `commodity_id` and a signed
+		 *     `amount` instead of its two sides.
 		 */
 		UpgradeRow: {
 			action: components['schemas']['RowAction'];

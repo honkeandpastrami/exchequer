@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, system, version FROM counterparty WHERE id = $1 FOR UPDATE",
+  "query": "SELECT id, name, system, version FROM counterparty\n             WHERE id = $1 AND (system IS NULL OR system = 'cash') FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -60,5 +60,5 @@
       false
     ]
   },
-  "hash": "0198a5b474410058910ba451b13844c4ff65c599bf6b8b6a21a2a9e0b32a2657"
+  "hash": "671a8a29786691a0159fe8da9d49a646d33aecda068c8df29420ab028c3b6b9c"
 }

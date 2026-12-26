@@ -149,13 +149,29 @@ group('history', () => {
 		const adjustment = change(
 			'delete',
 			'transaction',
-			tx({ description: 'Reconciliation', splits: [split('0.05', 'adjustment')] })
+			tx({
+				description: 'Reconciliation',
+				splits: [],
+				adjustment: {
+					type: 'reconciliation',
+					account_id: 'card',
+					commodity_id: 'usd',
+					amount: '-0.05'
+				}
+			})
 		);
+		expect(rowOf(op([adjustment]), ref)).toMatchObject({
+			amount: [{ commodity: { code: 'USD' }, quantity: '-0.05' }],
+			values: [
+				{ name: 'Dated', value: 'Mar 14, 2026' },
+				{ name: 'Reconciliation', value: 'Sam · Card' }
+			]
+		});
 		expect(rowOf(op([adjustment, check]), ref)).toMatchObject({
 			title: 'Sam · Card',
 			noun: 'Balance check',
 			words: 'Deleted',
-			amount: [{ commodity: { code: 'USD' }, quantity: '0.05' }],
+			amount: [{ commodity: { code: 'USD' }, quantity: '-0.05' }],
 			values: [
 				{ name: 'Dated', value: 'Mar 14, 2026' },
 				{ name: 'Bank', value: '1,240.00 USD' },

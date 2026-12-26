@@ -12,6 +12,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::adjustments::Stored;
 use crate::problem::{Path, Problem, Query};
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -79,7 +80,9 @@ pub struct RowTransaction {
 }
 
 /// One row a migration changed, by its columns in the database; numbers are
-/// decimal strings.
+/// decimal strings. A `split` that is an opening balance or a reconciliation
+/// has `adjustment` (which of them), `account_id`, `commodity_id` and a signed
+/// `amount` instead of its two sides.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct UpgradeRow {
     id: i64,
@@ -187,7 +190,16 @@ async fn upgrade_rows(
         .map_or(Ok(0), str::parse)
         .map_err(|_| Problem::invalid("invalid cursor"))?;
     let limit = p.limit.unwrap_or(50).clamp(1, 200) as usize;
-    let mut rows = store::upgrade::changed_rows(&state.pool, id, after, limit as i64 + 1).await?;
+    let mut db = state.pool.acquire().await?;
+    let mut rows = store::upgrade::changed_rows(&mut *db, id, after, limit as i64 + 1).await?;
+    let stored = Stored::load(&mut db).await?;
+    for r in rows.iter_mut().filter(|r| r.table_name == "split") {
+        for v in [&mut r.before, &mut r.after].into_iter().flatten() {
+            if let Some(columns) = v.as_object_mut() {
+                stored.update_row(columns);
+            }
+        }
+    }
     let more = rows.len() > limit;
     rows.truncate(limit);
     Ok(axum::Json(UpgradeRowPage {

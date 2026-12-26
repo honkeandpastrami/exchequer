@@ -8,7 +8,7 @@ const ref = {
 	parties: new Map([named('sam', 'Sam')]),
 	commodities: new Map([['usd', { id: 'usd', code: 'USD' }]]),
 	accounts: new Map([['card', { id: 'card', name: 'Card', owner_id: 'sam' }]]),
-	counterparties: new Map([named('ob', 'Opening balances'), named('rec', 'Reconciliation')]),
+	counterparties: new Map([named('grocer', 'Grocer')]),
 	categories: new Map(),
 	tags: new Map()
 } as unknown as Reference;
@@ -65,8 +65,8 @@ group('upgrades', () => {
 				table: 'split',
 				action: 'change',
 				key: { transaction_id: 't1', position: 0 },
-				before: { to_counterparty_id: 'ob', description: null },
-				after: { to_counterparty_id: 'rec', description: 'x' },
+				before: { adjustment: 'opening_balance', to_counterparty_id: null },
+				after: { adjustment: 'reconciliation', to_counterparty_id: 'grocer' },
 				transaction: { id: 't1', date: '2026-02-01', description: 'Start' }
 			}),
 			'2026-03-14T12:00:00Z',
@@ -74,8 +74,8 @@ group('upgrades', () => {
 		);
 		expect(changed).toMatchObject({ date: '2026-02-01', title: 'Start', noun: 'Split' });
 		expect(changed.values).toEqual([
-			{ name: 'Description', from: 'none', value: 'x' },
-			{ name: 'To counterparty', from: 'Opening balances', value: 'Reconciliation' }
+			{ name: 'Adjustment', from: 'Opening balance', value: 'Reconciliation' },
+			{ name: 'To counterparty', from: 'none', value: 'Grocer' }
 		]);
 		const added = changedRow(
 			row({

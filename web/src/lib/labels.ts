@@ -22,12 +22,17 @@ export function rank<K extends string>(labels: Record<K, string>, key: K): numbe
 	return Object.keys(labels).indexOf(key);
 }
 
-export const kinds: Record<Schemas['Kind'], string> = {
+export const kinds: Record<Schemas['KindName'], string> = {
 	expense: 'Expense',
 	income: 'Income',
 	transfer: 'Transfer',
 	conversion: 'Conversion',
 	adjustment: 'Adjustment'
+};
+
+export const adjustments: Record<Schemas['AdjustmentType'], string> = {
+	opening_balance: 'Opening balance',
+	reconciliation: 'Reconciliation'
 };
 
 export const lineKinds: Record<Schemas['LineKind'], string> = {
