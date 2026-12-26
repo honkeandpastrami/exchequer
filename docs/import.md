@@ -36,6 +36,14 @@ what ends up in the ledger. Why it works this way is in
 | **Readiness** | How close a staged import is to committing |
 | **Import batch** | The transactions one commit made; undone as one |
 
+## 6.2 Upload
+
+Job: a file becomes a staged import, whoever sends it.
+
+- A person, a script or an AI agent can send one; only a person or a script can change,
+  commit or discard it. It names who sent it, and so does History once it's committed.
+- The account an agent gives for its file is a suggestion: confident, short of certain.
+
 ## 6.3 Duplicates
 
 Job: a bank row already in the ledger is never added twice.

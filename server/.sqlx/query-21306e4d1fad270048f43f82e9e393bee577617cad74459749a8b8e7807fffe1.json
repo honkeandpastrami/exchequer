@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id, a.xact, a.at, a.action, a.entity, a.entity_id,\n                  u.name AS \"user_name?\", a.before, a.after\n           FROM audit_log a\n           LEFT JOIN api_token t ON t.id = a.token_id\n           LEFT JOIN app_user u ON u.id = t.user_id\n           WHERE a.xact = ANY($1)\n           ORDER BY a.id",
+  "query": "SELECT a.id, a.xact, a.at, a.action, a.entity, a.entity_id, a.token_id, a.before, a.after\n         FROM audit_log a\n         WHERE a.xact = ANY($1)\n           AND NOT (a.action = 'create'\n                    AND EXISTS (SELECT 1 FROM audit_log i\n                                WHERE i.xact = a.xact AND i.entity = 'staged_import'\n                                  AND i.before->>'committed' = 'true'))\n         ORDER BY a.id",
   "describe": {
     "columns": [
       {
@@ -71,12 +71,12 @@
       },
       {
         "ordinal": 6,
-        "name": "user_name?",
-        "type_info": "Text",
+        "name": "token_id",
+        "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "app_user",
-            "name": "name"
+            "table": "audit_log",
+            "name": "token_id"
           }
         }
       },
@@ -115,10 +115,10 @@
       false,
       false,
       false,
-      false,
+      true,
       true,
       true
     ]
   },
-  "hash": "f378b8e9888dfe2c29f56799f62e3a99966effd05993009c0f4a2140b2cf10a5"
+  "hash": "21306e4d1fad270048f43f82e9e393bee577617cad74459749a8b8e7807fffe1"
 }

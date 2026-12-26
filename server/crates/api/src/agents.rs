@@ -64,6 +64,11 @@ impl Agents {
         }
     }
 
+    /// The page of the web app at `path`.
+    pub(crate) fn page(&self, path: &str) -> String {
+        format!("{}/#{path}", self.base)
+    }
+
     /// The MCP server's address, which tokens are for.
     fn resource(&self) -> String {
         format!("{}/mcp", self.base)

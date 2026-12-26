@@ -1,6 +1,6 @@
 // The History page (design §3.1): each recent operation that deleted
-// something or edited a transaction or an opening balance, as one row like a
-// transaction's (docs/ux.md §5): what it was about, its amount, a status saying what
+// something, edited a transaction or an opening balance, or committed an
+// import, as one row like a transaction's (docs/ux.md §5): what it was about, its amount, a status saying what
 // happened, and only the values that tell it apart.
 
 import type { Schemas } from '../api/client';
@@ -14,12 +14,16 @@ import { legName, type Quantity } from './transactions';
 
 type Operation = Schemas['Operation'];
 type Change = Schemas['Change'];
+type Who = Schemas['Who'];
 /** An entity as the API showed it. */
 type Snapshot = Record<string, unknown>;
 type Split = Schemas['Split'];
 
-/** One value of a row: `from` → `to` for what an edit changed. */
-export type Value = { name: string; value: string; from?: string };
+/** One value of a row: `from` → `to` for what an edit changed; or who. */
+export type Value = { name: string; value: string; from?: string; who?: Who };
+
+/** Someone did something, at a time: "9:05 AM". */
+export type Act = { who: Who; time: string };
 
 export type Row = {
 	/** The day it happened. */
@@ -32,11 +36,13 @@ export type Row = {
 	tone: Tone;
 	/** The status: "Deleted". */
 	words: string;
-	/** Who did it and when, and who undid it: "by Sam, 9:05 AM". */
-	by: string;
+	done: Act;
+	undone?: Act;
 	values: Value[];
 	/** The transaction it's about, if just one. */
 	transaction?: string;
+	/** The import batch it made. */
+	batch?: string;
 };
 
 const nouns: Record<string, string> = {
@@ -61,6 +67,14 @@ const splitsOf = (t: Snapshot) => (Array.isArray(t.splits) ? (t.splits as Split[
 export function timeOf(at: string): string {
 	return new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
+
+/** Who, as plain text: "Claude Code for Sam". */
+export const whoText = (w: Who) => [w.via, w.by ?? 'the server'].filter(Boolean).join(' for ');
+
+/** Who did it and when, and who undid it, as plain text. */
+export const actsText = (r: Pick<Row, 'done' | 'undone'>) =>
+	`by ${whoText(r.done.who)}, ${r.done.time}` +
+	(r.undone ? `; undone by ${whoText(r.undone.who)}, ${r.undone.time}` : '');
 
 /** What transactions moved, per commodity: spent negative, received positive. */
 export function amountOf(txs: Snapshot[], ref: Reference): Quantity[] {
@@ -172,11 +186,31 @@ const span = (a: string, b: string) => (a === b ? dayName(a) : `${dayName(a)} �
 /** An operation as a row. */
 export function rowOf(op: Operation, ref: Reference): Row {
 	const c = op.changes;
-	const who = `by ${op.by ?? 'the server'}, ${timeOf(op.at)}`;
+	const act = (o: Who & { at: string }): Act => ({
+		who: { by: o.by, via: o.via },
+		time: timeOf(o.at)
+	});
+	const acts = { done: act(op), undone: op.undone ? act(op.undone) : undefined };
 	const date = localDate(op.at);
-	const by =
-		who + (op.undone ? `; undone by ${op.undone.by ?? 'the server'}, ${timeOf(op.undone.at)}` : '');
 	const tone = (t: Tone): Tone => (op.undone ? 'off' : t);
+	const file = op.uploaded && c.find((x) => x.entity === 'staged_import');
+	if (file) {
+		const [before, after] = [snap(file.before), snap(file.after)];
+		return {
+			date,
+			title: str(before.file_name) || 'A file',
+			noun: 'Import',
+			amount: [],
+			tone: tone('ok'),
+			words: 'Committed',
+			...acts,
+			values: [
+				{ name: 'Uploaded by', value: whoText(op.uploaded!), who: op.uploaded! },
+				{ name: 'Transactions', value: `${after.added ?? 0}` }
+			],
+			batch: str(after.import_batch_id) || undefined
+		};
+	}
 	const deletes = c.filter((x) => x.action === 'delete');
 	const batch = deletes.find((x) => x.entity === 'import_batch');
 	const txDeletes = deletes.filter((x) => x.entity === 'transaction');
@@ -192,7 +226,7 @@ export function rowOf(op: Operation, ref: Reference): Row {
 			amount: amountOf(all, ref),
 			tone: tone('error'),
 			words: 'Removed',
-			by,
+			...acts,
 			values: [
 				{ name: 'Transactions', value: String(n) },
 				...(n ? [{ name: 'Dated', value: span(dates[0], dates[n - 1]) }] : [])
@@ -213,7 +247,7 @@ export function rowOf(op: Operation, ref: Reference): Row {
 			),
 			tone: tone('error'),
 			words: `Deleted`,
-			by,
+			...acts,
 			values: [
 				{ name: 'Dated', value: dayName(str(s.date)) },
 				{ name: 'Bank', value: `${formatAmount(str(s.amount))} ${code}` },
@@ -231,7 +265,7 @@ export function rowOf(op: Operation, ref: Reference): Row {
 			amount: amountOf([after], ref),
 			tone: tone(op.undoes ? 'ok' : 'open'),
 			words: `${op.undoes ? 'Edit undone' : 'Edited'}`,
-			by,
+			...acts,
 			values: differences(snap(x.before), after, ref),
 			transaction: x.entity_id
 		};
@@ -244,7 +278,7 @@ export function rowOf(op: Operation, ref: Reference): Row {
 			amount: amountOf([t], ref),
 			tone: tone('error'),
 			words: `Deleted`,
-			by,
+			...acts,
 			values: [{ name: 'Dated', value: dayName(str(t.date)) }, ...facts(t, ref)],
 			transaction: txDeletes[0].entity_id
 		};
@@ -258,7 +292,7 @@ export function rowOf(op: Operation, ref: Reference): Row {
 			amount: [],
 			tone: tone('error'),
 			words: `Deleted`,
-			by,
+			...acts,
 			values: []
 		};
 	}
@@ -273,7 +307,7 @@ export function rowOf(op: Operation, ref: Reference): Row {
 				amount: [],
 				tone: tone(op.undoes ? 'ok' : 'open'),
 				words: op.undoes ? 'Edit undone' : 'Edited',
-				by,
+				...acts,
 				values
 			};
 		return {
@@ -283,7 +317,7 @@ export function rowOf(op: Operation, ref: Reference): Row {
 			amount: [],
 			tone: tone('error'),
 			words: `Number removed`,
-			by,
+			...acts,
 			values: []
 		};
 	}
@@ -295,7 +329,7 @@ export function rowOf(op: Operation, ref: Reference): Row {
 		amount: [],
 		tone: tone(deletes.length ? 'error' : 'open'),
 		words: `Made`,
-		by,
+		...acts,
 		values: c.map((x) => {
 			const s = snap(x.after ?? x.before);
 			const what = x.entity === 'transaction' ? str(s.description) : entityLabel(x.entity, s, ref);

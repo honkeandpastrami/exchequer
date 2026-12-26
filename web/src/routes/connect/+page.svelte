@@ -56,7 +56,10 @@
 			<UserName name={m.user?.name ?? 'nobody'} />.
 		</p>
 		<ul>
-			<li>Access is through MCP: it reads all data in the ledger, and can’t change any.</li>
+			<li>
+				Access is through MCP: it reads all data in the ledger and sends files to Imports. It can’t
+				edit, delete or commit.
+			</li>
 			<li>The data it reads leaves this server.</li>
 			<li>
 				Access ends after {a.idle_days} days without use, or by signing it out in Setup → Security.

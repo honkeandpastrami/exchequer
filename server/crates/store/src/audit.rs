@@ -51,6 +51,35 @@ pub async fn record(db: impl PgExecutor<'_>, e: Entry<'_>) -> Result<(), sqlx::E
     Ok(())
 }
 
+/// Who a token acts as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Actor {
+    pub token_id: Uuid,
+    /// The user it belongs to.
+    pub user_name: Option<String>,
+    /// What acts for them, by the name it goes by: an AI agent's own, or a
+    /// script's token's. `None` for the user in person.
+    pub via: Option<String>,
+}
+
+/// Who these tokens act as, revoked ones included.
+pub async fn actors(db: impl PgExecutor<'_>, tokens: &[Uuid]) -> Result<Vec<Actor>, sqlx::Error> {
+    sqlx::query_as!(
+        Actor,
+        r#"SELECT t.id AS "token_id!", u.name AS "user_name?",
+                  CASE t.kind WHEN 'agent' THEN g.name
+                              WHEN 'script' THEN t.name
+                              WHEN 'cli' THEN 'exchequer-cli' END AS via
+           FROM api_token t
+           LEFT JOIN app_user u ON u.id = t.user_id
+           LEFT JOIN agent g ON g.token_id = t.id
+           WHERE t.id = ANY($1)"#,
+        tokens,
+    )
+    .fetch_all(db)
+    .await
+}
+
 /// When the first change after `since` was made (the first ever, without
 /// one); `None` if there's none.
 pub async fn first_change(

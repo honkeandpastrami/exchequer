@@ -19,6 +19,8 @@ pub struct ImportRow {
     pub format: String,
     pub created_at: OffsetDateTime,
     pub version: i64,
+    /// Who uploaded it.
+    pub token_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -200,7 +202,7 @@ pub async fn insert_rows(
 pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<ImportRow>, sqlx::Error> {
     sqlx::query_as!(
         ImportRow,
-        "SELECT id, file_name, file_sha256, format, created_at, version
+        "SELECT id, file_name, file_sha256, format, created_at, version, token_id
          FROM staged_import WHERE id = $1",
         id
     )
@@ -216,7 +218,7 @@ pub async fn list(
 ) -> Result<Vec<ImportRow>, sqlx::Error> {
     sqlx::query_as!(
         ImportRow,
-        "SELECT i.id, i.file_name, i.file_sha256, i.format, i.created_at, i.version
+        "SELECT i.id, i.file_name, i.file_sha256, i.format, i.created_at, i.version, i.token_id
          FROM staged_import i
          WHERE $1::uuid IS NULL OR (i.created_at, i.id)
                < (SELECT a.created_at, a.id FROM staged_import a WHERE a.id = $1)
@@ -226,6 +228,24 @@ pub async fn list(
     )
     .fetch_all(db)
     .await
+}
+
+/// The token that uploaded each of these imports, committed ones included.
+pub async fn uploaders(
+    db: impl PgExecutor<'_>,
+    imports: &[Uuid],
+) -> Result<Vec<(Uuid, Option<Uuid>)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT entity_id, token_id FROM audit_log
+         WHERE entity = 'staged_import' AND action = 'create' AND entity_id = ANY($1)",
+        imports
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.entity_id, r.token_id))
+        .collect())
 }
 
 /// The import's version, locked until the transaction ends.

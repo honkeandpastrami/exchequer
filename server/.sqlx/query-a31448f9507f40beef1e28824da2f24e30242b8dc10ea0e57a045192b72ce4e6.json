@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.id AS \"token_id!\", u.name AS \"user_name?\",\n                  CASE t.kind WHEN 'agent' THEN g.name\n                              WHEN 'script' THEN t.name\n                              WHEN 'cli' THEN 'exchequer-cli' END AS via\n           FROM api_token t\n           LEFT JOIN app_user u ON u.id = t.user_id\n           LEFT JOIN agent g ON g.token_id = t.id\n           WHERE t.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "token_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "api_token",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "via",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "a31448f9507f40beef1e28824da2f24e30242b8dc10ea0e57a045192b72ce4e6"
+}

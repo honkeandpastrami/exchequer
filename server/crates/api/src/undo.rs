@@ -1,6 +1,6 @@
 //! `/api/v1/history`: undo (design §3.1). The history is the recent
-//! operations (everything one request changed) that deleted something or
-//! edited a transaction or an opening balance, newest first. Undoing one puts
+//! operations (everything one request changed) that deleted something, edited
+//! a transaction or an opening balance, or committed an import, newest first. Undoing one puts
 //! back what it removed and touches nothing else. For `AppState::undo_days`;
 //! then `expire` erases what was kept to undo it.
 
@@ -24,7 +24,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::adjustments::Stored;
 use crate::auth::Principal;
-use crate::common::{audit, write_error};
+use crate::common::{Actors, Who, audit, write_error};
 use crate::opening_balances::{self as openings, OpeningBalance};
 use crate::problem::{Path, Problem, Query};
 use crate::transactions::history as transactions;
@@ -81,8 +81,8 @@ pub struct Change {
 pub struct UndoneBy {
     #[serde(with = "time::serde::rfc3339")]
     at: OffsetDateTime,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    by: Option<String>,
+    #[serde(flatten)]
+    who: Who,
 }
 
 /// Everything one request changed.
@@ -92,10 +92,13 @@ pub struct Operation {
     id: i64,
     #[serde(with = "time::serde::rfc3339")]
     at: OffsetDateTime,
-    /// The user whose token made it; absent for the server itself.
+    #[serde(flatten)]
+    who: Who,
+    /// For a committed import: who uploaded the file.
     #[serde(skip_serializing_if = "Option::is_none")]
-    by: Option<String>,
-    /// In the order they were made.
+    uploaded: Option<Who>,
+    /// In the order they were made. For a committed import, only the
+    /// `staged_import`: `after` has its import batch, which has what it added.
     changes: Vec<Change>,
     /// Whether `undo` can put it back now.
     undoable: bool,
@@ -154,6 +157,11 @@ async fn entries(db: &mut PgConnection, xacts: &[i64]) -> Result<Vec<Entry>, Pro
     Ok(entries)
 }
 
+/// Whether this is an import being committed.
+fn commits_import(e: &Entry) -> bool {
+    e.entity == "staged_import" && e.before.as_ref().is_some_and(|b| b["committed"] == true)
+}
+
 /// Whether an operation deleted a balance check and nothing but its
 /// reconciliation with it.
 fn deletes_check(entries: &[Entry]) -> bool {
@@ -184,7 +192,9 @@ fn blocker(entries: &[Entry], deleted: &[&str]) -> Option<String> {
                 .flatten()
                 .any(|t| t["adjustment"].is_object())
     };
-    if entries.iter().any(adjusts) && !deletes_check(entries) {
+    if entries.iter().any(commits_import) {
+        Some("it committed an import: delete its import batch instead".to_owned())
+    } else if entries.iter().any(adjusts) && !deletes_check(entries) {
         Some("it changed an adjustment: reconcile or undo the balance check instead".to_owned())
     } else if entries.iter().all(fine) {
         None
@@ -213,10 +223,10 @@ fn since(state: &AppState) -> OffsetDateTime {
 
 // ------------------------------------------------------------ Handlers ----
 
-/// The history: recent operations that deleted something or edited a
-/// transaction or an opening balance, newest first, each with everything it
-/// changed and whether it can be undone. Operations older than the undo
-/// window aren't listed.
+/// The history: recent operations that deleted something, edited a
+/// transaction or an opening balance, or committed an import, newest first,
+/// each with who did it, everything it changed and whether it can be undone.
+/// Operations older than the undo window aren't listed.
 #[utoipa::path(get, path = "/history", tag = "history", security(("bearer" = [])),
     params(HistoryParams),
     responses((status = OK, body = OperationPage),
@@ -240,6 +250,17 @@ async fn list(
     let entries = entries(&mut db, &xacts).await?;
     let deleted = store::undo::deleted_tables(&mut *db, &xacts).await?;
     let undone = store::undo::undone(&mut *db, &xacts).await?;
+    let commits: Vec<Uuid> = entries
+        .iter()
+        .filter(|e| commits_import(e))
+        .map(|e| e.entity_id)
+        .collect();
+    let uploaders = store::imports::uploaders(&mut *db, &commits).await?;
+    let tokens = entries.iter().map(|e| e.token_id);
+    let tokens = tokens
+        .chain(undone.iter().map(|u| u.token_id))
+        .chain(uploaders.iter().map(|(_, t)| *t));
+    let actors = Actors::load(&mut db, tokens).await?;
     let items = xacts
         .iter()
         .map(|&xact| {
@@ -259,12 +280,16 @@ async fn list(
             Ok(Operation {
                 id: xact,
                 at: first.at,
-                by: first.user_name.clone(),
+                who: actors.who(first.token_id),
+                uploaded: mine.iter().find(|e| commits_import(e)).map(|e| {
+                    let found = uploaders.iter().find(|(i, _)| *i == e.entity_id);
+                    actors.who(found.and_then(|(_, t)| *t))
+                }),
                 undoable: not_undoable.is_none(),
                 not_undoable,
                 undone: done.map(|u| UndoneBy {
                     at: u.at,
-                    by: u.user_name.clone(),
+                    who: actors.who(u.token_id),
                 }),
                 undoes: undone.iter().find(|u| u.undo_xact == xact).map(|u| u.xact),
                 changes: mine

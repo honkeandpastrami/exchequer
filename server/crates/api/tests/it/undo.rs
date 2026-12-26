@@ -348,3 +348,25 @@ async fn what_is_older_than_the_window_is_erased(pool: PgPool) {
         .unwrap();
     assert!(entries > 0);
 }
+
+/// A script acts for the user who made its token, by the token's name.
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_change_names_what_acted_for_the_user(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let (id, _) = groceries(&h, &pool, "2026-03-14", "80.00").await;
+    let (_, script) = common::script_token(&pool, "backup").await;
+    let path = format!("/api/v1/transactions/{id}");
+    let etag = h.send(&pool, "GET", &path, None).await.etag();
+    let r = call(&pool, "DELETE", &path)
+        .token(&script)
+        .if_match(&etag)
+        .send()
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let op = history(&h, &pool, "").await.remove(0);
+    assert_eq!((&op["by"], &op["via"]), (&json!(TESTER), &json!("backup")));
+    undo(&h, &pool, &op["id"]).await;
+    let ops = history(&h, &pool, "").await;
+    assert_eq!(ops[0]["undone"]["by"], TESTER);
+    assert_eq!(ops[0]["undone"]["via"], Value::Null);
+}

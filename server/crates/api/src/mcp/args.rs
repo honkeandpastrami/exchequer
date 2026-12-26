@@ -146,6 +146,21 @@ pub struct Imports {
 }
 
 #[derive(Deserialize, JsonSchema)]
+pub struct NewImport {
+    /// The file's name, which the import goes by.
+    pub file_name: String,
+    /// The file's text, unchanged. For a CSV you write: one account's
+    /// transactions in USD, under a header row `Date,Description,Amount`,
+    /// with dates as `YYYY-MM-DD` and negative amounts for money leaving the
+    /// account. Add a `Reference` column if each has a unique ID.
+    pub content: String,
+    /// The account it's for, if you know: `Owner · Name`, or the name alone
+    /// if only one has it. The person reviewing confirms it. Not for a file
+    /// with several accounts.
+    pub account: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 pub struct HistoryOf {
     /// Only what changed this transaction, by ID.
     pub transaction: Option<Uuid>,

@@ -39,6 +39,8 @@ use crate::problem::Problem;
 pub struct Principal {
     pub token: TokenId,
     pub session: Uuid,
+    /// The way they came in.
+    pub door: Access,
 }
 
 impl Principal {
@@ -163,6 +165,7 @@ pub(crate) async fn authenticate(
     Ok(Some(Principal {
         token: token.id,
         session,
+        door,
     }))
 }
 

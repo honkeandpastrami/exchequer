@@ -1,8 +1,11 @@
 //! Helpers every resource handler uses.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::PgConnection;
 use store::audit::{self, Action};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::auth::Principal;
@@ -37,6 +40,43 @@ pub async fn audit<T: Serialize>(
     )
     .await?;
     Ok(())
+}
+
+/// Who did something: a user, or what acts for them.
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+pub struct Who {
+    /// The user; absent for the server itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// What acted for them, by the name it goes by: an AI agent, or a
+    /// script's token. Absent if they did it in person.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
+}
+
+/// Who each of these tokens acts as.
+pub struct Actors(HashMap<Uuid, Who>);
+
+impl Actors {
+    pub async fn load(
+        db: &mut PgConnection,
+        tokens: impl IntoIterator<Item = Option<Uuid>>,
+    ) -> Result<Self, Problem> {
+        let tokens: Vec<Uuid> = tokens.into_iter().flatten().collect();
+        let actors = audit::actors(db, &tokens).await?;
+        let who = |a: audit::Actor| {
+            let (by, via) = (a.user_name, a.via);
+            (a.token_id, Who { by, via })
+        };
+        Ok(Self(actors.into_iter().map(who).collect()))
+    }
+
+    pub fn who(&self, token: Option<Uuid>) -> Who {
+        token
+            .and_then(|t| self.0.get(&t))
+            .cloned()
+            .unwrap_or_default()
+    }
 }
 
 /// Parses an ID cursor (lists ordered by ID).

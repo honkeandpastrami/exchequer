@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.id, i.file_name, i.file_sha256, i.format, i.created_at, i.version\n         FROM staged_import i\n         WHERE $1::uuid IS NULL OR (i.created_at, i.id)\n               < (SELECT a.created_at, a.id FROM staged_import a WHERE a.id = $1)\n         ORDER BY i.created_at DESC, i.id DESC LIMIT $2",
+  "query": "SELECT i.id, i.file_name, i.file_sha256, i.format, i.created_at, i.version, i.token_id\n         FROM staged_import i\n         WHERE $1::uuid IS NULL OR (i.created_at, i.id)\n               < (SELECT a.created_at, a.id FROM staged_import a WHERE a.id = $1)\n         ORDER BY i.created_at DESC, i.id DESC LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,17 @@
             "name": "version"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "staged_import",
+            "name": "token_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -82,8 +93,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "8a6159bdf11b42922e085f4d3e000c49a2b13daed37898c0103cfe34b39bac17"
+  "hash": "9dd8000605ea0378eafc539bf0ae280c4ab576186ba26cdc08d9b818cf54e2a5"
 }
