@@ -5,7 +5,8 @@ import { minus, sum } from '../money';
 import { accountLabel } from '../names';
 import type { Reference } from '../reference';
 
-type Leg = Schemas['Leg'];
+/** Who is on one side of a split, or the account an adjustment is on. */
+export type Side = Pick<Schemas['Leg'], 'account_id' | 'counterparty_id'>;
 type Split = Schemas['Split'];
 export type Quantity = { commodity: Schemas['Commodity'] | undefined; quantity: string };
 
@@ -13,7 +14,7 @@ export type Quantity = { commodity: Schemas['Commodity'] | undefined; quantity: 
 export const UNKNOWN_OUTSIDE = 'Unknown';
 
 /** The account or counterparty on one side of a split. */
-export function legName(leg: Leg, ref: Reference): string {
+export function legName(leg: Side, ref: Reference): string {
 	if (leg.account_id) {
 		const a = ref.accounts.get(leg.account_id);
 		return a ? accountLabel(a, ref) : 'Unknown account';
@@ -45,6 +46,8 @@ export function effectOn(
 		...(s.to.account_id === accountId ? [s.to] : []),
 		...(s.from.account_id === accountId ? [{ ...s.from, quantity: `-${s.from.quantity}` }] : [])
 	]);
+	if (tx.adjustment?.account_id === accountId)
+		entries.push({ ...tx.adjustment, quantity: tx.adjustment.amount });
 	return totals(entries, ref).filter((q) => !/^-?0(\.0*)?$/.test(q.quantity));
 }
 

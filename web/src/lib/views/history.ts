@@ -6,6 +6,7 @@
 import type { Schemas } from '../api/client';
 import type { Tone } from '../components/Mark.svelte';
 import { dayName, localDate } from '../dates';
+import { adjustments } from '../labels';
 import { formatAmount, negate, sum } from '../money';
 import type { Reference } from '../reference';
 import { batchName } from './batches';
@@ -53,6 +54,7 @@ export const noun = (entity: string) => nouns[entity] ?? entity.replaceAll('_', 
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const snap = (v: Change['before']) => (v ?? {}) as Snapshot;
+const adjustmentOf = (t: Snapshot) => t.adjustment as Schemas['Adjustment'] | undefined;
 const splitsOf = (t: Snapshot) => (Array.isArray(t.splits) ? (t.splits as Split[]) : []);
 
 /** `9:05 AM`, local time. */
@@ -60,12 +62,15 @@ export function timeOf(at: string): string {
 	return new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
-/** What a transaction moved, per commodity: spent negative, received positive. */
-export function amountOf(t: Snapshot, ref: Reference): Quantity[] {
+/** What transactions moved, per commodity: spent negative, received positive. */
+export function amountOf(txs: Snapshot[], ref: Reference): Quantity[] {
 	const by = new Map<string, string[]>();
-	for (const s of splitsOf(t)) {
-		const q = s.kind === 'expense' ? negate(s.from.quantity) : s.from.quantity;
-		by.set(s.from.commodity_id, [...(by.get(s.from.commodity_id) ?? []), q]);
+	const add = (id: string, q: string) => by.set(id, [...(by.get(id) ?? []), q]);
+	for (const t of txs) {
+		for (const s of splitsOf(t))
+			add(s.from.commodity_id, s.kind === 'expense' ? negate(s.from.quantity) : s.from.quantity);
+		const a = adjustmentOf(t);
+		if (a) add(a.commodity_id, a.amount);
 	}
 	return [...by].map(([id, qs]) => ({ commodity: ref.commodities.get(id), quantity: sum(qs) }));
 }
@@ -94,6 +99,8 @@ export function entityLabel(entity: string, s: Snapshot, ref: Reference): string
 
 /** A transaction's values as its row shows them: From, To, Category. */
 function facts(t: Snapshot, ref: Reference): Value[] {
+	const a = adjustmentOf(t);
+	if (a) return [{ name: adjustments[a.type], value: legName(a, ref) }];
 	const splits = splitsOf(t);
 	if (splits.length !== 1) return [{ name: 'Splits', value: String(splits.length) }];
 	const s = splits[0];
@@ -182,7 +189,7 @@ export function rowOf(op: Operation, ref: Reference): Row {
 			date,
 			title: entityLabel('import_batch', snap(batch.before), ref),
 			noun: noun('import_batch'),
-			amount: amountOf({ splits: all.flatMap(splitsOf) }, ref),
+			amount: amountOf(all, ref),
 			tone: tone('error'),
 			words: 'Removed',
 			by,
@@ -200,7 +207,10 @@ export function rowOf(op: Operation, ref: Reference): Row {
 			date,
 			title: entityLabel('balance_check', s, ref),
 			noun: noun('balance_check'),
-			amount: amountOf({ splits: txDeletes.flatMap((x) => splitsOf(snap(x.before))) }, ref),
+			amount: amountOf(
+				txDeletes.map((x) => snap(x.before)),
+				ref
+			),
 			tone: tone('error'),
 			words: `Deleted`,
 			by,
@@ -218,7 +228,7 @@ export function rowOf(op: Operation, ref: Reference): Row {
 		return {
 			date,
 			title: str(after.description),
-			amount: amountOf(after, ref),
+			amount: amountOf([after], ref),
 			tone: tone(op.undoes ? 'ok' : 'open'),
 			words: `${op.undoes ? 'Edit undone' : 'Edited'}`,
 			by,
@@ -231,7 +241,7 @@ export function rowOf(op: Operation, ref: Reference): Row {
 		return {
 			date,
 			title: str(t.description),
-			amount: amountOf(t, ref),
+			amount: amountOf([t], ref),
 			tone: tone('error'),
 			words: `Deleted`,
 			by,

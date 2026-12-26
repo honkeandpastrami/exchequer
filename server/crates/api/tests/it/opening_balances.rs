@@ -114,7 +114,7 @@ async fn set_with_the_account_and_corrected_on_its_date(pool: PgPool) {
     let listed = listed.body["items"].as_array().unwrap().clone();
     let listed = listed.iter().find(|a| a["id"] == json!(card)).unwrap();
     assert_eq!(listed["opening_balances"].as_array().unwrap().len(), 2);
-    // An adjustment in the ledger, money owed leaving the card.
+    // On the card alone, money owed counting against it.
     let txs = h
         .send(
             &pool,
@@ -124,8 +124,12 @@ async fn set_with_the_account_and_corrected_on_its_date(pool: PgPool) {
         )
         .await;
     let first = &txs.body["items"][1];
-    assert_eq!(first["splits"][0]["kind"], "adjustment");
-    assert_eq!(first["splits"][0]["from"]["account_id"], json!(card));
+    assert_eq!(first["splits"], json!([]));
+    assert_eq!(
+        first["adjustment"],
+        json!({ "type": "opening_balance", "account_id": card, "commodity_id": h.usd,
+                "amount": "-100" })
+    );
 
     // A correction shifts what follows, on the opening date.
     spend(&h, &pool, &card, "2026-01-10", "20.00").await;
@@ -270,6 +274,9 @@ async fn no_client_enters_an_adjustment(pool: PgPool) {
     }
     let r = put(&opened["id"], opened).await;
     assert_eq!(r.status, StatusCode::OK, "its words can change: {}", r.body);
+    assert_eq!(r.body["description"], "New");
+    assert_eq!(r.body["adjustment"], opened["adjustment"]);
+    assert_eq!(balance(&h, &pool, a, "2026-01-01").await, "5.00");
     let path = format!("/api/v1/transactions/{}", opened["id"].as_str().unwrap());
     let r = delete(&h, &pool, &path).await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);

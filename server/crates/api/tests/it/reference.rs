@@ -255,9 +255,8 @@ async fn counterparties(pool: PgPool) {
         .send()
         .await;
     let items = r.body["items"].as_array().unwrap().clone();
-    let mut systems: Vec<&str> = items.iter().filter_map(|c| c["system"].as_str()).collect();
-    systems.sort_unstable();
-    assert_eq!(systems, ["cash", "opening_balances", "reconciliation"]);
+    let systems: Vec<&str> = items.iter().filter_map(|c| c["system"].as_str()).collect();
+    assert_eq!(systems, ["cash"]);
 
     // Cash isn't an account.
     let alex = post(
@@ -300,12 +299,8 @@ async fn counterparties(pool: PgPool) {
     .await;
     assert_eq!(r.status, StatusCode::CONFLICT);
 
-    // Built-ins can be renamed but not deleted.
-    let builtin = items
-        .iter()
-        .find(|c| c["system"] == "reconciliation")
-        .unwrap();
-    let path = format!("/api/v1/counterparties/{}", builtin["id"].as_str().unwrap());
+    // Cash can be renamed but not deleted.
+    let path = format!("/api/v1/counterparties/{}", cash["id"].as_str().unwrap());
     let etag = call(&pool, "GET", &path).token(&t).send().await.etag();
     let r = call(&pool, "DELETE", &path)
         .token(&t)
@@ -316,13 +311,35 @@ async fn counterparties(pool: PgPool) {
     let r = call(&pool, "PATCH", &path)
         .token(&t)
         .if_match(&etag)
-        .json(json!({ "name": "Adjustments" }))
+        .json(json!({ "name": "Coins" }))
         .send()
         .await;
     assert_eq!(
         (r.status, r.body["system"].as_str()),
-        (StatusCode::OK, Some("reconciliation"))
+        (StatusCode::OK, Some("cash"))
     );
+
+    // What adjustments are stored against is nobody's to see or change.
+    let hidden: Vec<String> = sqlx::query_scalar(
+        "SELECT id::text FROM counterparty WHERE system IN ('opening_balances', 'reconciliation')",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    for id in hidden {
+        let path = format!("/api/v1/counterparties/{id}");
+        for method in ["GET", "DELETE", "PATCH"] {
+            let mut c = call(&pool, method, &path).token(&t);
+            if method != "GET" {
+                c = c.if_match("\"1\"");
+            }
+            if method == "PATCH" {
+                c = c.json(json!({ "name": "X" }));
+            }
+            let r = c.send().await;
+            assert_eq!(r.status, StatusCode::NOT_FOUND, "{method}: {}", r.body);
+        }
+    }
 
     let grocer = post(
         &pool,

@@ -93,7 +93,7 @@ valuation needs one it lacks (§3.4); **bank files** the user downloads and a cl
 | **Commodity** | A unit amounts are counted in: a currency, a security, a fund, crypto; it sets the precision |
 | **Party** | Who money belongs to: the *Household*, a person or a business, arranged as the settlement tree (§4.1) |
 | **Account** | Something of **yours** that holds value. It has an **owner** (a party) and is **liquid** or not (§4.1); it holds any commodities, with no fixed currency, each with at most one **opening balance**: what it held on the day tracking starts. Its kind only changes how it's shown. Bank files name it by its account numbers |
-| **Counterparty** | Anyone **outside** you: merchants, employers, agencies. No direction (the same store sells and refunds), cheap to create, mergeable, with aliases. Three are built in, known as such and never by name: *Opening balances* and *Reconciliation* take adjustments; *Cash* is cash withdrawn or redeposited, an ordinary expense or income. Cash is never an account |
+| **Counterparty** | Anyone **outside** you: merchants, employers, agencies. No direction (the same store sells and refunds), cheap to create, mergeable, with aliases. *Cash* is built in, known as such and never by name: cash withdrawn or redeposited, an ordinary expense or income. Cash is never an account |
 | **Transaction** | One real-world event: a date, a description, its splits, and where it came from (its import batch and bank rows) |
 | **Split** | One movement inside a transaction, from one leg to another, each leg an account or a counterparty (or an unknown outside) with its commodity and quantity. An income or expense also names its **purpose** and **category** (§4.1); a settlement payment may name the month it settles (§4.3) |
 | **Category / Tag** | A category classifies an income or expense (*Groceries*, *Salary*), never where money went. Tags are free-form. There are no budgets: owner and purpose do their job |
@@ -118,13 +118,14 @@ side:
 | yours, not liquid | yours, liquid | income |
 | yours | yours, same commodity, both liquid or both not | transfer |
 | yours | yours, different commodity, both liquid or both not | conversion |
-| yours | *Opening balances* or *Reconciliation*, or the reverse | adjustment |
 | external | external | *rejected: doesn't involve you* |
 
 - Money into an investment or a loan is gone for a long time, so it's spent; money out of
   one is income. Like any expense or income it has a category (*Invest*, *Divest*), and
   reports count it once, on the liquid side.
 - An **adjustment** sets or corrects a balance (an opening balance, a reconciliation). It's
+  on one account, with a signed amount: no from, to or counterparty. How it's stored
+  never leaves the server ([`adjustments`](../server/crates/api/src/adjustments.rs)). It's
   neither income nor expense and takes no purpose or category. No client enters one as a
   transaction: the first is set on its account, the second made from a balance check (§7.1),
   and History brings one back only with its check.
@@ -392,8 +393,7 @@ on that date.
   (`ledger::resolution`) accounts for the difference: the bank counted them on the other
   side of it. The account is *verified through* that date; later checks search only after
   it.
-- **Open** until then; it can be **reconciled**: an adjustment with *Reconciliation* on its
-  day (§3), undone where it was made.
+- **Open** until then; it can be **reconciled**: an adjustment on its day (§3.2), undone where it was made.
 - **Open, not reconciled:** the **discrepancy finder** (`ledger::discrepancy`, no AI) searches that
   window and returns candidates, most likely first, each saying why (recorded twice, not yet
   at the bank, dated across the boundary, a sign flip, a sum, swapped digits). It changes

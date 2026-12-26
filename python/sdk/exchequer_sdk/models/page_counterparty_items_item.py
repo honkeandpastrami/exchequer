@@ -18,8 +18,7 @@ class PageCounterpartyItemsItem:
     Attributes:
         id (UUID):
         name (str):
-        system (None | str | Unset): `opening_balances`, `reconciliation` or `cash` for the built-in ones,
-            known by this, never by name.
+        system (None | str | Unset): `cash` for the built-in Cash, known by this, never by name.
     """
 
     id: UUID

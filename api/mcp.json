@@ -24,7 +24,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Transactions matching the filters, newest first, with their splits. `matched` is what of each one counted, and `totals` adds that up over every page. For spending only, pass kind: [\"expense\"].",
+      "description": "Transactions matching the filters, newest first, with their splits or adjustment. `matched` is what of each one counted, and `totals` adds that up over every page. For spending only, pass kind: [\"expense\"].",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -54,7 +54,7 @@
           },
           "counterparty": {
             "default": [],
-            "description": "Outside parties; `none` for unknown.",
+            "description": "Outside parties; `none` for no counterparty: unknown, a transfer, a\nconversion or an adjustment.",
             "items": {
               "type": "string"
             },
@@ -236,7 +236,7 @@
           },
           "counterparty": {
             "default": [],
-            "description": "Outside parties; `none` for unknown.",
+            "description": "Outside parties; `none` for no counterparty: unknown, a transfer, a\nconversion or an adjustment.",
             "items": {
               "type": "string"
             },

@@ -53,7 +53,9 @@ pub fn postings(
         .find_map(|l| match l.side {
             Side::Counterparty(c) => c,
             Side::Account(_) => None,
-        });
+        })
+        // An adjustment is on one account: there is no other party.
+        .filter(|_| classified.kind != Kind::Adjustment);
     let mut out = Vec::with_capacity(2);
     for (leg, sign) in [(&split.from, false), (&split.to, true)] {
         let Side::Account(id) = leg.side else {

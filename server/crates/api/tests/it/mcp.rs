@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::adjustments::set_up as adjusted;
 use crate::agents::sign_in;
 use crate::common;
 
@@ -282,6 +283,50 @@ async fn balance_checks(pool: PgPool) {
         id.as_str()
     );
     assert_eq!(one["transactions"][0]["id"], id.as_str());
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn adjustments_are_on_one_account(pool: PgPool) {
+    let h = H::new(&pool).await;
+    adjusted(&h, &pool).await;
+    let agent = Agent::new(&pool, &h.t).await;
+    let adjustment = |kind: &str, amount: &str| {
+        json!({ "type": kind, "account": "Alex · Alex Checking", "commodity": "USD",
+                "amount": amount })
+    };
+    let expected = [
+        adjustment("reconciliation", "-20.00"),
+        adjustment("opening_balance", "100.00"),
+    ];
+    let found = agent
+        .call("search_transactions", json!({ "kind": ["adjustment"] }))
+        .await;
+    for (t, expected) in found["items"].as_array().unwrap().iter().zip(&expected) {
+        assert_eq!(&t["adjustment"], expected);
+        assert_eq!(t["splits"], json!([]));
+        let one = agent
+            .call("get_transaction", json!({ "id": t["id"] }))
+            .await;
+        assert_eq!(&one["adjustment"], expected);
+    }
+    assert_eq!(found["items"].as_array().unwrap().len(), 2);
+
+    // What they're stored against is no counterparty to an agent.
+    for name in ["Reconciliation", "Opening balances"] {
+        let e = agent
+            .try_call("search_transactions", json!({ "counterparty": [name] }))
+            .await
+            .unwrap_err();
+        assert!(e.contains("no counterparty named"), "{e}");
+    }
+    let sums = agent
+        .call(
+            "summarize_transactions",
+            json!({ "group_by": ["counterparty"] }),
+        )
+        .await;
+    assert_eq!(sums["rows"].as_array().unwrap().len(), 1, "{sums}");
+    assert_eq!(sums["rows"][0]["counterparty"], Value::Null);
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]

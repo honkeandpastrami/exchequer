@@ -63,6 +63,18 @@ describe('transactions view', () => {
 		expect(effectOn(t, 'savings', ref)).toEqual([{ commodity: usd, quantity: '100.00' }]);
 	});
 
+	it('counts a reconciliation on its own account', () => {
+		const adjustment: Schemas['Adjustment'] = {
+			type: 'reconciliation',
+			account_id: 'checking',
+			commodity_id: 'usd',
+			amount: '-20.00'
+		};
+		const t = { ...tx([]), adjustment };
+		expect(effectOn(t, 'checking', ref)).toEqual([{ commodity: usd, quantity: '-20.00' }]);
+		expect(effectOn(t, 'savings', ref)).toEqual([]);
+	});
+
 	it('drops a commodity that nets to zero', () => {
 		const roundTrip = tx([
 			split('checking', 'savings', '5.00'),
@@ -78,7 +90,7 @@ describe('transactions view', () => {
 		expect(quantities(undefined, ref)).toEqual([]);
 		expect(legName(t.splits[0].from, ref)).toBe('Sam · checking');
 		expect(legName(t.splits[0].to, ref)).toBe('Grocer');
-		expect(legName({ commodity_id: 'usd', quantity: '12.50' }, ref)).toBe('Unknown');
+		expect(legName({}, ref)).toBe('Unknown');
 		expect(categoryNames(t.splits, ref)).toEqual(['Food']);
 	});
 

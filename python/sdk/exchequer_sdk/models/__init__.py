@@ -5,6 +5,8 @@ from .account_balance import AccountBalance
 from .account_kind import AccountKind
 from .account_suggestion import AccountSuggestion
 from .account_update import AccountUpdate
+from .adjustment import Adjustment
+from .adjustment_type import AdjustmentType
 from .agent_request import AgentRequest
 from .approved_agent import ApprovedAgent
 from .auth_info import AuthInfo
@@ -214,6 +216,8 @@ __all__ = (
     "AccountKind",
     "AccountSuggestion",
     "AccountUpdate",
+    "Adjustment",
+    "AdjustmentType",
     "AgentRequest",
     "ApprovedAgent",
     "AuthInfo",

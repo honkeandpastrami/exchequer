@@ -181,6 +181,8 @@ impl Call<'_> {
         let status = res.status();
         let headers = res.headers().clone();
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        no_adjusting_counterparty(self.pool, &bytes, &format!("{} {}", self.method, self.path))
+            .await;
         let body = if bytes.is_empty() {
             Value::Null
         } else {
@@ -192,6 +194,23 @@ impl Call<'_> {
             headers,
             body,
         }
+    }
+}
+
+/// No response, in any test, mentions what opening balances and
+/// reconciliations are stored against: to a client they're on one account,
+/// with no other party.
+async fn no_adjusting_counterparty(pool: &PgPool, body: &[u8], request: &str) {
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id::text FROM counterparty WHERE system IN ('opening_balances', 'reconciliation')",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(ids.len(), 2);
+    let body = String::from_utf8_lossy(body);
+    for id in ids {
+        assert!(!body.contains(&id), "{request} shows {id}: {body}");
     }
 }
 

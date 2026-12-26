@@ -36,7 +36,8 @@ pub struct Filter {
     /// Categories; `none` for uncategorized.
     #[serde(default)]
     pub category: Vec<String>,
-    /// Outside parties; `none` for unknown.
+    /// Outside parties; `none` for no counterparty: unknown, a transfer, a
+    /// conversion or an adjustment.
     #[serde(default)]
     pub counterparty: Vec<String>,
     /// Parties the money was for.

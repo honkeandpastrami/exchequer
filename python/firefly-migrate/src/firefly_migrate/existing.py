@@ -32,7 +32,7 @@ from exchequer_sdk.api.parties import parties_list as list_parties
 from exchequer_sdk.api.settlements import settlements_history as get_history
 from exchequer_sdk.api.transactions import transactions_imported_rows as imported_rows
 from exchequer_sdk.api.transactions import transactions_list as list_transactions
-from exchequer_sdk.models import Problem
+from exchequer_sdk.models import AdjustmentType, Problem
 from exchequer_sdk.types import Unset
 from firefly_migrate.check import _all
 from firefly_migrate.mapping import Mapping, account_key
@@ -45,6 +45,7 @@ from firefly_migrate.transform import (
     Plan,
     Split,
     Transaction,
+    adjustment,
     exact,
     is_adjustment,
     normalize_name,
@@ -54,6 +55,11 @@ from firefly_migrate.transform import (
 # this many days apart at most; transfers, from either account's side.
 NEAR_DAYS = 3
 TRANSFER_DAYS = 5
+# What the plan has each of the server's adjustments against.
+SYSTEM = {
+    AdjustmentType.OPENING_BALANCE: OPENING_BALANCES,
+    AdjustmentType.RECONCILIATION: RECONCILIATION,
+}
 # How far around the year bank rows already recorded are looked for.
 ROW_DAYS = 7
 
@@ -76,7 +82,7 @@ class Held:
 class Ledger:
     """The server's data. Reference data by name: parties (name → ID, kind),
     commodities (code → ID, kind, precision), accounts (`Owner · Name` → ID,
-    kind), counterparties (normalized name → ID), system counterparties and
+    kind), counterparties (normalized name → ID), the built-in Cash, and
     categories (name → ID)."""
 
     transactions: list[Held] = field(default_factory=list)
@@ -542,6 +548,10 @@ def read(client: AuthenticatedClient, m: Mapping, through: date) -> Ledger:
             tags=list(x.tags),
             firefly_id=refs[0] if refs else None,
         )
+        if a := opt(x.adjustment):
+            key = (keys[str(a.account_id)], codes[str(a.commodity_id)])
+            quantity = exact(a.amount, "a server adjustment")
+            t.splits += adjustment(t.date, "", key, quantity, SYSTEM[a.type_]).splits
         rows: frozenset[tuple[str, str]] = frozenset()
         if near_year[0] <= x.date <= near_year[1]:
             r = imported_rows.sync(UUID(str(x.id)), client=client)

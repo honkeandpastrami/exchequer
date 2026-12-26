@@ -1,7 +1,7 @@
 //! `/api/v1/counterparties` (design §3.1). Anyone outside the household. The built-in
-//! counterparties (`opening_balances`, `reconciliation`, `cash`) are known by `system`, never
-//! by name: they can be renamed but not deleted, and one of yours may share a name with
-//! them.
+//! Cash is known by `system`, never by name: it can be renamed but not deleted, and one of
+//! yours may share its name. What opening balances and reconciliations are stored against
+//! isn't a counterparty to a client (`crate::adjustments`).
 
 use axum::Extension;
 use axum::extract::State;
@@ -31,8 +31,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 pub struct Counterparty {
     id: Uuid,
     name: String,
-    /// `opening_balances`, `reconciliation` or `cash` for the built-in ones,
-    /// known by this, never by name.
+    /// `cash` for the built-in Cash, known by this, never by name.
     system: Option<String>,
     #[serde(skip)]
     version: i64,
@@ -192,9 +191,7 @@ async fn delete(
         return Err(Problem::stale());
     }
     if before.system.is_some() {
-        return Err(Problem::conflict(
-            "built-in counterparties can't be deleted",
-        ));
+        return Err(Problem::conflict("the built-in Cash can't be deleted"));
     }
     store::counterparties::delete(&mut *tx, id)
         .await

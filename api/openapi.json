@@ -7647,6 +7647,41 @@
         },
         "additionalProperties": false
       },
+      "Adjustment": {
+        "type": "object",
+        "description": "A balance set or corrected: an operation on one account, not money moved\nbetween two parties.",
+        "required": [
+          "type",
+          "account_id",
+          "commodity_id",
+          "amount"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "string",
+            "description": "Positive adds to the account, negative takes from it.",
+            "example": "-20.00"
+          },
+          "commodity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "$ref": "#/components/schemas/AdjustmentType"
+          }
+        }
+      },
+      "AdjustmentType": {
+        "type": "string",
+        "enum": [
+          "opening_balance",
+          "reconciliation"
+        ]
+      },
       "AgentRequest": {
         "type": "object",
         "description": "What an agent asks for: `/oauth/authorize`'s parameters.",
@@ -8515,7 +8550,7 @@
               "string",
               "null"
             ],
-            "description": "`opening_balances`, `reconciliation` or `cash` for the built-in ones,\nknown by this, never by name."
+            "description": "`cash` for the built-in Cash, known by this, never by name."
           }
         }
       },
@@ -9330,8 +9365,7 @@
           "expense",
           "income",
           "transfer",
-          "conversion",
-          "adjustment"
+          "conversion"
         ]
       },
       "KindName": {
@@ -10041,7 +10075,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NewSplit"
-            }
+            },
+            "description": "At least one, unless it replaces an opening balance or a\nreconciliation: those have none, and keep their date."
           },
           "tags": {
             "type": "array",
@@ -10506,7 +10541,7 @@
                     "string",
                     "null"
                   ],
-                  "description": "`opening_balances`, `reconciliation` or `cash` for the built-in ones,\nknown by this, never by name."
+                  "description": "`cash` for the built-in Cash, known by this, never by name."
                 }
               }
             }
@@ -13059,6 +13094,17 @@
           "splits"
         ],
         "properties": {
+          "adjustment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Adjustment",
+                "description": "Read-only: the opening balance or reconciliation it is. One is set on\nits account, the other made on its balance check."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "date": {
             "type": "string",
             "format": "date"
@@ -13101,7 +13147,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Split"
-            }
+            },
+            "description": "Empty for an opening balance or a reconciliation."
           },
           "tags": {
             "type": "array",
@@ -13402,7 +13449,7 @@
       },
       "UpgradeRow": {
         "type": "object",
-        "description": "One row a migration changed, by its columns in the database; numbers are\ndecimal strings.",
+        "description": "One row a migration changed, by its columns in the database; numbers are\ndecimal strings. A `split` that is an opening balance or a reconciliation\nhas `adjustment` (which of them), `account_id`, `commodity_id` and a signed\n`amount` instead of its two sides.",
         "required": [
           "id",
           "version",

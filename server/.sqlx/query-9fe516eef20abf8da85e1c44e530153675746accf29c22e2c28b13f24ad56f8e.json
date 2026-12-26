@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, system, version FROM counterparty WHERE id = $1",
+  "query": "SELECT id, name, system, version FROM counterparty\n         WHERE (system IS NULL OR system = 'cash') AND ($1::uuid IS NULL OR id > $1)\n         ORDER BY id LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -50,7 +50,8 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Int8"
       ]
     },
     "nullable": [
@@ -60,5 +61,5 @@
       false
     ]
   },
-  "hash": "113390ef9ecc91fdb085bb9b4c4212d4186e78251c3a9b0a1dd2923c9d0e8985"
+  "hash": "9fe516eef20abf8da85e1c44e530153675746accf29c22e2c28b13f24ad56f8e"
 }

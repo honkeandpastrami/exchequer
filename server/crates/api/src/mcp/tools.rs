@@ -23,10 +23,11 @@ const MAX_ROWS: usize = 1000;
 /// The most dates balances are valued on in one call.
 const MAX_VALUED: usize = 60;
 
-const HOW_TO_READ: [&str; 8] = [
+const HOW_TO_READ: [&str; 9] = [
     "Dates are ISO 8601. Amounts are exact decimal strings, next to their commodity: a currency or a security.",
-    "A transaction has one or more splits, each moving a quantity from one side to the other. A side is one of the household's accounts or an outside counterparty; with neither, it's outside and unknown.",
-    "A split's kind comes from its sides: expense (account to counterparty), income (counterparty to account), transfer (between accounts), conversion (between commodities), adjustment (opening balances and reconciliations).",
+    "A transaction has one or more splits, or an `adjustment`. Each split moves a quantity from one side to the other. A side is one of the household's accounts or an outside counterparty; with neither, it's outside and unknown.",
+    "A split's kind comes from its sides: expense (account to counterparty), income (counterparty to account), transfer (between accounts), conversion (between commodities).",
+    "An `adjustment` sets or corrects one account's balance: an opening balance or a reconciliation with the bank. No money moved between two sides: its `amount` is positive when it adds to the account. The filter for them is kind: [\"adjustment\"].",
     "Added-up amounts (`matched`, `totals`, summaries, balances) are signed from the household's side: positive is money in, negative is money out or owed.",
     "Balance checks and opening balances are as the bank shows them: what's owed on a credit card or mortgage is positive.",
     "An expense's or income's purpose is the party the money was for; its category says what it was. Transfers and conversions have neither.",
@@ -73,7 +74,7 @@ pub fn list() -> Vec<Tool> {
         tool::<Search>(
             "search_transactions",
             "Search transactions",
-            "Transactions matching the filters, newest first, with their splits. `matched` is what \
+            "Transactions matching the filters, newest first, with their splits or adjustment. `matched` is what \
              of each one counted, and `totals` adds that up over every page. For spending only, \
              pass kind: [\"expense\"].",
         ),
