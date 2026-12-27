@@ -1,4 +1,4 @@
-//! Household settlement (design §4.2–§4.5) on the fictional household: Alex
+//! Household settlement on the fictional household: Alex
 //! and Sam settle with the Household; Studio with its funder.
 
 use crate::common;

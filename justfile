@@ -105,7 +105,7 @@ web-check:
     cd web && npm run lint
     cd web && npm run check
     cd web && npm test
-    # No GPL dependencies (design §16.4).
+    # No GPL dependencies.
     cd web && npx --yes license-checker-rseidelsohn@5.0.1 --excludePrivatePackages --summary --failOn 'GPL-2.0;GPL-3.0;AGPL-3.0;LGPL-2.1;LGPL-3.0;GPL-2.0-only;GPL-3.0-only;GPL-2.0-or-later;GPL-3.0-or-later;AGPL-3.0-only;AGPL-3.0-or-later;LGPL-2.1-only;LGPL-3.0-only;LGPL-2.1-or-later;LGPL-3.0-or-later' > /dev/null
     cd web && npm run build
     cd web && npm run gen > /dev/null

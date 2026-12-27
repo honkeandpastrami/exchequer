@@ -5,7 +5,7 @@
 pub const CONFIDENT: u16 = 900;
 
 /// Confidence, per mille, of a suggestion as sure as your own choice: one
-/// at 100% doesn't ask you to look before committing (design §6.7).
+/// at 100% doesn't ask you to look before committing.
 pub const CERTAIN: u16 = 1000;
 
 /// How far apart the two sides of a transfer may be dated: money can take a

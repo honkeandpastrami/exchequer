@@ -1,4 +1,4 @@
-//! Bearer-token authentication (design §10).
+//! Bearer-token authentication.
 //!
 //! A token looks like `exq_<id>_<secret>`: 32 hex digits of token ID, then 64
 //! hex digits (256 bits) of random secret. The server stores only the SHA-256

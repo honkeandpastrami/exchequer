@@ -1,4 +1,4 @@
-//! `exchequer-backup-manager` (design §14.2): makes a backup when asked,
+//! `exchequer-backup-manager`: makes a backup when asked,
 //! stores it, and deletes old ones. It has no schedule: the server decides
 //! when. It's reachable only on the containers' private network, and nothing
 //! it answers can delete a backup.

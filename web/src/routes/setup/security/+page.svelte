@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Who can reach the data and how (design §10): users, their passkeys and
+	// Who can reach the data and how: users, their passkeys and
 	// tokens, and the sessions those authorize. Rows and forms as in
 	// docs/ux.md §7: Add or Edit opens the row's form; what acts on an item
 	// is in its form.

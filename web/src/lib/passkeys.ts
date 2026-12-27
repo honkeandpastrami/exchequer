@@ -1,4 +1,4 @@
-// Signing in with a passkey, and registering one (design §10).
+// Signing in with a passkey, and registering one.
 
 import { api, ok } from './api/client';
 import { signIn } from './session.svelte';

@@ -1,7 +1,7 @@
-//! `/mcp`: the ledger's tools for AI agents, over the Model Context Protocol
-//! (design §5). A tool is one or more calls to the API, made in-process on
-//! the same router, with names in place of IDs both ways ([`names`]), so it
-//! can't disagree with what the web app shows.
+//! `/mcp`: the ledger's tools for AI agents, over the Model Context Protocol. A
+//! tool is one or more calls to the API, made in-process on the same router,
+//! with names in place of IDs both ways ([`names`]), so it can't disagree with
+//! what the web app shows.
 //!
 //! Tools never destroy: they may read, and prepare things for review, but
 //! not edit, delete or commit. Approving an agent covers them all, later

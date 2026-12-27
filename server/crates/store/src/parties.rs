@@ -1,4 +1,4 @@
-//! Parties: the household, people, businesses (design §4.1).
+//! Parties: the household, people, businesses.
 
 use sqlx::PgExecutor;
 use uuid::Uuid;

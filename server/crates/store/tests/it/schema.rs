@@ -3,7 +3,7 @@
 
 use sqlx::PgPool;
 
-/// Design §3.5: no column anywhere may be floating point.
+/// No column anywhere may be floating point.
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn no_floating_point_columns(pool: PgPool) {
     let floats: Vec<(String, String)> = sqlx::query_as(

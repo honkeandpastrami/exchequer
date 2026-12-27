@@ -1,4 +1,4 @@
-//! Counterparties: anyone outside the household (design §3.1).
+//! Counterparties: anyone outside the household.
 
 use sqlx::PgExecutor;
 use uuid::Uuid;

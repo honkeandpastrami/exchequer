@@ -1,4 +1,4 @@
-//! The query engine's core (design §7): postings, flows and balances on the
+//! The query engine's core: postings, flows and balances on the
 //! fictional household.
 
 use crate::common;

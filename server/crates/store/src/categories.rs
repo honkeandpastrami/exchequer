@@ -1,4 +1,4 @@
-//! Categories: the class of an income or expense (design §3.1).
+//! Categories: the class of an income or expense.
 
 use sqlx::PgExecutor;
 use uuid::Uuid;

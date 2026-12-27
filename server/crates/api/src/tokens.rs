@@ -1,4 +1,4 @@
-//! `/api/v1/tokens`: create, list and revoke scripts' tokens (design §10).
+//! `/api/v1/tokens`: create, list and revoke scripts' tokens.
 //! Browsers sign in with tokens too, but they're managed as
 //! sessions (`/sessions`). Every token belongs to a user and expires;
 //! `POST /revoke-all` revokes them all.

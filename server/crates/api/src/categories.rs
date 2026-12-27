@@ -1,4 +1,4 @@
-//! `/api/v1/categories` (design §3.1). A category is the class of an income or expense,
+//! `/api/v1/categories`. A category is the class of an income or expense,
 //! never where the money went.
 
 use axum::Extension;

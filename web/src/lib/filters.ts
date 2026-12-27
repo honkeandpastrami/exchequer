@@ -1,4 +1,4 @@
-// The transactions filter (design §7): what a report or a statement computed
+// The transactions filter: what a report or a statement computed
 // a figure from, and so what the list behind that figure shows. The server
 // takes the same filter on `/query` and on the list; every link to the list
 // is built here, so a figure and its list can't disagree.

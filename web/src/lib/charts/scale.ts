@@ -1,5 +1,5 @@
 // Charts place decimal-string amounts on a pixel axis. Pixel positions are the
-// only floats; every label is formatted from an exact string (design §3.5).
+// only floats; every label is formatted from an exact string.
 
 import Big from 'big.js';
 

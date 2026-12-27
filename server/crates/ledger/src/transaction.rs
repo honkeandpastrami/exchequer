@@ -1,4 +1,4 @@
-//! Transactions, splits, and the derived kind of each split (design §3.2, §3.3).
+//! Transactions, splits, and the derived kind of each split.
 
 use time::Date;
 
@@ -33,14 +33,14 @@ pub struct Split {
     pub from: Leg,
     pub to: Leg,
     /// Who the money was for: required on income and expenses of liquid
-    /// accounts, and only there (design §4.1). There's no default.
+    /// accounts, and only there. There's no default.
     pub purpose: Option<PartyId>,
     /// The class of an income or expense. Never on transfers or conversions.
     pub category: Option<CategoryId>,
     pub bill: Option<BillId>,
     pub description: Option<String>,
     /// For a settlement payment, the month it settles when that isn't the
-    /// default (the month before it's made; design §4.3).
+    /// default (the month before it's made).
     pub settles: Option<Month>,
 }
 
@@ -59,7 +59,7 @@ pub struct Transaction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// Yours → external, or a liquid account → a non-liquid one: money you
-    /// can't use any more (design §4.1).
+    /// can't use any more.
     Expense,
     /// External → yours, or a non-liquid account → a liquid one.
     Income,
@@ -87,7 +87,7 @@ pub struct ImpliedPrice {
 pub struct Classified {
     pub kind: Kind,
     /// Between a liquid and a non-liquid account: an expense into it, income
-    /// out of it (design §3.2).
+    /// out of it.
     pub crossing: bool,
     /// Present whenever the two legs are in different commodities.
     pub implied_price: Option<ImpliedPrice>,

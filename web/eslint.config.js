@@ -35,7 +35,7 @@ export default defineConfig(
 	},
 	{
 		rules: {
-			// No floats near money (design §3.5): amounts stay decimal strings,
+			// No floats near money: amounts stay decimal strings,
 			// and arithmetic goes through src/lib/money.ts.
 			'no-restricted-globals': [
 				'error',

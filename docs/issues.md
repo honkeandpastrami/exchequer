@@ -26,7 +26,7 @@ and `AI`, plus `web UX` if it's about the screen):
 | `data import` | Bank files, staging, duplicates, transfers, commit |
 | `AI` | Suggestions: local AI, remote AI, backtests |
 | `tools/deployment` | Containers, releases, backups, CI, dev tooling |
-| `documentation` | The docs: design, requirements, guides |
+| `documentation` | The docs |
 
 And, when it applies, how it was closed: `duplicate` (link the original), `wontfix`,
 `invalid`. `question` marks an issue waiting for an answer.

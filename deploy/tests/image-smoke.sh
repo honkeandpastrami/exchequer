@@ -35,7 +35,7 @@ if [ -n "$version" ]; then
         exit 1
     }
 fi
-# The web app is served at / (design §13).
+# The web app is served at /.
 curl -sf http://127.0.0.1:7438/ | grep -q '_app/immutable'
 test "$($run inspect -f '{{.State.Running}}' exchequer-smoke)" = true
 # The container's health check (the image has no shell or curl).

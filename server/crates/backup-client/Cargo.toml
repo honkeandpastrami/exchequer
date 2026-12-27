@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Talking to the backup manager (design §14.2): its messages, and a client"
+description = "Talking to the backup manager: its messages, and a client"
 
 [lints]
 workspace = true

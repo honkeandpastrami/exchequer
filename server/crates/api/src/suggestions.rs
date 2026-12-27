@@ -1,4 +1,4 @@
-//! Running the suggestion stack on staged imports (design §8, docs/ai.md).
+//! Running the suggestion stack on staged imports.
 //! The levels are suggesters ([`suggest::Suggester`]), in order: the
 //! configured local method, trained on the ledger as it is and kept until
 //! the ledger changes, then remote AI if configured, shown the local
@@ -208,7 +208,7 @@ fn row(r: &RowRow, account: Option<Uuid>, transfer_candidates: Vec<Candidate>) -
     }
 }
 
-/// Each row's potential transfer matches (design §6.4): rows of every staged
+/// Each row's potential transfer matches: rows of every staged
 /// import, in your other accounts, in the same commodity, with the opposite
 /// amount, dated within a few days, that will become new transactions.
 pub(crate) async fn candidates(
@@ -351,7 +351,7 @@ pub(crate) async fn labels(
         for l in Label::ALL {
             let Some(pick) = p.get(l) else { continue };
             // A purpose names someone and a category something; "none" is
-            // neither (design §4.1).
+            // neither.
             if matches!(l, Label::Purpose | Label::Category) && pick.guess.value.id().is_none() {
                 continue;
             }

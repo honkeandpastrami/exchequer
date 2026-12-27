@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Remote AI (design §8): a decision model as a suggester, asked about what's still unsure"
+description = "Remote AI: a decision model as a suggester, asked about what's still unsure"
 
 [lints]
 workspace = true

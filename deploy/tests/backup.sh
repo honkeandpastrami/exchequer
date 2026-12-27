@@ -1,5 +1,5 @@
 #!/bin/sh
-# Backup and restore test (design §14.2): fill a scratch database, have the
+# Backup and restore test: fill a scratch database, have the
 # backup manager back it up, restore that into a second one, and check they
 # match. Also checks the refusals, a failing backup and the limits.
 #

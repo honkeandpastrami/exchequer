@@ -1,4 +1,4 @@
-//! Commodities: currencies, securities, funds, crypto (design §3.1).
+//! Commodities: currencies, securities, funds, crypto.
 
 use sqlx::PgExecutor;
 use uuid::Uuid;

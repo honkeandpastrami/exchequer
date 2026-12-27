@@ -1,5 +1,5 @@
 #!/bin/sh
-# restore: replace the Exchequer database with a backup dump (design §14.2).
+# restore: replace the Exchequer database with a backup dump.
 #
 #   deploy/restore [--no-safety-dump] FILE
 #

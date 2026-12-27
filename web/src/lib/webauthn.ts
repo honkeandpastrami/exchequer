@@ -1,4 +1,4 @@
-// Passkeys (design §10): the server's ceremony options carry binary fields as
+// Passkeys: the server's ceremony options carry binary fields as
 // base64url strings; `navigator.credentials` wants ArrayBuffers, and its
 // answer goes back to the server as JSON the same way.
 

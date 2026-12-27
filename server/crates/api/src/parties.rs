@@ -1,4 +1,4 @@
-//! `/api/v1/parties` (design §4.1). A party's kind is fixed at creation;
+//! `/api/v1/parties`. A party's kind is fixed at creation;
 //! its name can change.
 
 use axum::Extension;

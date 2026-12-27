@@ -574,7 +574,7 @@ impl Context {
             .iter()
             .map(|(id, name)| (name.clone(), Value::Id(*id), self.category_option(*id)))
             .collect();
-        // A category names something: there's no "no category" (design §4.1).
+        // A category names something: there's no "no category".
         Some(Self::question(
             "category",
             options,
@@ -596,7 +596,7 @@ impl Context {
                 )
             })
             .collect();
-        // A purpose names someone: there's no "account's owner" (design §4.1).
+        // A purpose names someone: there's no "account's owner".
         Some(Self::question(
             "purpose",
             options,

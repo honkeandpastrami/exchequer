@@ -1,4 +1,4 @@
-//! Matching's parameters (design §6.3-§6.4, docs/ai.md): which rows are
+//! Matching's parameters: which rows are
 //! matches, and how sure matching is of each. Changing how sure it is
 //! makes it a new version ([`MATCHER`]).
 

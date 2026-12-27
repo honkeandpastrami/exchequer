@@ -1,4 +1,4 @@
-// What the backups' status says (docs/design.md §14.2).
+// What the backups' status says.
 
 import type { Schemas } from '../api/client';
 import type { Tone } from '../components/Mark.svelte';

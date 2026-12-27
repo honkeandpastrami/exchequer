@@ -1,6 +1,6 @@
 <script lang="ts">
 	// A month's state, its parameters (stipends and funders) and closing or
-	// reopening it (design §4.3 and §4.4). Every action sends the ETag of the
+	// reopening it. Every action sends the ETag of the
 	// last read, so an edit made elsewhere meanwhile asks for a reload.
 	import { api, ApiError, ok, type Schemas } from '../api/client';
 	import { monthName, stampName } from '../dates';

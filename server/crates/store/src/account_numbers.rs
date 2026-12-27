@@ -1,4 +1,4 @@
-//! Account numbers bank files name accounts by (design §6.2). Full numbers
+//! Account numbers bank files name accounts by. Full numbers
 //! go in and out of here only as `AccountNumber`, which masks itself.
 
 use ledger::AccountNumber;

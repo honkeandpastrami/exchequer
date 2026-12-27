@@ -1,5 +1,5 @@
 //! `/api/v1/users`, `/invites`, `/passkeys` and `/me`: who can sign
-//! in (design §10). Everyone signed in manages everyone, like the rest
+//! in. Everyone signed in manages everyone, like the rest
 //! of the ledger. An invite is the one way in: it adds the user if need be,
 //! and registers a passkey; `exchequer-server invite` makes one on the server.
 //! It does nothing else: a user who lost a passkey signs in with the new one

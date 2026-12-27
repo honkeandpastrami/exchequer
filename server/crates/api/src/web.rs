@@ -1,4 +1,4 @@
-//! The web app's static build, served at `/` next to the API (design §13).
+//! The web app's static build, served at `/` next to the API.
 //! The app uses hash routing and relative paths, so every page is
 //! `index.html` and nothing here knows the proxy prefix.
 

@@ -1,4 +1,4 @@
-//! `/api/v1/accounts` (design §3.1, §4.1): things of yours that hold value, in
+//! `/api/v1/accounts`: things of yours that hold value, in
 //! any number of commodities. The owner is set once, at creation.
 
 use axum::Extension;
@@ -90,7 +90,7 @@ pub struct Account {
     owner_id: Uuid,
     /// Investment accounts and mortgages are not liquid: activity inside them
     /// is never shared, and money into or out of them is an expense or
-    /// income (design §4.1).
+    /// income.
     liquid: bool,
     /// Kept for history, hidden from everyday views.
     archived: bool,
@@ -299,7 +299,7 @@ async fn get(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Resp
 }
 
 /// Whether an account of `kind` is liquid: as asked, else `default`. A
-/// mortgage never is (design §4.1).
+/// mortgage never is.
 fn liquidity(kind: AccountKind, asked: Option<bool>, default: bool) -> Result<bool, Problem> {
     if kind != AccountKind::Mortgage {
         return Ok(asked.unwrap_or(default));

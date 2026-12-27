@@ -1,4 +1,4 @@
-//! Errors as RFC 9457 Problem Details (design §5).
+//! Errors as RFC 9457 Problem Details.
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::http::{HeaderValue, StatusCode, header};
@@ -68,7 +68,7 @@ impl Problem {
         .detail(detail)
     }
 
-    /// A change to a closed month (design §4.4).
+    /// A change to a closed month.
     pub fn month_closed(month: ledger::Month) -> Self {
         Self::new(StatusCode::CONFLICT, "month-closed", "The month is closed")
             .detail(format!("{month} is closed; reopen it to edit"))

@@ -1272,7 +1272,7 @@
         "tags": [
           "balance-checks"
         ],
-        "summary": "Books an adjustment with *Reconciliation* on the check's day (design §3)\nso the ledger equals the bank's figure, and returns the check.",
+        "summary": "Books an adjustment with *Reconciliation* on the check's day\nso the ledger equals the bank's figure, and returns the check.",
         "operationId": "balance_checks_reconcile",
         "parameters": [
           {
@@ -3142,7 +3142,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "Confirm rows, or untick them (design §6.7): what a ticked row\ntakes counts as yours, so an import whose rows you ticked is ready to\ncommit. A row that's incomplete or omitted isn't ticked. Each tick\ngoes by itself when its row changes under it.",
+        "summary": "Confirm rows, or untick them: what a ticked row\ntakes counts as yours, so an import whose rows you ticked is ready to\ncommit. A row that's incomplete or omitted isn't ticked. Each tick\ngoes by itself when its row changes under it.",
         "operationId": "imports_confirm",
         "parameters": [
           {
@@ -4211,7 +4211,7 @@
         "tags": [
           "prices"
         ],
-        "summary": "Enter a price by hand. It wins over fetched ones (design §3.4).",
+        "summary": "Enter a price by hand. It wins over fetched ones.",
         "operationId": "prices_create",
         "requestBody": {
           "content": {
@@ -4699,7 +4699,7 @@
         "tags": [
           "reports"
         ],
-        "summary": "Aggregate postings: filter × group by × bucket (design §7). Read-only,\ndespite being a POST (the filters don't fit a query string).",
+        "summary": "Aggregate postings: filter × group by × bucket. Read-only,\ndespite being a POST (the filters don't fit a query string).",
         "operationId": "reports_query",
         "requestBody": {
           "content": {
@@ -4995,7 +4995,7 @@
         "tags": [
           "settlements"
         ],
-        "summary": "Statements for a range of months, without their lines: the history used\nto check migrated data (each edge's `implied_stipend`, design §4.5).",
+        "summary": "Statements for a range of months, without their lines: the history used\nto check migrated data (each edge's `implied_stipend`).",
         "operationId": "settlements_history",
         "parameters": [
           {
@@ -5299,7 +5299,7 @@
         "tags": [
           "settlements"
         ],
-        "summary": "Reopen a closed month. Always allowed (design §4.4).",
+        "summary": "Reopen a closed month. Always allowed.",
         "operationId": "settlements_reopen",
         "parameters": [
           {
@@ -5382,7 +5382,7 @@
         "tags": [
           "settlements"
         ],
-        "summary": "The month's statement: each edge's claims, stipend, due, paid,\noutstanding and lines (design §4.3). Always computed from current data.",
+        "summary": "The month's statement: each edge's claims, stipend, due, paid,\noutstanding and lines. Always computed from current data.",
         "operationId": "settlements_statement",
         "parameters": [
           {
@@ -7071,7 +7071,7 @@
           },
           "liquid": {
             "type": "boolean",
-            "description": "Investment accounts and mortgages are not liquid: activity inside them\nis never shared, and money into or out of them is an expense or\nincome (design §4.1)."
+            "description": "Investment accounts and mortgages are not liquid: activity inside them\nis never shared, and money into or out of them is an expense or\nincome."
           },
           "name": {
             "type": "string"
@@ -7669,7 +7669,7 @@
             "items": {
               "$ref": "#/components/schemas/CandidateSplit"
             },
-            "description": "The adjustments with *Reconciliation* on this account, commodity and\nday (design §3)."
+            "description": "The adjustments with *Reconciliation* on this account, commodity and\nday."
           },
           "searched_after": {
             "type": [
@@ -8441,7 +8441,7 @@
       },
       "HouseholdPool": {
         "type": "object",
-        "description": "The household's month (design §4.3), in USD. Income, expenses and\nsavings count only amounts in USD; stipends and business\nfunding come from the settlement, which values other commodities at\nprices.",
+        "description": "The household's month, in USD. Income, expenses and\nsavings count only amounts in USD; stipends and business\nfunding come from the settlement, which values other commodities at\nprices.",
         "required": [
           "month",
           "currency_id",
@@ -8605,7 +8605,7 @@
           },
           "fingerprint": {
             "type": "string",
-            "description": "The row's ID: the bank's own (OFX `FITID`), or the hash of its date,\ndescription and amount (design §6.3). 1-200 characters."
+            "description": "The row's ID: the bank's own (OFX `FITID`), or the hash of its date,\ndescription and amount. 1-200 characters."
           },
           "transaction_id": {
             "type": "string",
@@ -9629,7 +9629,7 @@
                 },
                 "liquid": {
                   "type": "boolean",
-                  "description": "Investment accounts and mortgages are not liquid: activity inside them\nis never shared, and money into or out of them is an expense or\nincome (design §4.1)."
+                  "description": "Investment accounts and mortgages are not liquid: activity inside them\nis never shared, and money into or out of them is an expense or\nincome."
                 },
                 "name": {
                   "type": "string"
@@ -9738,7 +9738,7 @@
                   "items": {
                     "$ref": "#/components/schemas/CandidateSplit"
                   },
-                  "description": "The adjustments with *Reconciliation* on this account, commodity and\nday (design §3)."
+                  "description": "The adjustments with *Reconciliation* on this account, commodity and\nday."
                 },
                 "searched_after": {
                   "type": [
@@ -10257,7 +10257,7 @@
                   "items": {
                     "$ref": "#/components/schemas/Label"
                   },
-                  "description": "Labels that don't apply: a transfer's category and purpose (design\n§3.2)."
+                  "description": "Labels that don't apply: a transfer's category and purpose."
                 },
                 "options": {
                   "type": "array",
@@ -10752,7 +10752,7 @@
       },
       "Readiness": {
         "type": "object",
-        "description": "How close an import is to committing (design §6.7).",
+        "description": "How close an import is to committing.",
         "required": [
           "state",
           "rows",
@@ -10973,7 +10973,7 @@
       },
       "ReviewState": {
         "type": "string",
-        "description": "What a row, a statement or an import needs (design §6.7), shown as its\ncolour.",
+        "description": "What a row, a statement or an import needs, shown as its\ncolour.",
         "enum": [
           "incomplete",
           "unconfirmed",
@@ -11177,7 +11177,7 @@
       },
       "RowStatus": {
         "type": "string",
-        "description": "What matching found for a row (design §6.6): its label.",
+        "description": "What matching found for a row: its label.",
         "enum": [
           "new",
           "duplicate",
@@ -11753,7 +11753,7 @@
             "items": {
               "$ref": "#/components/schemas/Label"
             },
-            "description": "Labels that don't apply: a transfer's category and purpose (design\n§3.2)."
+            "description": "Labels that don't apply: a transfer's category and purpose."
           },
           "options": {
             "type": "array",
@@ -11989,7 +11989,7 @@
       },
       "Statement": {
         "type": "object",
-        "description": "The statement for one month (design §4.3).",
+        "description": "The statement for one month.",
         "required": [
           "month",
           "closed",
@@ -12775,7 +12775,7 @@
           "schema": {
             "type": "integer",
             "format": "int64",
-            "description": "Newest schema migration built into this server. Backups record it so\na restore can check compatibility (design §14.2)."
+            "description": "Newest schema migration built into this server. Backups record it so\na restore can check compatibility."
           },
           "version": {
             "type": "string",

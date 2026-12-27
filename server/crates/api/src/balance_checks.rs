@@ -1,4 +1,4 @@
-//! `/api/v1/balance-checks` (design §7.1): the balance the bank shows for
+//! `/api/v1/balance-checks`: the balance the bank shows for
 //! an account on a date, compared with the ledger every time it's read. A
 //! check is resolved when the ledger matches on the day, or when postings
 //! near the day account for the difference ([`ledger::resolution`]); a
@@ -180,7 +180,7 @@ pub struct BalanceCheck {
     #[serde(skip_serializing_if = "Option::is_none")]
     shifted: Option<Vec<CandidateSplit>>,
     /// The adjustments with *Reconciliation* on this account, commodity and
-    /// day (design §3).
+    /// day.
     reconciled: Vec<CandidateSplit>,
     /// The latest date up to this check's on which a check of the same
     /// account and commodity was resolved.
@@ -808,7 +808,7 @@ pub(crate) async fn record(
     Ok(check)
 }
 
-/// Books an adjustment with *Reconciliation* on the check's day (design §3)
+/// Books an adjustment with *Reconciliation* on the check's day
 /// so the ledger equals the bank's figure, and returns the check.
 #[utoipa::path(post, path = "/balance-checks/{id}/reconcile", tag = "balance-checks", security(("bearer" = [])),
     params(("id" = Uuid, Path)),

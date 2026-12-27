@@ -1,4 +1,4 @@
-//! Commodities: currencies, securities, funds, crypto (design §3.1).
+//! Commodities: currencies, securities, funds, crypto.
 
 use crate::amount::Amount;
 use crate::ids::CommodityId;

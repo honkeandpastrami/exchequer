@@ -1,8 +1,8 @@
 <script lang="ts">
-	// History (design §3.1): recent deletes of any kind and edits of
+	// History: recent deletes of any kind and edits of
 	// transactions and opening balances, newest first, each with Undo. What's
 	// older than the undo window is gone. `?entity=<id>` shows only what
-	// changed one thing. Upgrades (§14.3) are in it too, for good;
+	// changed one thing. Upgrades are in it too, for good;
 	// `?upgrade=<id>` shows what one changed.
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';

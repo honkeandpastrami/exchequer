@@ -1,4 +1,4 @@
-//! Matching staged rows (design §6.3-§6.4): to transactions already in the
+//! Matching staged rows: to transactions already in the
 //! ledger (duplicates), and to each other (transfer pairs). Each match is
 //! one-to-one.
 

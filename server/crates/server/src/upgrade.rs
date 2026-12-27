@@ -1,4 +1,4 @@
-//! Upgrades the database when the server starts (design §14.3): a backup
+//! Upgrades the database when the server starts: a backup
 //! first, then every pending migration, or nothing. A failure keeps the
 //! server up, showing it ([`Gate`]).
 

@@ -49,9 +49,9 @@ export type Draft = {
 export type Preview = {
 	kind: Schemas['Kind'] | null;
 	/** Whether it takes a category, which must then be chosen if it takes a
-	 * purpose too (design §4.1). */
+	 * purpose too. */
 	category: boolean;
-	/** Whether it takes a purpose, which must then be chosen (design §4.1). */
+	/** Whether it takes a purpose, which must then be chosen. */
 	purpose: boolean;
 	settles: boolean;
 };

@@ -1,4 +1,4 @@
-//! Stored responses for idempotency keys (design §5): a client that retries a
+//! Stored responses for idempotency keys: a client that retries a
 //! POST with the same `Idempotency-Key` gets the original response back
 //! instead of creating something twice.
 //!

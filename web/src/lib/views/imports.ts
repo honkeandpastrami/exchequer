@@ -1,4 +1,4 @@
-// Import review (design §6.6-6.7): what matching found for each staged row
+// Import review: what matching found for each staged row
 // (its label), what committing does with it (its choice), and what it needs
 // (its state, shown as its colour).
 
@@ -89,7 +89,7 @@ export const rowKey = (r: { statement: number; position: number }) =>
 	`${r.statement}/${r.position}`;
 
 // ------------------------------------------------------- Suggestions ----
-// Design §8, docs/ai.md: a label is yours, a suggestion's (committed as
+// A label is yours, a suggestion's (committed as
 // shown; its badge says how sure), or missing.
 
 type Label = Schemas['Label'];

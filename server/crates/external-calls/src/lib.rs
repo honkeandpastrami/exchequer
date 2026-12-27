@@ -1,11 +1,10 @@
-//! External calls (design §15): the only place household data leaves the
-//! server, and only while handling a request (design §2).
+//! External calls: the only place household data leaves the
+//! server, and only while handling a request.
 //!
-//! - [`decision`]: a decision model on Azure AI Foundry (remote AI, design
-//!   §8, docs/ai.md).
-//! - [`identity`]: the identity document of an AI agent signing in (design
-//!   §10). Nothing about the household is sent.
-//! - [`prices`]: price sources (design §3.4): Tiingo and the ECB's
+//! - [`decision`]: a decision model on Azure AI Foundry (remote AI).
+//! - [`identity`]: the identity document of an AI agent signing in. Nothing
+//!   about the household is sent.
+//! - [`prices`]: price sources: Tiingo and the ECB's
 //!   reference rates. Nothing about the household is sent: only commodity
 //!   codes and dates.
 

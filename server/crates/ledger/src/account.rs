@@ -1,4 +1,4 @@
-//! Accounts (yours) and counterparties (everyone else), design §3.1.
+//! Accounts (yours) and counterparties (everyone else).
 
 use crate::ids::{AccountId, CounterpartyId, PartyId};
 
@@ -19,10 +19,10 @@ pub struct Account {
     pub id: AccountId,
     pub name: String,
     pub kind: AccountKind,
-    /// Who the account belongs to (design §4.1).
+    /// Who the account belongs to.
     pub owner: PartyId,
     /// Checking, savings and cards are liquid; brokerages are not.
-    /// Activity inside a non-liquid account is never shared (design §4.1).
+    /// Activity inside a non-liquid account is never shared.
     pub liquid: bool,
 }
 
@@ -37,7 +37,7 @@ pub enum SystemCounterparty {
 }
 
 impl SystemCounterparty {
-    /// Whether a split with it sets or corrects a balance (design §3.2).
+    /// Whether a split with it sets or corrects a balance.
     #[must_use]
     pub const fn adjusts(self) -> bool {
         matches!(self, Self::OpeningBalances | Self::Reconciliation)

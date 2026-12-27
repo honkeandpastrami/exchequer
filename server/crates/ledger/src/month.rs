@@ -1,4 +1,4 @@
-//! Calendar months, the unit of settlement (design §4.3). Written `YYYY-MM`.
+//! Calendar months, the unit of settlement. Written `YYYY-MM`.
 
 use std::fmt;
 use std::str::FromStr;

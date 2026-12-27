@@ -1,4 +1,4 @@
-//! `/api/v1/suggesters` (design §8, docs/ai.md): measuring local AI, and
+//! `/api/v1/suggesters`: measuring local AI, and
 //! remote AI after it, on the ledger's own past.
 #![allow(
     clippy::disallowed_types,

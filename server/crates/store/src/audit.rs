@@ -1,4 +1,4 @@
-//! The append-only audit log: who changed what (design §3.1).
+//! The append-only audit log: who changed what.
 
 use ledger::TokenId;
 use sqlx::PgExecutor;

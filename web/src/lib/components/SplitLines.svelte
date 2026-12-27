@@ -211,7 +211,7 @@
 				status={p.category && (status || filled(split, i, 'category')) ? categoryStatus : undefined}
 			>
 				{#if p.category}
-					<!-- Required where a purpose is (design §4.1). -->
+					<!-- Required where a purpose is. -->
 					{@const unset = split.category === UNSET || (p.purpose && !split.category)}
 					<select
 						id="{uid}-{i}-category"

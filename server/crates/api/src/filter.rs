@@ -1,5 +1,5 @@
 //! The filter shared by `/query`, the transactions list and the named
-//! reports (design §7). An aggregate links to the transactions it was
+//! reports. An aggregate links to the transactions it was
 //! computed from by handing over its filter: the list's `totals` are the
 //! aggregate, since both come from the same postings.
 

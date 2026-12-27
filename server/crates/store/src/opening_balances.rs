@@ -1,4 +1,4 @@
-//! Opening balances (design §3.1): what an account held when tracking it
+//! Opening balances: what an account held when tracking it
 //! started, one per commodity. Each is stored as an adjustment with the
 //! built-in Opening balances, tied to its account by `opening_balance`.
 

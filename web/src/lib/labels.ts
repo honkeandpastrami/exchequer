@@ -40,7 +40,7 @@ export const lineKinds: Record<Schemas['LineKind'], string> = {
 	payment: 'Payment'
 };
 
-/** Why the discrepancy finder suggests a transaction (design §7.1). */
+/** Why the discrepancy finder suggests a transaction. */
 export const candidateReasons: Record<Schemas['CandidateReason'], string> = {
 	duplicate_pair: 'Recorded twice',
 	equals_difference: 'Equal to the difference',
@@ -52,7 +52,7 @@ export const candidateReasons: Record<Schemas['CandidateReason'], string> = {
 };
 
 /**
- * How balances are added up (design §4.1): what's spendable, what's
+ * How balances are added up: what's spendable, what's
  * invested, and loans, which are large and move slowly. Mixed only in Net.
  */
 export type Holding = 'liquid' | 'investments' | 'loans';

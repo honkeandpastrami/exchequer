@@ -1,4 +1,4 @@
-//! Parties and the settlement tree (design §4.1).
+//! Parties and the settlement tree.
 //!
 //! The Household is the root; each person settles with the Household; each
 //! business settles with its funder (the Household or a person), which can
@@ -108,7 +108,7 @@ impl SettlementTree {
     }
 
     /// The edges crossed going from `from` to `to`, in order. A claim between
-    /// two parties is added to each of these edges (design §4.2, "Routing").
+    /// two parties is added to each of these edges.
     /// Empty when `from == to`.
     pub fn path(&self, from: PartyId, to: PartyId) -> Result<Vec<Step>, TreeError> {
         let up_from = self.ancestors(from)?;

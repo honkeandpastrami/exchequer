@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Whether backups work (design §14.2), and what's stored.
+	// Whether backups work, and what's stored.
 	import { untrack } from 'svelte';
 	import { backUp, backups, follow, refresh } from '#lib/backups.svelte.ts';
 	import BackupTimeline from '#lib/charts/BackupTimeline.svelte';

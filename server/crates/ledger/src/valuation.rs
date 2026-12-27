@@ -1,4 +1,4 @@
-//! Valuation (design §3.4): what one commodity is worth in another on a date,
+//! Valuation: what one commodity is worth in another on a date,
 //! from stored prices. Pure: the caller loads the prices it may need.
 //!
 //! A figure comes from one price when it can. In order:

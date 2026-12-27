@@ -1,4 +1,4 @@
-//! Opening balances (design §3.1): set and corrected with the account, what
+//! Opening balances: set and corrected with the account, what
 //! refuses a change, and what becomes of those once entered as transactions.
 //! Needs `just db-up`.
 

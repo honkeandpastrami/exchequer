@@ -1,4 +1,4 @@
-//! Remote AI in the stack (design §8, docs/ai.md), with a stand-in for the
+//! Remote AI in the stack, with a stand-in for the
 //! decision model: what it's asked on upload, what its answers become, and
 //! the backtest with it. Needs `just db-up`.
 

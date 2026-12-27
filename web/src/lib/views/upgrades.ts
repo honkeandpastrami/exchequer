@@ -1,4 +1,4 @@
-// Upgrades on the History page (design §14.3): each release's migrations
+// Upgrades on the History page: each release's migrations
 // as one row, with how much each changed; and every row they changed, one
 // row each, in the words of the forms.
 
