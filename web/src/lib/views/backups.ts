@@ -40,9 +40,7 @@ export const alarming = (s: BackupStatus | null) => !!s && s.state !== 'ok' && !
 /** Whether the host has yet to finish moving to the backup manager. */
 export const unmoved = (s: BackupStatus) => s.state === 'off' || s.state === 'old_container';
 
-/** How to. */
-export const MOVING =
-	'https://github.com/honkeandpastrami/exchequer/blob/v6.1.0/deploy/README.md#moving-from-the-backup-timer';
+export const GUIDE = 'https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md';
 
 /**
  * Whether the last failure still stands: no backup has worked since. A

@@ -8,7 +8,7 @@
 	import NoValue from '#lib/components/NoValue.svelte';
 	import PageHeading from '#lib/components/PageHeading.svelte';
 	import { stampName } from '#lib/dates.ts';
-	import { current, MOVING, said, size, unmoved } from '#lib/views/backups.ts';
+	import { current, GUIDE, said, size, unmoved } from '#lib/views/backups.ts';
 
 	backups.ended = null;
 	refresh();
@@ -67,7 +67,7 @@
 						<Mark tone={status.tone} label="" quiet />
 						{status.words}
 						{#if unmoved(s)}
-							· <a href={MOVING} target="_blank" rel="external noreferrer">How to switch</a>
+							· <a href={GUIDE} target="_blank" rel="external noreferrer">Deploy guide</a>
 						{/if}
 					</td>
 				</tr>
