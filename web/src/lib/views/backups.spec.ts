@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-	alarming,
-	current,
-	ended,
-	place,
-	said,
-	size,
-	stretches,
-	type BackupStatus
-} from './backups';
+import { alarming, current, place, said, size, stretches, type BackupStatus } from './backups';
 
 const status = (state: BackupStatus['state'], unsaved_since: string | null = null) =>
 	({ state, unsaved_since }) as BackupStatus;
@@ -36,17 +27,14 @@ describe('backups', () => {
 		expect(failed('2026-08-10T12:00:06Z')).toBe(true);
 	});
 
-	it('says how a backup ended', () => {
-		const s = (backup: string | null, failure: string | null) =>
-			({
-				last_backup: backup && { at: backup },
-				last_failure: failure && { at: failure }
-			}) as BackupStatus;
-		expect(ended(s(null, null), s('b1', null))).toBe('made');
-		expect(ended(s('b1', 'f1'), s('b2', 'f1'))).toBe('made');
-		expect(ended(s('b1', 'f1'), s('b1', 'f2'))).toBe('failed');
-		expect(ended(s('b1', null), s(null, 'f1'))).toBe('failed');
-		expect(ended(s('b1', 'f1'), s('b1', 'f1'))).toBe(null);
+	it('says when the last backup failed', () => {
+		const at = (at: string) => ({ at, bytes: 1, error: 'full' });
+		const s = { ...status('ok'), last_backup: at('2026-08-10T12:00:00Z') };
+		expect(said(s)).toEqual({ tone: 'ok', words: 'Working' });
+		const failed = { ...s, last_failure: at('2026-08-11T12:00:00Z') };
+		expect(said(failed)).toEqual({ tone: 'error', words: 'Last backup failed' });
+		// Only the page says so: it isn't a warning everywhere yet.
+		expect(alarming(failed)).toBe(false);
 	});
 
 	it('shows a failure until a backup works', () => {
