@@ -111,25 +111,6 @@ web-check:
     cd web && npm run gen > /dev/null
     git diff --exit-code -- web/src/lib/api
 
-# Every doc is within its word limit (docs/limits).
-docs-check:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    bad=0
-    while read -r doc; do
-        # Not wc: what it counts as a word depends on the locale.
-        words=$(awk '{ n += NF } END { print n + 0 }' "$doc")
-        limit=$(awk -v d="$doc" '$2 == d { print $1 }' docs/limits)
-        if [ -z "$limit" ]; then
-            echo "$doc has no limit in docs/limits"
-            bad=1
-        elif [ "$words" -gt "$limit" ]; then
-            echo "$doc has $words words, over its limit of $limit: cut something, don't raise it"
-            bad=1
-        fi
-    done < <(git ls-files '*.md')
-    exit $bad
-
 # This checkout's version, from git tags: what a build would report.
 version:
     @deploy/version

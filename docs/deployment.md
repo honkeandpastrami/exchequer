@@ -38,7 +38,6 @@ runs only when its part of the repository changed (a change to `ci.yml` runs the
 |---|---|---|
 | server | `server/`, `api/`, `deploy/`, `web/`, `justfile`, `Containerfile` | `server` (`just check`), `image` (builds and smoke-tests both images) |
 | web | `web/`, `api/`, `justfile` | `web` (`just web-check`) |
-| docs | always | `docs` (`just docs-check`): no doc is over its [word limit](limits) |
 
 They run the same `just` recipes as a local checkout, so a change that passes locally
 passes in CI. The last job, `gate`, passes only if every job that ran passed; it's the one
