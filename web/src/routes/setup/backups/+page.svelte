@@ -76,6 +76,7 @@
 					<td>
 						{#if s.last_backup}
 							{stampName(s.last_backup.at)} · {size(s.last_backup.bytes)}
+							{#if !s.unsaved_since}· Up to date{/if}
 						{:else}<NoValue kind={s.stored ? 'none' : 'unknown'} />{/if}
 					</td>
 				</tr>
