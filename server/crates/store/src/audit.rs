@@ -80,15 +80,22 @@ pub async fn actors(db: impl PgExecutor<'_>, tokens: &[Uuid]) -> Result<Vec<Acto
     .await
 }
 
-/// When the first change after `since` was made (the first ever, without
-/// one); `None` if there's none.
+/// Entities whose entries aren't changes to back up: a sign-in writes them.
+/// Any other's are, so every change to what a backup is for needs an entry
+/// (the API's tests check each request).
+pub const SIGN_INS: [&str; 2] = ["token", "invite"];
+
+/// When the first change worth a backup after `since` was made (the first
+/// ever, without one); `None` if there's none.
 pub async fn first_change(
     db: impl PgExecutor<'_>,
     since: Option<OffsetDateTime>,
 ) -> Result<Option<OffsetDateTime>, sqlx::Error> {
     sqlx::query_scalar!(
-        "SELECT min(at) FROM audit_log WHERE $1::timestamptz IS NULL OR at > $1",
+        "SELECT min(at) FROM audit_log
+         WHERE ($1::timestamptz IS NULL OR at > $1) AND entity <> ALL($2::text[])",
         since,
+        &SIGN_INS as &[&str],
     )
     .fetch_one(db)
     .await

@@ -2530,6 +2530,16 @@ async fn set_row(
         .await?
         .pop()
         .ok_or_else(Problem::internal)?;
+    audit(
+        &mut tx,
+        principal,
+        Action::Update,
+        "staged_import",
+        id,
+        None,
+        Some(&json!({ "statement": statement, "position": position, "row": &row })),
+    )
+    .await?;
     tx.commit().await?;
     Ok((StatusCode::OK, etag(version), axum::Json(row)).into_response())
 }
@@ -2561,6 +2571,7 @@ async fn set_rows(
         return Err(Problem::stale());
     }
     let agent = agent(&mut tx, principal).await?;
+    let changed: HashSet<(i16, i32)> = req.rows.iter().map(|r| (r.statement, r.position)).collect();
     for r in req.rows {
         let at = (r.statement, r.position);
         edit_row(&mut tx, id, at, r.set, agent)
@@ -2569,6 +2580,22 @@ async fn set_rows(
     }
     store::imports::touch(&mut *tx, id).await?;
     let after = one(&mut tx, id).await?;
+    let rows = store::imports::rows(&mut *tx, id, None, None, None, i64::MAX)
+        .await?
+        .into_iter()
+        .filter(|r| changed.contains(&(r.statement, r.position)))
+        .collect();
+    let rows = shown(&mut tx, id, rows).await?;
+    audit(
+        &mut tx,
+        principal,
+        Action::Update,
+        "staged_import",
+        id,
+        None,
+        Some(&json!({ "rows": rows })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(respond(StatusCode::OK, &after))
 }
@@ -2828,6 +2855,7 @@ async fn edit_row(
               (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
 async fn confirm(
     State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
     Path(id): Path<Uuid>,
     IfMatch(version): IfMatch,
     Json(req): Json<Confirm>,
@@ -2863,6 +2891,17 @@ async fn confirm(
     store::imports::set_confirmed(&mut *tx, id, &ticks).await?;
     store::imports::touch(&mut *tx, id).await?;
     let after = one(&mut tx, id).await?;
+    let rows: Vec<(i16, i32)> = ticks.iter().map(|(at, _)| *at).collect();
+    audit(
+        &mut tx,
+        principal,
+        Action::Update,
+        "staged_import",
+        id,
+        None,
+        Some(&json!({ "rows": rows, "confirmed": req.confirmed })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(respond(StatusCode::OK, &after))
 }
@@ -3062,6 +3101,16 @@ async fn carry_out(
     });
     if changed {
         store::imports::touch(&mut *tx, id).await?;
+        audit(
+            tx,
+            principal,
+            Action::Update,
+            "staged_import",
+            id,
+            None,
+            Some(&json!({ "refresh": true })),
+        )
+        .await?;
         return Ok(None);
     }
 

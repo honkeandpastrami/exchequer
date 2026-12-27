@@ -964,9 +964,19 @@
         "tags": [
           "backups"
         ],
-        "summary": "Back up now. It answers at once; `GET /backups` waits for it and tells how\nit went. While a backup is being made, another isn't started.",
+        "summary": "Back up now. It answers at once; `GET /backups` waits for it and tells how\nit went. While a backup is being made, another isn't started; nor if the\nlast one is still up to date.",
         "operationId": "backups_create",
         "responses": {
+          "200": {
+            "description": "The last backup is up to date: none was started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStatus"
+                }
+              }
+            }
+          },
           "202": {
             "description": "Accepted",
             "content": {
@@ -7716,7 +7726,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the first change that isn't backed up yet was made."
+            "description": "When the first change that isn't backed up yet was made. Sign-ins\ndon't count."
           }
         }
       },

@@ -221,7 +221,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Back up now. It answers at once; `GET /backups` waits for it and tells how
-		 *     it went. While a backup is being made, another isn't started.
+		 *     it went. While a backup is being made, another isn't started; nor if the
+		 *     last one is still up to date.
 		 */
 		post: operations['backups_create'];
 		delete?: never;
@@ -1641,7 +1642,8 @@ export interface components {
 			stored?: components['schemas']['StoredBackups'] | null;
 			/**
 			 * Format: date-time
-			 * @description When the first change that isn't backed up yet was made.
+			 * @description When the first change that isn't backed up yet was made. Sign-ins
+			 *     don't count.
 			 */
 			unsaved_since?: string | null;
 		};
@@ -4494,6 +4496,15 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
+			/** @description The last backup is up to date: none was started */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupStatus'];
+				};
+			};
 			/** @description Accepted */
 			202: {
 				headers: {
