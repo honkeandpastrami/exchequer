@@ -522,6 +522,8 @@ commands are in `deploy/README.md`.
   can't delete one. A dump's name has its time, database version and release.
 - **Limits:** an age and a total size
   ([`retention.rs`](../server/crates/backup-manager/src/retention.rs)).
+- **The audit log says what isn't backed up:** any entry since the last backup but a
+  sign-in's ([`audit.rs`](../server/crates/store/src/audit.rs)). With none, no backup is made.
 - **Failing backups** show on every page of the web app; Setup → Backups has the details.
 
 Restore is an admin command, never an endpoint, and is tested in CI. It says whether the

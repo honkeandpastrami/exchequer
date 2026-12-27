@@ -112,7 +112,7 @@ impl Backups {
         loop {
             let w = inner.next().await;
             let made = async {
-                if w.reason == Reason::Changes && !inner.unsaved(&pool).await? {
+                if !inner.unsaved(&pool).await? {
                     return Ok(None);
                 }
                 inner.running.send_modify(|n| *n += 1);
@@ -138,7 +138,8 @@ impl Backups {
 pub async fn follow(State(state): State<AppState>, req: Request, next: Next) -> Response {
     let reads = req.method().is_safe();
     let res = next.run(req).await;
-    if !reads && res.status().is_success() {
+    // Even a refused one: a commit saves the rows it worked out again.
+    if !reads {
         state.backups.ask(Reason::Changes);
     }
     res
@@ -221,7 +222,7 @@ impl Inner {
         }
     }
 
-    /// Whether anything changed since the newest backup.
+    /// Whether the newest backup misses a change, going by the audit log.
     async fn unsaved(&self, pool: &PgPool) -> Result<bool, String> {
         let status = self.client.status().await.map_err(|e| e.to_string())?;
         unsaved_since(pool, status.local.newest.map(|b| b.at))
@@ -310,7 +311,8 @@ pub struct BackupStatus {
     last_backup: Option<LastBackup>,
     /// The last failure, which later backups may have made up for.
     last_failure: Option<BackupFailure>,
-    /// When the first change that isn't backed up yet was made.
+    /// When the first change that isn't backed up yet was made. Sign-ins
+    /// don't count.
     #[serde(with = "time::serde::rfc3339::option")]
     unsaved_since: Option<OffsetDateTime>,
     /// `None` if the backup manager doesn't answer or isn't set up.
@@ -336,9 +338,11 @@ async fn get(
 }
 
 /// Back up now. It answers at once; `GET /backups` waits for it and tells how
-/// it went. While a backup is being made, another isn't started.
+/// it went. While a backup is being made, another isn't started; nor if the
+/// last one is still up to date.
 #[utoipa::path(post, path = "/backups", tag = "backups", security(("bearer" = [])),
     responses((status = ACCEPTED, body = BackupStatus),
+              (status = OK, description = "The last backup is up to date: none was started", body = BackupStatus),
               (status = SERVICE_UNAVAILABLE, description = "No backup manager is set up, or it doesn't answer", body = Problem, content_type = "application/problem+json")))]
 async fn create(
     State(state): State<AppState>,
@@ -361,6 +365,10 @@ async fn create(
         .healthy()
         .await
         .map_err(|e| unavailable(e.to_string()))?;
+    let before = status(&state).await?;
+    if !before.running && before.last_backup.is_some() && before.unsaved_since.is_none() {
+        return Ok((StatusCode::OK, axum::Json(before)));
+    }
     inner.start();
     Ok((StatusCode::ACCEPTED, axum::Json(status(&state).await?)))
 }

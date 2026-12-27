@@ -2289,6 +2289,7 @@ async fn discard(
               (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
 async fn set_row(
     State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
     Path((id, statement, position)): Path<(Uuid, i16, i32)>,
     IfMatch(version): IfMatch,
     Json(req): Json<RowUpdate>,
@@ -2534,6 +2535,16 @@ async fn set_row(
             .pop()
             .ok_or_else(Problem::internal)?;
     }
+    audit(
+        &mut tx,
+        principal,
+        Action::Update,
+        "staged_import",
+        id,
+        None,
+        Some(&json!({ "statement": statement, "position": position, "row": &row })),
+    )
+    .await?;
     tx.commit().await?;
     Ok((StatusCode::OK, etag(version), axum::Json(row)).into_response())
 }
@@ -2552,6 +2563,7 @@ async fn set_row(
               (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
 async fn confirm(
     State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
     Path(id): Path<Uuid>,
     IfMatch(version): IfMatch,
     Json(req): Json<Confirm>,
@@ -2587,6 +2599,17 @@ async fn confirm(
     store::imports::set_confirmed(&mut *tx, id, &ticks).await?;
     store::imports::touch(&mut *tx, id).await?;
     let after = one(&mut tx, id).await?;
+    let rows: Vec<(i16, i32)> = ticks.iter().map(|(at, _)| *at).collect();
+    audit(
+        &mut tx,
+        principal,
+        Action::Update,
+        "staged_import",
+        id,
+        None,
+        Some(&json!({ "rows": rows, "confirmed": req.confirmed })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(respond(StatusCode::OK, &after))
 }
@@ -2786,6 +2809,16 @@ async fn carry_out(
     });
     if changed {
         store::imports::touch(&mut *tx, id).await?;
+        audit(
+            tx,
+            principal,
+            Action::Update,
+            "staged_import",
+            id,
+            None,
+            Some(&json!({ "refresh": true })),
+        )
+        .await?;
         return Ok(None);
     }
 
