@@ -1,4 +1,4 @@
-//! `/api/v1/prices` (design §3.4): `1 base = rate quote` at the end of a
+//! `/api/v1/prices`: `1 base = rate quote` at the end of a
 //! day, entered by hand or fetched from a price source, and what one
 //! commodity is worth in another.
 
@@ -325,7 +325,7 @@ async fn get(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Resp
     Ok(respond(StatusCode::OK, &Price::try_from(row)?))
 }
 
-/// Enter a price by hand. It wins over fetched ones (design §3.4).
+/// Enter a price by hand. It wins over fetched ones.
 #[utoipa::path(post, path = "/prices", tag = "prices", security(("bearer" = [])),
     request_body = NewPrice,
     responses((status = CREATED, body = Price, headers(("ETag" = String), ("Location" = String))),

@@ -1,4 +1,4 @@
-//! Accounts: things of yours that hold value (design §3.1).
+//! Accounts: things of yours that hold value.
 
 use rust_decimal::Decimal;
 use sqlx::PgExecutor;

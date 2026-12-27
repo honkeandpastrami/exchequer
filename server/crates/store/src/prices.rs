@@ -1,4 +1,4 @@
-//! Prices (design §3.4). Rates are read and written as decimal strings, so
+//! Prices. Rates are read and written as decimal strings, so
 //! no precision is lost on the way.
 
 use sqlx::PgExecutor;

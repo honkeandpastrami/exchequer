@@ -1,4 +1,4 @@
-//! Bank account numbers, masked everywhere by default (design §3.6).
+//! Bank account numbers, masked everywhere by default.
 
 use std::fmt;
 

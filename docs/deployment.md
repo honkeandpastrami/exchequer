@@ -18,10 +18,9 @@ branch ─▶ pull request ─▶ checks ─▶ merge to main ─▶ release vX.
   queue puts it on top of the latest `main` (and whatever is ahead of it), runs the checks
   there, and merges it if they pass. Nobody rebases by hand.
 - **Everything that belongs together lands together:** an API or MCP tool change, the
-  regenerated spec and tools (`just spec`) and the web app that uses them (design §16.1).
+  regenerated spec and tools (`just spec`) and the web app that uses them.
 - **Docs change with the code.** A pull request that changes behavior updates
-  [`design.md`](design.md), which describes what's built, and [`ai.md`](ai.md) or
-  [`ux.md`](ux.md) where they're affected.
+  the docs that describe it.
 - **Docs name parameters, never their values.** A threshold, window, limit or default is
   written as its constant (or setting), linked to where it's defined, so changing the value
   never edits a doc.
@@ -82,11 +81,11 @@ The tag is pushed only after everything is built and tested, so a failed release
 no tag behind. Running the failed workflow again picks the same version; a run on a commit
 already tagged reuses its tag. Releases run one at a time.
 
-The images are public: they hold code, never household data (design §16.1).
+The images are public: they hold code, never household data.
 
 ## Deployment
 
-The server runs the newest release; nothing is built on it (design §14).
+The server runs the newest release; nothing is built on it.
 
 - **Updating.** The API's quadlet has `AutoUpdate=registry`: `podman-auto-update.timer`
   pulls a new `latest` and restarts the API on it, overnight. To update now:
@@ -96,9 +95,9 @@ The server runs the newest release; nothing is built on it (design §14).
   ```
 
   The backup manager's quadlet has it too.
-- **Schema migrations run at startup,** after a backup, all or nothing (design
-  [§14.3](design.md#143-upgrading-the-database)). If one fails, the database is left as it
-  was, and the server shows a page with *Try again* instead of the app.
+- **Schema migrations run at startup,** after a backup, all or nothing. If one fails,
+  the database is left as it was, and the server shows a page with *Try again* instead of the
+  app.
   `journalctl --user -u exchequer-server` says why. If it's the data (e.g. an expense without
   a category), go back a release, fix it in the web app, then update again.
 - **Check it** after an update: `curl -s http://127.0.0.1:7438/version` names the release

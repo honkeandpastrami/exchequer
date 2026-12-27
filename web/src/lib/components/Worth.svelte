@@ -1,5 +1,5 @@
 <script lang="ts">
-	// What balances in several commodities are worth in one (design §3.4):
+	// What balances in several commodities are worth in one:
 	// the sum of those with a price, and tags for what's missing or old, so
 	// a partial or stale figure is never read as a whole, current one. A
 	// total only marks what's missing: its rows name it.

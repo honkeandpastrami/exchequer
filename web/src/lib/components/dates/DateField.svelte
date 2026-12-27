@@ -1,8 +1,8 @@
 <script lang="ts">
-	// A day in a form (docs/ux.md §11): typed (`2026-08-14` or `Aug 14,
+	// A day in a form: typed (`2026-08-14` or `Aug 14,
 	// 2026`) or picked from the calendar, and shown as `Aug 14, 2026` once
 	// it's left. An optional one can be cleared. What doesn't read as a day
-	// stays as typed, with the error under it (ux.md §8).
+	// stays as typed, with the error under it.
 	import { dayName, parseDay } from '../../dates';
 	import Calendar from './Calendar.svelte';
 

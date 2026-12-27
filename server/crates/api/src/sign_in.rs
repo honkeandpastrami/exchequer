@@ -1,4 +1,4 @@
-//! `/api/v1/auth`: getting a token without one (design §10). Registering a
+//! `/api/v1/auth`: getting a token without one. Registering a
 //! passkey from an invite, and signing in with one.
 //!
 //! Each passkey ceremony is two calls: the first returns the options for the

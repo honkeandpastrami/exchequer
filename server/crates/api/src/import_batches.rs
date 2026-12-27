@@ -1,4 +1,4 @@
-//! `/api/v1/import-batches` (design §6.7). Every transaction belongs to the
+//! `/api/v1/import-batches`. Every transaction belongs to the
 //! batch it entered with: a migration, an uploaded file, or a transaction
 //! entered by hand (a batch of its own). Undoing a batch deletes all of its
 //! transactions in one go.

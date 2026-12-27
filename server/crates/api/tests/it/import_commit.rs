@@ -78,7 +78,7 @@ async fn set_row(pool: &PgPool, h: &H, id: &str, position: i32, body: Value) -> 
 
 /// Gives every added row's missing labels an explicit value (none for the
 /// counterparty; Alex and Shopping for the purpose and category, which are
-/// never none), as commit needs (design §8).
+/// never none), as commit needs.
 async fn label_none(pool: &PgPool, h: &H, id: &str) {
     for r in rows(pool, h, id).await {
         if r["missing"].as_array().unwrap().is_empty() {

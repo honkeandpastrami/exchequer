@@ -1,6 +1,6 @@
 #!/bin/sh
 # version: this checkout's version, from its git tags (vX.Y.Z). Nothing in the
-# repo holds a version; builds take it from here (design §15).
+# repo holds a version; builds take it from here.
 #
 #   deploy/version
 #

@@ -1,4 +1,4 @@
-//! `/api/v1/prices` (design §3.4): manual prices, and valuations that
+//! `/api/v1/prices`: manual prices, and valuations that
 //! prefer one price to a chain. Needs `just db-up`.
 
 use crate::common;

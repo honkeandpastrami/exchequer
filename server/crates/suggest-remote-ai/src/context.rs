@@ -1,4 +1,4 @@
-//! What the decision model is shown (docs/ai.md): computed from the
+//! What the decision model is shown: computed from the
 //! ledger, never hand-written, so it doesn't go stale, and worded by the
 //! templates in `resources/` ([`crate::prompts`]).
 
@@ -574,7 +574,7 @@ impl Context {
             .iter()
             .map(|(id, name)| (name.clone(), Value::Id(*id), self.category_option(*id)))
             .collect();
-        // A category names something: there's no "no category" (design §4.1).
+        // A category names something: there's no "no category".
         Some(Self::question(
             "category",
             options,
@@ -596,7 +596,7 @@ impl Context {
                 )
             })
             .collect();
-        // A purpose names someone: there's no "account's owner" (design §4.1).
+        // A purpose names someone: there's no "account's owner".
         Some(Self::question(
             "purpose",
             options,

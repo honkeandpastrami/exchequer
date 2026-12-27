@@ -1,4 +1,4 @@
-//! Users, their passkeys and invites (design §10). A passkey is a public key;
+//! Users, their passkeys and invites. A passkey is a public key;
 //! an invite is stored as the SHA-256 of its secret.
 
 use ledger::{PasskeyId, UserId};

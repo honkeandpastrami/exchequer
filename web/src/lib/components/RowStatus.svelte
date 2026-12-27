@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A row's status as one sentence (docs/ux.md §5): its mark and words, then
+	// A row's status as one sentence: its mark and words, then
 	// what it's about ("Duplicate of" a transaction, "Transfer pair with" an
 	// account and row). What follows the words wraps under itself, never
 	// under the mark.

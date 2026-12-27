@@ -1,10 +1,10 @@
-//! The levels together (design §8): tried in order (local AI, remote
+//! The levels together: tried in order (local AI, remote
 //! AI). A level runs while anything is still below [`CONFIDENT`];
 //! labels already settled, by you or confidently by an earlier level, are
 //! given to the next level as facts. A label nobody is confident about keeps
 //! the most confident guess any level made. Once a row's other side is
 //! settled as one of your accounts, a transfer, its category and purpose
-//! don't apply (design §3.2): they're settled as none.
+//! don't apply: they're settled as none.
 
 use uuid::Uuid;
 

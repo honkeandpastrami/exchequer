@@ -1,4 +1,4 @@
-//! `/api/v1/counterparties` (design §3.1). Anyone outside the household. The built-in
+//! `/api/v1/counterparties`. Anyone outside the household. The built-in
 //! Cash is known by `system`, never by name: it can be renamed but not deleted, and one of
 //! yours may share its name. What opening balances and reconciliations are stored against
 //! isn't a counterparty to a client (`crate::adjustments`).

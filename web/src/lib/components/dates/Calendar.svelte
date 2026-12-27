@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The calendar every date control opens (docs/ux.md §11): days, months or
+	// The calendar every date control opens: days, months or
 	// years in a grid, zooming out from its header and back in down to the
 	// granularity asked for. It floats under its anchor like the reason
 	// bubble (SuggestionBadge), so nothing under it moves.

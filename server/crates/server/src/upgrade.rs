@@ -1,4 +1,4 @@
-//! Upgrades the database when the server starts (design §14.3): a backup
+//! Upgrades the database when the server starts: a backup
 //! first, then every pending migration, or nothing. A failure keeps the
 //! server up, showing it ([`Gate`]).
 
@@ -200,7 +200,7 @@ impl Upgrade {
             return Err(Failure::Now(
                 Why::NoManager,
                 "this release changes the database, and backs it up first: \
-                 set up the backup manager and EXCHEQUER_BACKUP_MANAGER (deploy/README.md)"
+                 set up the backup manager and EXCHEQUER_BACKUP_MANAGER (deploy/examples)"
                     .to_owned(),
             ));
         };

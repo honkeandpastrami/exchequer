@@ -1,4 +1,4 @@
-//! `/api/v1/settlements` (design §4.3–§4.5): each month's parameters
+//! `/api/v1/settlements`: each month's parameters
 //! (stipends, funders), its statement, closing and reopening, and the
 //! history used to validate migrated data (implied stipends).
 //!
@@ -199,7 +199,7 @@ pub struct Unpriced {
     date: Date,
 }
 
-/// The statement for one month (design §4.3).
+/// The statement for one month.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Statement {
     #[schema(value_type = String, example = "2026-06")]
@@ -310,7 +310,7 @@ async fn settlement_for(db: &mut PgConnection, month: Month) -> Result<Settlemen
     })
 }
 
-/// Settlement is always in USD (design §4.3).
+/// Settlement is always in USD.
 pub(crate) const CURRENCY: &str = "USD";
 
 /// The settlement currency's commodity, if it exists yet.
@@ -637,7 +637,7 @@ async fn locked(
 // ------------------------------------------------------------ Handlers ----
 
 /// Statements for a range of months, without their lines: the history used
-/// to check migrated data (each edge's `implied_stipend`, design §4.5).
+/// to check migrated data (each edge's `implied_stipend`).
 #[utoipa::path(get, path = "/settlements", tag = "settlements", security(("bearer" = [])),
     params(HistoryParams),
     responses((status = OK, body = History),
@@ -736,7 +736,7 @@ async fn put(
 }
 
 /// The month's statement: each edge's claims, stipend, due, paid,
-/// outstanding and lines (design §4.3). Always computed from current data.
+/// outstanding and lines. Always computed from current data.
 #[utoipa::path(get, path = "/settlements/{month}/statement", tag = "settlements", security(("bearer" = [])),
     params(("month" = String, Path, description = "`YYYY-MM`")),
     responses((status = OK, body = Statement),
@@ -772,7 +772,7 @@ async fn close(
     set_closed(state, principal, month, version, true).await
 }
 
-/// Reopen a closed month. Always allowed (design §4.4).
+/// Reopen a closed month. Always allowed.
 #[utoipa::path(post, path = "/settlements/{month}/reopen", tag = "settlements", security(("bearer" = [])),
     params(("month" = String, Path, description = "`YYYY-MM`"),
            ("If-Match" = String, Header, description = "ETag from your last read")),

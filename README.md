@@ -11,7 +11,8 @@ between each person and the household's shared money every month.
 - A SvelteKit web app, on a client generated from the OpenAPI spec.
 - An MCP server, so AI agents can answer questions from the live data.
 
-**Docs:** [`docs/design.md`](docs/design.md) maps the pieces and links the rest.
+**Docs:** [how the ledger works](docs/ledger.md), [running a server](deploy/README.md), and
+the rest in [`docs/`](docs).
 
 ## License
 

@@ -1,4 +1,4 @@
-//! `/api/v1/history`: undo (design §3.1). The history is the recent
+//! `/api/v1/history`: undo. The history is the recent
 //! operations (everything one request changed) that deleted something or
 //! edited a transaction or an opening balance, newest first. Undoing one puts
 //! back what it removed and touches nothing else. For `AppState::undo_days`;
@@ -176,7 +176,7 @@ fn blocker(entries: &[Entry], deleted: &[&str]) -> Option<String> {
         }
         _ => false,
     };
-    // Adjustments are a balance check's to make and remove (design §3.2).
+    // Adjustments are a balance check's to make and remove.
     let adjusts = |e: &Entry| {
         e.entity == "transaction"
             && [&e.before, &e.after]
@@ -446,7 +446,7 @@ static EXPIRED_AT: AtomicI64 = AtomicI64::new(0);
 
 /// Middleware: erases what was kept to undo changes older than the undo
 /// window, at most hourly, on a request that changes something (there is
-/// no cron, design §2).
+/// no cron).
 pub async fn expire(State(state): State<AppState>, req: Request, next: Next) -> Response {
     if req.method() != Method::GET {
         let now = OffsetDateTime::now_utc().unix_timestamp();

@@ -35,7 +35,7 @@ export default defineConfig(
 	},
 	{
 		rules: {
-			// No floats near money (design §3.5): amounts stay decimal strings,
+			// No floats near money: amounts stay decimal strings,
 			// and arithmetic goes through src/lib/money.ts.
 			'no-restricted-globals': [
 				'error',
@@ -47,7 +47,7 @@ export default defineConfig(
 	{
 		files: ['**/*.svelte'],
 		rules: {
-			// One date system (docs/ux.md §11): a page never adds a date control
+			// One date system: a page never adds a date control
 			// of its own; the components in src/lib/components/dates/ are the only ones.
 			'no-restricted-syntax': [
 				'error',

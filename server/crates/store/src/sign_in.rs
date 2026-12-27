@@ -1,4 +1,4 @@
-//! Sign-ins in progress (design §10): passkey ceremonies, short-lived and
+//! Sign-ins in progress: passkey ceremonies, short-lived and
 //! used once.
 
 use sqlx::PgExecutor;

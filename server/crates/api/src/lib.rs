@@ -1,4 +1,4 @@
-//! The HTTP API (design §5). Every route is registered together with its
+//! The HTTP API. Every route is registered together with its
 //! OpenAPI entry, so the spec can't drift from the handlers.
 
 use std::path::Path;
@@ -72,14 +72,14 @@ pub struct AppState {
     pub agents: Option<Agents>,
     /// The server's time zone: what "today" and a bank file's dates mean.
     pub zone: jiff::tz::TimeZone,
-    /// The suggestion stack (design §8).
+    /// The suggestion stack.
     pub suggestions: Suggestions,
-    /// How valuations choose among prices (design §3.4).
+    /// How valuations choose among prices.
     pub pricing: Pricing,
-    /// How many days a delete or a transaction's edit can be undone (design
-    /// §3.1); then what it removed is erased.
+    /// How many days a delete or a transaction's edit can be undone; then what
+    /// it removed is erased.
     pub undo_days: u32,
-    /// The backup manager (design §14.2).
+    /// The backup manager.
     pub backups: Backups,
 }
 
@@ -280,7 +280,7 @@ fn build(state: AppState, web_dir: Option<&Path>) -> Router {
         None => router.fallback(not_found),
     };
     // Logs method, path, status and latency. Never bodies, headers or query
-    // strings: they can carry household data or tokens (design §3.6).
+    // strings: they can carry household data or tokens.
     let request_log = TraceLayer::new_for_http()
         .make_span_with(|req: &Request| {
             tracing::info_span!("request", method = %req.method(), path = %req.uri().path())

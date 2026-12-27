@@ -1,4 +1,4 @@
-//! Balance checks (design §7.1), with the ledger balance on their date.
+//! Balance checks, with the ledger balance on their date.
 
 use rust_decimal::Decimal;
 use sqlx::PgExecutor;

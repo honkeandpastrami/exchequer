@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A month's settlement (design §4.3): per edge of the settlement tree, its
+	// A month's settlement: per edge of the settlement tree, its
 	// figures and the transactions on its statement. Claims and Paid add up
 	// transactions, so each links to them; the other figures are sums of
 	// figures, or a setting.

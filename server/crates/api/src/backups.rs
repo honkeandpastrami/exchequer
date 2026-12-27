@@ -1,4 +1,4 @@
-//! Backups (design §14.2). They follow changes, never a schedule: soon after
+//! Backups. They follow changes, never a schedule: soon after
 //! a settlement is closed or bank files are imported, and once other changes
 //! have stopped for an hour; or someone asks for one. The backup manager makes, stores and expires
 //! them. `/api/v1/backups` says whether they work.

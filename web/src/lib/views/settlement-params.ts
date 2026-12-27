@@ -1,4 +1,4 @@
-// A month's settlement parameters (design §4.3, step 3): each person's
+// A month's settlement parameters: each person's
 // stipend and each business's funder, pre-filled from what's in force.
 
 import type { Schemas } from '../api/client';

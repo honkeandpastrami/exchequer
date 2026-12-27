@@ -1,4 +1,4 @@
-//! `/api/v1/transactions`: the design's §3.3 examples through HTTP, the
+//! `/api/v1/transactions`: examples of every kind of split through HTTP, the
 //! ledger rules as 422s, filters, pagination, replace and delete.
 //! Needs `just db-up`.
 

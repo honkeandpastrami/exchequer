@@ -1,11 +1,11 @@
 <script lang="ts">
-	// A transaction in a list, the same on every page that shows them
-	// (docs/ux.md §5): its first line (date, description, amount), a status
-	// sentence (`RowStatus`), its values one per line (`Values`), its actions,
-	// and its form, open under it. The list is one section (`Section`): wide,
-	// the actions are a column on the right; narrow, the row is one block, its
-	// actions at the bottom. Actions are boxes (`.box`) using the column's
-	// width; `.tools` puts the ones after the choices side by side when narrow.
+	// A transaction in a list, the same on every page that shows them: its first
+	// line (date, description, amount), a status sentence (`RowStatus`), its
+	// values one per line (`Values`), its actions, and its form, open under it.
+	// The list is one section (`Section`): wide, the actions are a column on the
+	// right; narrow, the row is one block, its actions at the bottom. Actions are
+	// boxes (`.box`) using the column's width; `.tools` puts the ones after the
+	// choices side by side when narrow.
 	import { dayName } from '../dates';
 	import type { Snippet } from 'svelte';
 	import type { Tone } from './Mark.svelte';

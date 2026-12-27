@@ -1,4 +1,4 @@
-//! `/api/v1/tags` (design §3.1). Free-form labels on transactions.
+//! `/api/v1/tags`. Free-form labels on transactions.
 
 use axum::Extension;
 use axum::extract::State;

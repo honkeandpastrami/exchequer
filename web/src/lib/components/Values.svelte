@@ -1,8 +1,8 @@
 <script lang="ts">
-	// A row's values, one per line (docs/ux.md §7): `<dt>` its name, `<dd>`
+	// A row's values, one per line: `<dt>` its name, `<dd>`
 	// its value, `<dd class="aside">` its badge. The badges form a column
 	// right after the longest value; a value wraps, and where a badge would
-	// cost it its room, the badge goes, never the text (docs/ux.md §3).
+	// cost it its room, the badge goes, never the text.
 	import type { Snippet } from 'svelte';
 
 	let { children }: { children: Snippet } = $props();

@@ -1,4 +1,4 @@
-//! Remote AI's parameters (docs/ai.md): how much of the ledger the
+//! Remote AI's parameters: how much of the ledger the
 //! decision model is shown per question. Changing one changes what it's
 //! asked: it's then a new version of the questions ([`crate::QUESTIONS`]).
 

@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-	// A balance check's status, the same everywhere (docs/ux.md §5): a check
+	// A balance check's status, the same everywhere: a check
 	// that matches only through a reconciliation says so.
 	import Mark, { type Tone } from './Mark.svelte';
 

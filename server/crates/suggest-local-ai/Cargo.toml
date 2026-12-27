@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Local AI (design §8): suggestion methods that learn from the ledger, in process"
+description = "Local AI: suggestion methods that learn from the ledger, in process"
 
 [lints]
 workspace = true

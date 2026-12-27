@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "The exchequer-backup-manager binary: makes, stores and expires backups (design §14.2)"
+description = "The exchequer-backup-manager binary: makes, stores and expires backups"
 
 [[bin]]
 name = "exchequer-backup-manager"

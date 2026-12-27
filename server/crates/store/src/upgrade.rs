@@ -1,4 +1,4 @@
-//! Runs the pending migrations on a live database (design §14.3): all of
+//! Runs the pending migrations on a live database: all of
 //! them in one transaction, each recorded row by row and checked before
 //! anything is saved. Any failure leaves the database as it was.
 //!

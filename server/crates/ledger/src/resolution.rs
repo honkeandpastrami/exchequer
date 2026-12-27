@@ -1,4 +1,4 @@
-//! Whether a balance check is resolved (design §7.1).
+//! Whether a balance check is resolved.
 //!
 //! A bank's figure and the ledger can disagree on the day only because some
 //! postings near it fall on the other side for the bank: a charge it hadn't

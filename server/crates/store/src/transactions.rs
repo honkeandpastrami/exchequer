@@ -1,4 +1,4 @@
-//! Transactions with their splits and tags (design §3.1). A transaction is
+//! Transactions with their splits and tags. A transaction is
 //! always written whole: its splits and tags are replaced together.
 
 use rust_decimal::Decimal;

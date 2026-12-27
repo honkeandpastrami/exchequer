@@ -1,4 +1,4 @@
-//! The ledger core of Exchequer (design §3): exact numbers, commodities,
+//! The ledger core of Exchequer: exact numbers, commodities,
 //! parties and the settlement tree, accounts, and transactions whose kind is
 //! derived from who is on each side. Pure logic: no I/O, no database.
 

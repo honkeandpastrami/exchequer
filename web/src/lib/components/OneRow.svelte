@@ -1,7 +1,7 @@
 <script lang="ts">
-	// Items side by side while they fit, one per line once they don't
-	// (docs/ux.md §3): a page's heading, a row of controls. The row switches
-	// as a whole, never wrapping one item at a time.
+	// Items side by side while they fit, one per line once they don't: a page's
+	// heading, a row of controls. The row switches as a whole, never wrapping one
+	// item at a time.
 	import type { Snippet } from 'svelte';
 	import Section from './Section.svelte';
 

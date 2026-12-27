@@ -1,5 +1,5 @@
 //! No request, in any test, changes something without an audit log entry
-//! that says so: backups follow the audit log (design §14.2). A table counts
+//! that says so: backups follow the audit log. A table counts
 //! unless it's listed here.
 
 use sqlx::PgPool;

@@ -1,4 +1,4 @@
-//! `/api/v1/transactions` (design §3). A transaction is created and replaced
+//! `/api/v1/transactions`. A transaction is created and replaced
 //! whole, splits included. Every split is checked by `ledger` before it's
 //! stored, and every response carries each split's derived `kind`.
 
@@ -503,7 +503,7 @@ pub(crate) fn to_full(id: Uuid, batch: Uuid, req: &NewTransaction) -> Full {
     }
 }
 
-/// Refuses a change to transactions dated in a closed month (design §4.4).
+/// Refuses a change to transactions dated in a closed month.
 pub(crate) async fn check_open(db: &mut PgConnection, dates: &[Date]) -> Result<(), Problem> {
     match store::settlements::first_closed(&mut *db, dates).await? {
         Some(month) => Err(Problem::month_closed(Month::of(month))),
@@ -539,7 +539,7 @@ pub(crate) async fn batch_for(
 const ELSEWHERE: &str = "an opening balance is set on its account, and a reconciliation is made \
                          and undone on its balance check";
 
-/// Refuses adjustments: no client enters one as a transaction (design §3.2).
+/// Refuses adjustments: no client enters one as a transaction.
 fn no_adjustments(classified: &[Classified]) -> Result<(), Problem> {
     match classified
         .iter()

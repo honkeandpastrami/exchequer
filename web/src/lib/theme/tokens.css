@@ -36,7 +36,7 @@
 	--layout-max: 76rem;
 	--gutter: var(--space-4);
 	/* The room to spare before a section goes back to its wide look
-	   (docs/ux.md §3, `layout.ts`). */
+	   (`layout.ts`). */
 	--switch-margin: 4rem;
 	/* A form's control at its widest, so it isn't stretched across a screen. */
 	--field-max: 28rem;
@@ -58,16 +58,16 @@
 	--color-warning: #9a6700;
 	--color-warning-bg: #fff4d6;
 	--color-error-bg: #fde8e6;
-	/* Omitted: out of the way, but there (docs/ux.md §5). */
+	/* Omitted: out of the way, but there. */
 	--color-smoke: #b9b3a6;
-	/* A tag: something that isn't a value (docs/ux.md §5). */
+	/* A tag: something that isn't a value. */
 	--color-tag: #1e4470;
 	--color-tag-bg: #e6eef8;
 	--color-tag-border: #b3c8e3;
 	--color-focus: #2f81f7;
 	--shadow-1: 0 1px 2px rgb(0 0 0 / 0.06);
 
-	/* Suggestions, one hue per source (docs/ai.md): solid when confident,
+	/* Suggestions, one hue per source: solid when confident,
 	   outlined when not. Your own choices carry no color. */
 	--color-suggest-rule: #6b46c1;
 	--color-suggest-local: #2b6cb0;

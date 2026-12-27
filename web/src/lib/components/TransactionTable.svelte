@@ -1,10 +1,10 @@
 <script lang="ts">
-	// Transactions as a section (docs/ux.md §5): one `TransactionRow` each, a
+	// Transactions as a section: one `TransactionRow` each, a
 	// heading with the total, Load more. Given a filter, it fetches them, and
 	// each amount is what the filter counted of the transaction (`matched`),
 	// the same amount the report or statement with that filter added up; the
 	// total is that figure. Given items, it only draws them. Edit opens the
-	// transaction's form under its row (§7), which holds Copy as new. An
+	// transaction's form under its row, which holds Copy as new. An
 	// adjustment has no Edit: an opening balance is its account's, and only its
 	// balance check makes and removes a reconciliation.
 	import { resolve } from '$app/paths';

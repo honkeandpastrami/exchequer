@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# release-version: the version a release of HEAD on main gets (docs/deployment.md).
+# release-version: the version a release of HEAD on main gets.
 #
 #   deploy/release-version
 #

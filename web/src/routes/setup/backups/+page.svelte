@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Whether backups work (design §14.2), and what's stored.
+	// Whether backups work, and what's stored.
 	import { untrack } from 'svelte';
 	import { backUp, backups, follow, refresh } from '#lib/backups.svelte.ts';
 	import BackupTimeline from '#lib/charts/BackupTimeline.svelte';
@@ -9,7 +9,7 @@
 	import PageHeading from '#lib/components/PageHeading.svelte';
 	import { stampName } from '#lib/dates.ts';
 	import { timeOf } from '#lib/views/history.ts';
-	import { current, MOVING, said, size, unmoved } from '#lib/views/backups.ts';
+	import { current, said, size, START } from '#lib/views/backups.ts';
 
 	refresh();
 
@@ -67,8 +67,8 @@
 								{/if}
 							{/if}
 						</span>
-						{#if unmoved(s)}
-							· <a href={MOVING} target="_blank" rel="external noreferrer">How to switch</a>
+						{#if s.state === 'off'}
+							· <a href={START} target="_blank" rel="external noreferrer">How to start it</a>
 						{/if}
 					</td>
 				</tr>

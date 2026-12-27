@@ -1,5 +1,5 @@
 <script lang="ts">
-	// One field of a form, on a line of its own (docs/ux.md §7): its name, its
+	// One field of a form, on a line of its own: its name, its
 	// control and its badge, and a line under it when there's something to
 	// say. The form's section picks the look (`Section`): wide, the name sits
 	// in a column and the control has a width of its own; narrow, the name

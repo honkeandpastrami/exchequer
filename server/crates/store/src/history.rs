@@ -1,4 +1,4 @@
-//! The ledger's labeled history, as suggesters learn from it (design §8):
+//! The ledger's labeled history, as suggesters learn from it:
 //! every transaction with one split between one of your accounts and the
 //! outside, as an imported row becomes, and every one-split transfer between
 //! two of your accounts, once from each side. Adjustments (opening
@@ -83,7 +83,7 @@ pub async fn accounts(db: impl PgExecutor<'_>) -> Result<Vec<AccountRow>, sqlx::
     .await
 }
 
-/// What remote AI may name and describe (design §8): accounts with their
+/// What remote AI may name and describe: accounts with their
 /// owners and numbers, ordinary counterparties, Cash, categories and
 /// parties.
 #[derive(Debug, Clone, Default)]

@@ -1,4 +1,4 @@
-// What the backups' status says (docs/design.md §14.2).
+// What the backups' status says.
 
 import type { Schemas } from '../api/client';
 import type { Tone } from '../components/Mark.svelte';
@@ -40,12 +40,11 @@ export function said(s: BackupStatus): { tone: Tone; words: string } {
 /** Whether backups fail, which shows on every page. */
 export const alarming = (s: BackupStatus | null) => !!s && s.state !== 'ok' && !unmoved(s);
 
-/** Whether the host has yet to finish moving to the backup manager. */
-export const unmoved = (s: BackupStatus) => s.state === 'off' || s.state === 'old_container';
+/** Whether the manager has yet to be set up: said here, not on every page. */
+const unmoved = (s: BackupStatus) => s.state === 'off' || s.state === 'old_container';
 
-/** How to. */
-export const MOVING =
-	'https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md#moving-from-the-backup-timer';
+export const START =
+	'https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md#backup-manager-not-set-up';
 
 /**
  * Whether the last failure still stands: no backup has worked since. A

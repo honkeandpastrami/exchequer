@@ -1,4 +1,4 @@
-//! Transfers in staging (design §6.4, docs/ai.md): a row's other side may
+//! Transfers in staging: a row's other side may
 //! be one of your accounts; two staged rows, in different files, that are
 //! the two sides of one transfer are a transfer pair and are committed as
 //! one transfer; a transfer already in the ledger makes its other side a
@@ -419,7 +419,7 @@ async fn money_out_of_an_investment_keeps_its_labels(pool: PgPool) {
     let file = "Date,Description,Amount\n03/10/2026,FROM BROKERAGE,10000.00\n";
     let checking = upload(&pool, &h, &h.alex_checking, file).await;
     // From an investment account into a liquid one: income, which needs a
-    // purpose and a category (design §4.1).
+    // purpose and a category.
     let r = set_row(
         &pool,
         &h,

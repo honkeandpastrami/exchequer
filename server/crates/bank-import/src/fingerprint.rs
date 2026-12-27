@@ -1,4 +1,4 @@
-//! Each row's ID for exact duplicate detection (design §6.3), the same one
+//! Each row's ID for exact duplicate detection, the same one
 //! the preimporter gave Firefly as `external_id`: the bank's own ID if the
 //! row has one, else the first 15 hex digits of SHA-256 over date,
 //! description and amount. A repeat within one file gets `-2`, `-3`…, so

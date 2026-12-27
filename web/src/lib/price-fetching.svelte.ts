@@ -1,4 +1,4 @@
-// Prices the server is fetching (design §3.4). An answer with `fetching`
+// Prices the server is fetching. An answer with `fetching`
 // was given with the prices already stored; fresher ones follow. One
 // request waits for the fetches to finish (`GET /prices/fetching?wait=…`),
 // then `prices.refetch` is bumped, and pages that value at prices load

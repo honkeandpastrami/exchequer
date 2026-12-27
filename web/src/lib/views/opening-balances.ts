@@ -1,4 +1,4 @@
-// An account's opening balances as its form edits them (docs/ux.md §7): one
+// An account's opening balances as its form edits them: one
 // line per commodity, and a line with no amount is none.
 
 import type { Schemas } from '../api/client';

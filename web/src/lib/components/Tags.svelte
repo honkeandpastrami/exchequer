@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A transaction's tags as chips (docs/ux.md §7): typing offers the existing
+	// A transaction's tags as chips: typing offers the existing
 	// tags, Enter adds one, × removes it. A name no tag has is a new tag,
 	// made when the transaction is saved.
 	let {

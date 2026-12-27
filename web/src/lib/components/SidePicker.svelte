@@ -1,6 +1,6 @@
 <script lang="ts">
 	// One side of a split, typed: an account or someone outside the
-	// household, chosen alike from what matches as you type (docs/ux.md §7).
+	// household, chosen alike from what matches as you type.
 	// Text that's no account is one of your counterparties' names, a new one
 	// if none has it. Cash and unknown are tags, offered first: picked,
 	// never typed, so one of yours with the same name stays yours. A

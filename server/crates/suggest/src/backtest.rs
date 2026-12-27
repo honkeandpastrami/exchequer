@@ -1,4 +1,4 @@
-//! Measures suggesters on the ledger's own past (design §8): built from
+//! Measures suggesters on the ledger's own past: built from
 //! everything before a period, they suggest the period's transactions as if
 //! they were being imported, and their guesses are compared with what the
 //! ledger says. Any local method can be measured, alone or with the levels

@@ -18,6 +18,7 @@ Environment=PGPASSWORD_FILE=/run/secrets/exchequer_db_password
 Volume=/mnt/backup/exchequer:/backups:Z
 # Backups are deleted when they're older than this, and the oldest first when
 # all of them together are bigger than this (GB). The newest always stays.
+# After 7 days only one a week is kept, and after 90 only one a month.
 Environment=EXCHEQUER_BACKUP_MAX_AGE_DAYS=365
 Environment=EXCHEQUER_BACKUP_MAX_SIZE_GB=10
 HealthCmd=["exchequer-backup-manager", "healthcheck"]

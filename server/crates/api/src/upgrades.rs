@@ -1,5 +1,5 @@
 //! `/api/v1/upgrades`: the migrations that ran on this database, what each
-//! changed, and the upgrades that failed (design §14.3).
+//! changed, and the upgrades that failed.
 
 use std::collections::BTreeMap;
 

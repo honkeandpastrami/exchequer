@@ -49,7 +49,7 @@ export function lastDay(month: string): string {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** `2026-08-14` → `Aug 14, 2026`: how every day is shown (docs/ux.md §11). */
+/** `2026-08-14` → `Aug 14, 2026`: how every day is shown. */
 export function dayName(day: string): string {
 	const [y, m, d] = day.split('-').map((x) => parseInt(x, 10));
 	return `${MONTHS[m - 1]} ${d}, ${y}`;
