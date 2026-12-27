@@ -11,6 +11,7 @@
 	import NoValue from '#lib/components/NoValue.svelte';
 	import RowForm from '#lib/components/RowForm.svelte';
 	import UserName from '#lib/components/UserName.svelte';
+	import Who from '#lib/components/Who.svelte';
 	import { stampName } from '#lib/dates.ts';
 	import { signOut } from '#lib/session.svelte.ts';
 
@@ -566,9 +567,11 @@
 					{@const c = credential(s)}
 					<tr>
 						<td>
-							{#if delegate(s)}{delegate(s)}<span class="muted for">for</span>{/if}{@render user(
-								s.user_id
-							)}{#if s.id === mine}<span class="muted aside"> (this browser) </span>{/if}
+							{#if nameOf(s.user_id)}
+								<Who who={{ by: nameOf(s.user_id), via: delegate(s) }} />
+							{:else}<NoValue kind="none" />{/if}{#if s.id === mine}<span class="muted aside">
+									(this browser)
+								</span>{/if}
 						</td>
 						<td>
 							{#if c}<span class="muted type">{c.type}</span>{@render shortId(c.id)}{:else}<NoValue
@@ -675,9 +678,6 @@
 	/* "(you)", "(this browser)": apart from the name before it. */
 	.aside {
 		margin-left: 0.3em;
-	}
-	.for {
-		margin: 0 0.35em;
 	}
 	.type {
 		margin-right: 0.4em;

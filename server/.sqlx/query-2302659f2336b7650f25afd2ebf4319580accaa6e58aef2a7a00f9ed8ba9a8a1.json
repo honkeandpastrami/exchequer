@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT o.xact AS \"xact!\", o.undo_xact AS \"undo_xact!\", o.at AS \"at!\",\n                  u.name AS \"user_name?\"\n           FROM undone_op o\n           LEFT JOIN api_token t ON t.id = o.token_id\n           LEFT JOIN app_user u ON u.id = t.user_id\n           WHERE o.xact = ANY($1) OR o.undo_xact = ANY($1)",
+  "query": "SELECT xact, undo_xact, at, token_id FROM undone_op\n         WHERE xact = ANY($1) OR undo_xact = ANY($1)",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "xact!",
+        "name": "xact",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "undo_xact!",
+        "name": "undo_xact",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "at!",
+        "name": "at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -38,12 +38,12 @@
       },
       {
         "ordinal": 3,
-        "name": "user_name?",
-        "type_info": "Text",
+        "name": "token_id",
+        "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "app_user",
-            "name": "name"
+            "table": "undone_op",
+            "name": "token_id"
           }
         }
       }
@@ -54,11 +54,11 @@
       ]
     },
     "nullable": [
-      true,
-      true,
-      true,
+      false,
+      false,
+      false,
       true
     ]
   },
-  "hash": "64a1c5db650af6d342dd25d87c09fc45d51fefb1e81eedeec0df051d8cd6a989"
+  "hash": "2302659f2336b7650f25afd2ebf4319580accaa6e58aef2a7a00f9ed8ba9a8a1"
 }

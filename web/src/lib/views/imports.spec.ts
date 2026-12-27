@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '../api/client';
 import {
+	agentMark,
 	allRows,
 	choiceName,
 	commitLine,
 	labelState,
+	mergeRows,
 	percent,
 	sideOf,
 	statementName,
@@ -164,5 +166,31 @@ describe('statusWords', () => {
 	it('is the status alone when it is about nothing', () => {
 		expect(statusWords(row({ status: 'new' }))).toBe('New');
 		expect(statusWords(row({ status: 'duplicate' }))).toBe('Duplicate');
+	});
+});
+
+describe('a row an agent works on', () => {
+	const agent = { id: 'a', kind: 'agent' as const, name: 'Claude Code', version: '1', details: {} };
+
+	it('marks only what the agent set', () => {
+		const r = row({ chosen: ['category'], agent_edits: { agent, fields: ['category'] } });
+		expect(agentMark(r, 'category')?.suggester.name).toBe('Claude Code');
+		expect(agentMark(r, 'tags')).toBeUndefined();
+		expect(agentMark(row(), 'category')).toBeUndefined();
+	});
+
+	it('replaces only the rows that changed, and holds the one being edited', () => {
+		const before = [row({ position: 1 }), row({ position: 2 }), row({ position: 3 })];
+		const fresh = [
+			row({ position: 1 }),
+			row({ position: 2, tags: ['a'] }),
+			row({ position: 3, tags: ['b'] })
+		];
+		const { rows, held } = mergeRows(before, fresh, '0/3');
+		expect(rows[0]).toBe(before[0]);
+		expect(rows[1]).toBe(fresh[1]);
+		expect(rows[2]).toBe(before[2]);
+		expect(held).toBe(fresh[2]);
+		expect(mergeRows(before, fresh, null)).toEqual({ rows: fresh, held: null });
 	});
 });

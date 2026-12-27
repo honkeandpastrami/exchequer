@@ -9,6 +9,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::api::Params;
+use crate::imports::{Decision, RowField};
 use crate::query::{BucketName, GroupBy, KindName};
 
 const DEFAULT_PAGE: u32 = 50;
@@ -143,6 +144,95 @@ pub struct Imports {
     pub all_rows: bool,
     #[serde(flatten)]
     pub page: Page,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct NewImport {
+    /// The file's name, which the import goes by.
+    pub file_name: String,
+    /// The file's text, unchanged. For a CSV you write: one account's
+    /// transactions in USD, under a header row `Date,Description,Amount`,
+    /// with dates as `YYYY-MM-DD` and negative amounts for money leaving the
+    /// account. Add a `Reference` column if each has a unique ID.
+    pub content: String,
+    /// The account it's for, if you know: `Owner · Name`, or the name alone
+    /// if only one has it. The person reviewing confirms it. Not for a file
+    /// with several accounts.
+    pub account: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct EditRows {
+    /// The import's ID.
+    pub id: Uuid,
+    /// Up to 500 rows. If one can't be changed, none are.
+    pub rows: Vec<EditRow>,
+}
+
+/// A row, and what to change on it: what's left out stays as it is.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EditRow {
+    /// As get_imports has it.
+    pub statement: i16,
+    /// As get_imports has it.
+    pub position: i32,
+    /// `add` it, or `omit` it: leave it out. For a transfer pair, `add`
+    /// makes one transfer of both rows, and `add_separately` two
+    /// transactions.
+    pub decision: Option<Decision>,
+    /// The transaction's description, in place of the bank's.
+    pub description: Option<String>,
+    /// The transaction's tags, replacing the row's. New ones are created on
+    /// commit.
+    pub tags: Option<Vec<String>>,
+    /// Who's on the other side: one that exists, or `none` for someone
+    /// unknown.
+    pub counterparty: Option<String>,
+    /// The other side when it's one of the household's accounts, instead of
+    /// `counterparty`.
+    pub transfer_account: Option<String>,
+    /// One that exists.
+    pub category: Option<String>,
+    /// The party the money was for.
+    pub purpose: Option<String>,
+    /// Splits the row in two or more parts, each with labels of its own,
+    /// instead of the row's.
+    pub splits: Option<Vec<Part>>,
+    /// Fields to put back as they were before anyone set them.
+    #[serde(default)]
+    pub reset: Vec<RowField>,
+}
+
+/// Part of a row. An expense or income needs a category and a purpose; a
+/// transfer has neither.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    /// Positive, a decimal string; the parts add up to the row's amount.
+    pub amount: String,
+    pub counterparty: Option<String>,
+    pub transfer_account: Option<String>,
+    pub category: Option<String>,
+    pub purpose: Option<String>,
+    pub description: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ImportAccount {
+    /// The import's ID.
+    pub id: Uuid,
+    /// The statement's position in the import (default 0, the first).
+    #[serde(default)]
+    pub statement: i16,
+    /// `Owner · Name`, or the name alone if only one has it.
+    pub account: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct OneImport {
+    /// The import's ID.
+    pub id: Uuid,
 }
 
 #[derive(Deserialize, JsonSchema)]

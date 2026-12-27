@@ -106,7 +106,8 @@ export const sourceNames: Record<Schemas['SuggesterKind'], string> = {
 	rule: 'Rule',
 	local: 'Local AI',
 	remote: 'Remote AI',
-	match: 'Matching'
+	match: 'Matching',
+	agent: 'MCP'
 };
 
 export type LabelState =
@@ -122,9 +123,9 @@ export function labelState(row: Schemas['StagedRow'], label: Label): LabelState 
 /** A per-mille confidence as a whole percentage. */
 export const percent = (perMille: number) => `${Math.round(perMille / 10)}%`;
 
-/** Who made a suggestion, exactly. */
+/** Who made a suggestion, exactly: an agent goes by its own name. */
 export const suggesterName = (s: Schemas['Suggester']) =>
-	`${sourceNames[s.kind]}: ${s.name} ${s.version}`;
+	s.kind === 'agent' ? s.name : `${sourceNames[s.kind]}: ${s.name} ${s.version}`;
 
 /**
  * The other side of a row, as shown: one of your accounts (a transfer), a
@@ -145,4 +146,46 @@ export function suggestedSide(s: Suggestion): Side {
 	return s.transfer_account_id
 		? { account: s.transfer_account_id }
 		: { counterparty: s.value ?? null };
+}
+
+/** The mark on a field an agent set, that no person has set since. */
+export function agentMark(
+	row: Schemas['StagedRow'],
+	field: Schemas['RowField']
+): Schemas['AccountSuggestion'] | undefined {
+	const by = row.agent_edits;
+	if (!by?.fields.includes(field)) return undefined;
+	return {
+		account_id: '',
+		suggester: by.agent,
+		confidence: 0,
+		confident: true,
+		reason: 'set this'
+	};
+}
+
+// ------------------------------------------------------------- Live ----
+
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The rows as just read, keeping each one on screen that didn't change, so
+ * only what did is drawn again. The row being edited (`open`) stays as it was;
+ * `held` is what it became.
+ */
+export function mergeRows<R extends Schemas['StagedRow']>(
+	before: R[],
+	fresh: R[],
+	open: string | null
+): { rows: R[]; held: R | null } {
+	const old = new Map(before.map((r) => [rowKey(r), r]));
+	let held: R | null = null;
+	const rows = fresh.map((r) => {
+		const was = old.get(rowKey(r));
+		if (!was || same(was, r)) return was ?? r;
+		if (rowKey(r) !== open) return r;
+		held = r;
+		return was;
+	});
+	return { rows, held };
 }

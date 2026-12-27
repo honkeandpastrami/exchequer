@@ -108,6 +108,8 @@ with.
   making its labels your choices (a pair can still form). It holds while the row shows what
   you ticked, and goes by itself when that changes. An incomplete or omitted row can't be
   ticked. Ticks can be taken back until commit.
+- What an AI agent sets, a statement's account included, is `unconfirmed` until you tick it or
+  set it yourself, even on a row it omits or one you had ticked.
 - **Readiness** of a staged import: `incomplete` if a statement or a row is, else
   `unconfirmed` if one is, else `ready`; with its rows by state and the transactions a commit
   would add.

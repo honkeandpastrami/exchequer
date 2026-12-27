@@ -44,11 +44,29 @@ impl<S: Send + Sync> FromRequestParts<S> for IfMatch {
         value
             .to_str()
             .ok()
-            .map(|v| v.trim().trim_start_matches("W/").trim_matches('"'))
-            .and_then(|v| v.parse().ok())
+            .and_then(version)
             .map(Self)
             .ok_or_else(|| Problem::invalid("If-Match must be an ETag from this API"))
     }
+}
+
+/// The version a client read, from `If-None-Match`, if it sent one: when
+/// it's still current, a read answers 304.
+pub struct IfNoneMatch(pub Option<i64>);
+
+impl<S: Send + Sync> FromRequestParts<S> for IfNoneMatch {
+    type Rejection = Problem;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Problem> {
+        let value = parts.headers.get(header::IF_NONE_MATCH);
+        Ok(Self(value.and_then(|v| version(v.to_str().ok()?))))
+    }
+}
+
+/// The version an ETag of ours stands for.
+fn version(etag: &str) -> Option<i64> {
+    let digits = etag.trim().trim_start_matches("W/").trim_matches('"');
+    digits.parse().ok()
 }
 
 impl Problem {

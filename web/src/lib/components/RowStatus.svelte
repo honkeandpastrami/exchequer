@@ -32,6 +32,7 @@
 		display: grid;
 		grid-template-columns: max-content minmax(0, 1fr);
 		gap: 0 var(--space-1);
+		align-items: baseline;
 		margin: 0;
 	}
 	.words {

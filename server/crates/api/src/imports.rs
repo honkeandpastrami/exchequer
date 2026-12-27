@@ -29,6 +29,7 @@ use store::imports::{
     CONFIDENT, Fingerprint, ImportRow, ImportedRow, Matchable, NearCandidate, Outcome, RowKey,
     RowRow, StagedSplit, StatementRow, StatusUpdate, SuggesterRow, SuggestionRow,
 };
+use store::tokens::Access;
 use time::{Date, OffsetDateTime};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -37,8 +38,8 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::Principal;
-use crate::common::{audit, nullable, write_error};
-use crate::conventions::{IfMatch, Page, PageParams, etag};
+use crate::common::{Actors, Who, audit, nullable, write_error};
+use crate::conventions::{IfMatch, IfNoneMatch, Page, PageParams, etag};
 use crate::problem::{Json, Path, Problem, Query};
 use crate::suggestions;
 use crate::transactions::{Leg, MAX_SPLITS, NewSplit, NewTransaction, create_in};
@@ -47,14 +48,14 @@ use crate::transactions::{Leg, MAX_SPLITS, NewSplit, NewTransaction, create_in};
 pub(crate) const MAX_FILE: usize = 10 * 1024 * 1024;
 /// Longest bank ID a row may have (the fingerprint column's limit).
 const MAX_ID: usize = 200;
-/// Rows one confirm request may tick.
-const MAX_CONFIRM: usize = 500;
+/// Rows one request may change or tick.
+const MAX_ROWS: usize = 500;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list, upload))
         .routes(routes!(get, discard))
-        .routes(routes!(rows))
+        .routes(routes!(rows, set_rows))
         .routes(routes!(set_statement))
         .routes(routes!(set_row))
         .routes(routes!(confirm))
@@ -299,6 +300,8 @@ pub enum SuggesterKind {
     Remote,
     /// Matching: what's already in the ledger or other staged files.
     Match,
+    /// An AI agent that worked on the import, `name`d as it calls itself.
+    Agent,
 }
 
 /// The exact system that made a suggestion.
@@ -325,6 +328,7 @@ impl TryFrom<SuggesterRow> for Suggester {
                 "local" => SuggesterKind::Local,
                 "remote" => SuggesterKind::Remote,
                 "match" => SuggesterKind::Match,
+                "agent" => SuggesterKind::Agent,
                 _ => return Err(Problem::internal()),
             },
             name: r.name,
@@ -386,6 +390,9 @@ pub struct Import {
     format: FileFormat,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
+    /// Who uploaded it.
+    #[serde(flatten)]
+    who: Who,
     statements: Vec<StagedStatement>,
     readiness: Readiness,
     #[serde(skip)]
@@ -491,9 +498,73 @@ pub struct StagedRow {
     /// if it isn't split. A split row is added, and its labels are the
     /// parts': the row's own, and its suggestions, don't apply.
     splits: Vec<RowSplit>,
+    /// What an AI agent set, and no person has set since.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent_edits: Option<AgentEdits>,
     /// The row's fields as the file had them.
     #[schema(value_type = Object)]
     raw: serde_json::Value,
+}
+
+/// What an AI agent set on a row: unconfirmed until you confirm the row.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AgentEdits {
+    agent: Suggester,
+    fields: Vec<RowField>,
+}
+
+/// What can be set on a row.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum RowField {
+    Decision,
+    Description,
+    Tags,
+    Counterparty,
+    Category,
+    Purpose,
+    Splits,
+}
+
+impl RowField {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Decision => "decision",
+            Self::Description => "description",
+            Self::Tags => "tags",
+            Self::Counterparty => "counterparty",
+            Self::Category => "category",
+            Self::Purpose => "purpose",
+            Self::Splits => "splits",
+        }
+    }
+
+    fn parse(s: &str) -> Result<Self, Problem> {
+        [
+            Self::Decision,
+            Self::Description,
+            Self::Tags,
+            Self::Counterparty,
+            Self::Category,
+            Self::Purpose,
+            Self::Splits,
+        ]
+        .into_iter()
+        .find(|f| f.as_str() == s)
+        .ok_or_else(Problem::internal)
+    }
+}
+
+impl From<Label> for RowField {
+    fn from(l: Label) -> Self {
+        match l {
+            Label::Counterparty => Self::Counterparty,
+            Label::Category => Self::Category,
+            Label::Purpose => Self::Purpose,
+        }
+    }
 }
 
 impl StagedRow {
@@ -572,7 +643,9 @@ pub struct TransferPair {
 }
 
 /// What committing does with a row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Decision {
     /// Add it: a new transaction (with the next free suffix on its bank ID
@@ -678,6 +751,43 @@ pub struct RowUpdate {
     confirmed: Option<bool>,
 }
 
+impl RowUpdate {
+    /// What it sets, or sets back.
+    fn fields(&self) -> Vec<RowField> {
+        let side = self.counterparty_id.is_some() || self.transfer_account_id.is_some();
+        [
+            (self.decision.is_some(), RowField::Decision),
+            (self.set_description.is_some(), RowField::Description),
+            (self.tags.is_some(), RowField::Tags),
+            (side, RowField::Counterparty),
+            (self.category_id.is_some(), RowField::Category),
+            (self.purpose_id.is_some(), RowField::Purpose),
+            (self.splits.is_some(), RowField::Splits),
+        ]
+        .into_iter()
+        .filter_map(|(set, f)| set.then_some(f))
+        .chain(self.revert.iter().map(|l| RowField::from(*l)))
+        .collect()
+    }
+}
+
+/// Rows to change together.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RowsUpdate {
+    /// At most 500, changed in this order.
+    rows: Vec<RowChange>,
+}
+
+/// One row, and what to change on it.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RowChange {
+    statement: i16,
+    position: i32,
+    set: RowUpdate,
+}
+
 /// Rows to confirm, or untick.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -755,7 +865,7 @@ pub struct UploadParams {
     /// The account the file is for, if the client knows: used when the file
     /// names none (a CSV) or a number no account has. Without it, such a
     /// statement waits for its account in review. Refused for a file with
-    /// several statements.
+    /// several statements. From an AI agent, it's a suggestion to confirm.
     account_id: Option<Uuid>,
     /// The file's name, to recognize the import by.
     file_name: Option<String>,
@@ -840,6 +950,7 @@ async fn output(db: &mut PgConnection, imports: Vec<ImportRow>) -> Result<Vec<Im
             .filter_map(|(_, s)| s.suggestion.as_ref().map(|a| a.suggester_id)),
     )
     .await?;
+    let actors = Actors::load(db, imports.iter().map(|i| i.token_id)).await?;
     let mut out = Vec::with_capacity(imports.len());
     for i in imports {
         let all = store::imports::rows(&mut *db, i.id, None, None, None, i64::MAX).await?;
@@ -894,6 +1005,7 @@ async fn output(db: &mut PgConnection, imports: Vec<ImportRow>) -> Result<Vec<Im
             file_sha256: i.file_sha256,
             format: format_of(&i.format)?,
             created_at: i.created_at,
+            who: actors.who(i.token_id),
             statements,
             readiness,
             version: i.version,
@@ -1607,7 +1719,8 @@ async fn shown(
 ) -> Result<Vec<StagedRow>, Problem> {
     let keys: Vec<(i16, i32)> = rows.iter().map(|r| (r.statement, r.position)).collect();
     let all = store::imports::suggestions(&mut *db, import_id, &keys).await?;
-    let by = suggesters(db, all.iter().map(|s| s.suggester_id)).await?;
+    let agents = rows.iter().filter_map(|r| r.agent_id);
+    let by = suggesters(db, all.iter().map(|s| s.suggester_id).chain(agents)).await?;
     let statements: HashMap<i16, Option<Uuid>> = store::imports::statements(&mut *db, &[import_id])
         .await?
         .into_iter()
@@ -1731,12 +1844,25 @@ fn staged_row(
     } else {
         Vec::new()
     };
-    // Something shown short of certain: an AI suggestion it takes, or a
-    // default matching isn't sure of.
-    let unsure = (decision.is_some_and(Decision::adds) && !seen.suggestions.is_empty())
+    // A choice an agent made goes when matching puts the row back to its
+    // default.
+    let by_agent = r
+        .agent_fields
+        .iter()
+        .map(|f| RowField::parse(f))
+        .filter(|f| chosen.is_some() || !matches!(f, Ok(RowField::Decision)))
+        .collect::<Result<Vec<_>, _>>()?;
+    // Something shown short of certain: an AI suggestion it takes, what an
+    // agent set, or a default matching isn't sure of.
+    let unsure = (decision.is_some_and(Decision::adds)
+        && !(seen.suggestions.is_empty() && by_agent.is_empty()))
         || (chosen.is_none() && g.as_ref().is_some_and(|g| !certain(g.confidence)));
     let state = match decision {
         None => ReviewState::Incomplete,
+        // An agent can't leave a row out unnoticed.
+        Some(Decision::Omit) if by_agent.contains(&RowField::Decision) && !confirmed => {
+            ReviewState::Unconfirmed
+        }
         Some(Decision::Omit) => ReviewState::Omitted,
         Some(_) if !missing.is_empty() => ReviewState::Incomplete,
         Some(_) if unsure && !confirmed => ReviewState::Unconfirmed,
@@ -1793,18 +1919,23 @@ fn staged_row(
         suggestions,
         missing,
         not_applicable: l.not_applicable,
+        agent_edits: match r.agent_id {
+            Some(a) if !by_agent.is_empty() => Some(AgentEdits {
+                agent: known(by, a)?,
+                fields: by_agent,
+            }),
+            _ => None,
+        },
         splits: splits.iter().map(RowSplit::from).collect(),
         raw: r.raw,
     })
 }
 
 /// Puts which row an error is about in front of its detail.
-fn at_row(r: &RowRow) -> impl Fn(Problem) -> Problem + '_ {
+fn at_row((statement, position): (i16, i32)) -> impl Fn(Problem) -> Problem {
     move |mut p| {
         p.detail = Some(format!(
-            "statement {} row {}: {}",
-            r.statement,
-            r.position,
+            "statement {statement} row {position}: {}",
             p.detail.as_deref().unwrap_or(&p.title)
         ));
         p
@@ -1836,10 +1967,7 @@ async fn resolve(
         None => None,
     };
     match (found, given) {
-        (Some(f), Some(g)) if f != g => Err(Problem::invalid(format!(
-            "the file's account number {} belongs to another account",
-            number.map(ToString::to_string).unwrap_or_default()
-        ))),
+        (Some(f), Some(g)) if f != g => Err(another_account(number)),
         (Some(f), _) => Ok(Some(f)),
         (None, Some(g)) => {
             store::accounts::get(&mut *db, g, false)
@@ -1852,6 +1980,44 @@ async fn resolve(
         }
         (None, None) => Ok(None),
     }
+}
+
+fn another_account(number: Option<&AccountNumber>) -> Problem {
+    Problem::invalid(format!(
+        "the file's account number {} belongs to another account",
+        number.map(ToString::to_string).unwrap_or_default()
+    ))
+}
+
+/// The account an agent says a statement is for, as a suggestion: enough to
+/// work its rows out against, for a person to confirm.
+async fn agents_word(
+    db: &mut PgConnection,
+    principal: Principal,
+    account: Uuid,
+) -> Result<store::imports::AccountSuggestion, Problem> {
+    store::accounts::get(&mut *db, account, false)
+        .await?
+        .ok_or_else(|| Problem::invalid("account_id: no such account"))?;
+    Ok(store::imports::AccountSuggestion {
+        account_id: account,
+        suggester_id: agent(db, principal).await?.ok_or_else(Problem::internal)?,
+        confidence: CONFIDENT,
+        reason: "it says the file is for this account".to_owned(),
+    })
+}
+
+/// The agent making a change, as a suggester; `None` for anyone else.
+async fn agent(db: &mut PgConnection, principal: Principal) -> Result<Option<Uuid>, Problem> {
+    if principal.door != Access::Mcp {
+        return Ok(None);
+    }
+    let token = principal.actor().map(|t| *t.as_uuid());
+    let name = Actors::load(db, [token]).await?.who(token).via;
+    let name = name.ok_or_else(Problem::internal)?;
+    Ok(Some(
+        store::imports::suggester(db, "agent", &name, "1", &json!({})).await?,
+    ))
 }
 
 // ------------------------------------------------------------ Handlers ----
@@ -1875,11 +2041,26 @@ async fn list(
 
 /// Get one staged import, with its statements and its rows by state.
 #[utoipa::path(get, path = "/imports/{id}", tag = "imports", security(("bearer" = [])),
-    params(("id" = Uuid, Path)),
+    params(("id" = Uuid, Path),
+           ("If-None-Match" = Option<String>, Header, description = "ETag from your last read: a cheap way to ask whether anything changed")),
     responses((status = OK, body = Import, headers(("ETag" = String))),
+              (status = NOT_MODIFIED, description = "Nothing changed since"),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json")))]
-async fn get(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Problem> {
+async fn get(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    IfNoneMatch(seen): IfNoneMatch,
+) -> Result<Response, Problem> {
     let mut db = state.pool.acquire().await?;
+    if seen.is_some() {
+        let now = store::imports::get(&mut *db, id)
+            .await?
+            .ok_or_else(Problem::not_found)?
+            .version;
+        if seen == Some(now) {
+            return Ok((StatusCode::NOT_MODIFIED, etag(now)).into_response());
+        }
+    }
     Ok(respond(StatusCode::OK, &one(&mut db, id).await?))
 }
 
@@ -1994,9 +2175,24 @@ async fn upload(
                 match_days: None,
                 match_similarity: None,
                 tags: Vec::new(),
+                agent_id: None,
+                agent_fields: Vec::new(),
             });
         }
-        let account_id = resolve(&mut tx, s.account.as_ref(), p.account_id).await?;
+        // An agent's word for the account is a suggestion: picking one is
+        // for a person, and changes the account (its numbers).
+        let (given, sent_for) = match principal.door {
+            Access::Api => (p.account_id, None),
+            Access::Mcp => (None, p.account_id),
+        };
+        let account_id = resolve(&mut tx, s.account.as_ref(), given).await?;
+        let suggestion = match (account_id, sent_for) {
+            (Some(own), Some(a)) if own != a => {
+                return Err(another_account(s.account.as_ref()));
+            }
+            (None, Some(a)) => Some(agents_word(&mut tx, principal, a).await?),
+            _ => None,
+        };
         let statement = StatementRow {
             position,
             account_number: s.account,
@@ -2009,14 +2205,22 @@ async fn upload(
             ledger_amount: s.ledger.as_ref().map(|l| l.amount.as_decimal()),
             ledger_date: s.ledger.as_ref().map(|l| l.date),
             skipped: serde_json::to_value(&skipped).map_err(|_| Problem::internal())?,
-            suggestion: None,
+            suggestion,
             confirmed: false,
         };
         store::imports::insert_statement(&mut *tx, id, &statement).await?;
         if !rows.is_empty() {
             store::imports::insert_rows(&mut *tx, id, &rows).await?;
         }
-        suggestions::account(&mut tx, &levels, id, file_name, &statement).await?;
+        match &statement.suggestion {
+            None => {
+                suggestions::account(&mut tx, &levels, id, file_name, &statement).await?;
+            }
+            told => {
+                store::imports::set_account_suggestion(&mut *tx, id, position, told.as_ref())
+                    .await?;
+            }
+        }
         restatus(&mut tx, id, position).await?;
         positions.push(position);
     }
@@ -2144,6 +2348,9 @@ async fn set_statement(
         (None, Some(false)) => (statement.account_id, false),
         (None, None) => return Err(Problem::invalid("account_id or confirmed: one of them")),
     };
+    if principal.door == Access::Mcp && (confirmed || account.is_none()) {
+        return Err(Problem::invalid("account_id: an agent gives one"));
+    }
     if let Some(a) = account {
         store::accounts::get(&mut *tx, a, true)
             .await?
@@ -2158,10 +2365,21 @@ async fn set_statement(
                     "{number} belongs to another account: change it on the account first"
                 )));
             }
+            None if principal.door == Access::Mcp => {}
             None => remember(&mut tx, a, number).await?,
         }
     }
-    store::imports::set_account(&mut *tx, id, position, account, confirmed).await?;
+    match account {
+        // An agent's word is a suggestion, unless it agrees with a person's.
+        Some(a) if principal.door == Access::Mcp => {
+            if statement.account_id != account {
+                let word = agents_word(&mut tx, principal, a).await?;
+                store::imports::set_account_suggestion(&mut *tx, id, position, Some(&word)).await?;
+                store::imports::set_account(&mut *tx, id, position, None, false).await?;
+            }
+        }
+        _ => store::imports::set_account(&mut *tx, id, position, account, confirmed).await?,
+    }
     restatus(&mut tx, id, position).await?;
     // The account is context for the rows' labels.
     let levels = state.suggestions.levels(&mut tx).await?;
@@ -2298,19 +2516,118 @@ async fn set_row(
     if current != version {
         return Err(Problem::stale());
     }
-    let after = position.checked_sub(1).ok_or_else(Problem::not_found)?;
-    let mut row = store::imports::rows(
-        &mut *tx,
+    let agent = agent(&mut tx, principal).await?;
+    edit_row(&mut tx, id, (statement, position), req, agent).await?;
+    store::imports::touch(&mut *tx, id).await?;
+    let version = store::imports::lock(&mut *tx, id)
+        .await?
+        .ok_or_else(Problem::internal)?;
+    let row = row_at(&mut tx, id, statement, position).await?;
+    let row = shown(&mut tx, id, vec![row])
+        .await?
+        .pop()
+        .ok_or_else(Problem::internal)?;
+    audit(
+        &mut tx,
+        principal,
+        Action::Update,
+        "staged_import",
         id,
-        Some(statement),
         None,
-        Some((statement, after)),
-        1,
+        Some(&json!({ "statement": statement, "position": position, "row": &row })),
     )
-    .await?
-    .into_iter()
-    .find(|r| r.position == position)
-    .ok_or_else(Problem::not_found)?;
+    .await?;
+    tx.commit().await?;
+    Ok((StatusCode::OK, etag(version), axum::Json(row)).into_response())
+}
+
+/// Change several rows together, all or none, as [`set_row`] does one.
+#[utoipa::path(patch, path = "/imports/{id}/rows", tag = "imports", security(("bearer" = [])),
+    params(("id" = Uuid, Path),
+           ("If-Match" = String, Header, description = "The import's ETag from your last read")),
+    request_body = RowsUpdate,
+    responses((status = OK, body = Import, headers(("ETag" = String))),
+              (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
+              (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json"),
+              (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
+async fn set_rows(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Path(id): Path<Uuid>,
+    IfMatch(version): IfMatch,
+    Json(req): Json<RowsUpdate>,
+) -> Result<Response, Problem> {
+    if req.rows.len() > MAX_ROWS {
+        return Err(Problem::invalid(format!("rows: at most {MAX_ROWS}")));
+    }
+    let mut tx = state.pool.begin().await?;
+    let current = store::imports::lock(&mut *tx, id)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    if current != version {
+        return Err(Problem::stale());
+    }
+    let agent = agent(&mut tx, principal).await?;
+    let changed: HashSet<(i16, i32)> = req.rows.iter().map(|r| (r.statement, r.position)).collect();
+    for r in req.rows {
+        let at = (r.statement, r.position);
+        edit_row(&mut tx, id, at, r.set, agent)
+            .await
+            .map_err(at_row(at))?;
+    }
+    store::imports::touch(&mut *tx, id).await?;
+    let after = one(&mut tx, id).await?;
+    let rows = store::imports::rows(&mut *tx, id, None, None, None, i64::MAX)
+        .await?
+        .into_iter()
+        .filter(|r| changed.contains(&(r.statement, r.position)))
+        .collect();
+    let rows = shown(&mut tx, id, rows).await?;
+    audit(
+        &mut tx,
+        principal,
+        Action::Update,
+        "staged_import",
+        id,
+        None,
+        Some(&json!({ "rows": rows })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(respond(StatusCode::OK, &after))
+}
+
+/// A row as stored.
+async fn row_at(
+    db: &mut PgConnection,
+    id: Uuid,
+    statement: i16,
+    position: i32,
+) -> Result<RowRow, Problem> {
+    let after = position.checked_sub(1).ok_or_else(Problem::not_found)?;
+    let after = Some((statement, after));
+    store::imports::rows(&mut *db, id, Some(statement), None, after, 1)
+        .await?
+        .into_iter()
+        .find(|r| r.position == position)
+        .ok_or_else(Problem::not_found)
+}
+
+/// Changes a row of a locked import, and whatever row it's paired with.
+/// `agent`: the one making the change, which then waits for a person to
+/// confirm it.
+async fn edit_row(
+    tx: &mut PgConnection,
+    id: Uuid,
+    (statement, position): (i16, i32),
+    req: RowUpdate,
+    agent: Option<Uuid>,
+) -> Result<(), Problem> {
+    if agent.is_some() && req.confirmed.is_some() {
+        return Err(Problem::invalid("confirmed: only a person confirms"));
+    }
+    let fields: Vec<&str> = req.fields().into_iter().map(RowField::as_str).collect();
+    let mut row = row_at(tx, id, statement, position).await?;
     let status = RowStatus::parse(&row.status)?;
     if let Some(d) = req.decision {
         if let Some(d) = d
@@ -2323,6 +2640,10 @@ async fn set_row(
             )));
         }
         row.decision = d.map(|d| d.as_str().to_owned());
+        // An agent's way back to the default is a choice too, to confirm.
+        if d.is_none() && agent.is_some() {
+            row.decision = decision_of(&row)?.map(|d| d.as_str().to_owned());
+        }
     }
     if let Some(tags) = req.tags {
         let mut tags: Vec<String> = tags.iter().map(|t| t.trim().to_owned()).collect();
@@ -2422,9 +2743,9 @@ async fn set_row(
         row.purpose_id = v;
     }
     // Split or not, checked against the row as it is now.
-    let was_split = !parts(&split_rows(&mut tx, id).await?, &row).is_empty();
+    let was_split = !parts(&split_rows(tx, id).await?, &row).is_empty();
     let parts = match req.splits {
-        Some(Some(v)) if !v.is_empty() => Some(split_parts(&mut tx, id, &row, v).await?),
+        Some(Some(v)) if !v.is_empty() => Some(split_parts(tx, id, &row, v).await?),
         Some(_) => Some(Vec::new()),
         None => None,
     };
@@ -2465,13 +2786,17 @@ async fn set_row(
         }
         if theirs.chose_side && theirs.transfer_account_id.is_some_and(|a| a != mine) {
             store::imports::choose_transfer(&mut *tx, k, mine).await?;
+            store::imports::set_by(&mut *tx, k, agent, &["counterparty"]).await?;
         }
     }
     store::imports::set_decision(&mut *tx, id, &row)
         .await
         .map_err(|e| write_error(e, String::new))?;
+    if !fields.is_empty() {
+        store::imports::set_by(&mut *tx, (id, statement, position), agent, &fields).await?;
+    }
     if let Some(p) = &parts {
-        store::imports::set_splits(&mut tx, id, statement, position, p)
+        store::imports::set_splits(tx, id, statement, position, p)
             .await
             .map_err(|e| write_error(e, String::new))?;
     }
@@ -2481,12 +2806,19 @@ async fn set_row(
         && let Some(k) = other
     {
         store::imports::set_pair_decision(&mut *tx, k, row.decision.as_deref()).await?;
+        store::imports::set_by(&mut *tx, k, agent, &["decision"]).await?;
         if k.0 != id {
             store::imports::touch(&mut *tx, k.0).await?;
         }
     }
-    // A transfer chosen may make or undo a transfer pair.
-    rematch(&mut tx).await?;
+    // A transfer chosen may make or undo a transfer pair; nothing else a row
+    // says does.
+    if fields
+        .iter()
+        .any(|f| matches!(*f, "decision" | "counterparty" | "splits"))
+    {
+        rematch(tx).await?;
+    }
     if merge && let Some(k) = other {
         // Paired now, which starts the pair over at its default: added as
         // one transfer, as you chose.
@@ -2494,56 +2826,16 @@ async fn set_row(
             store::imports::set_pair_decision(&mut *tx, k, Some(Decision::Add.as_str())).await?;
         }
     }
-    store::imports::touch(&mut *tx, id).await?;
-    let row = store::imports::rows(
-        &mut *tx,
-        id,
-        Some(statement),
-        None,
-        Some((statement, after)),
-        1,
-    )
-    .await?
-    .into_iter()
-    .find(|r| r.position == position)
-    .ok_or_else(Problem::internal)?;
-    let version = store::imports::lock(&mut *tx, id)
-        .await?
-        .ok_or_else(Problem::internal)?;
-    let mut row = shown(&mut tx, id, vec![row])
-        .await?
-        .pop()
-        .ok_or_else(Problem::internal)?;
     if let Some(tick) = req.confirmed {
-        let seen = if tick { Some(row.tick()?) } else { None };
-        store::imports::set_confirmed(&mut *tx, id, &[((statement, position), seen)]).await?;
-        // Its colour follows the tick.
-        let ticked = store::imports::rows(
-            &mut *tx,
-            id,
-            Some(statement),
-            None,
-            Some((statement, after)),
-            1,
-        )
-        .await?;
-        row = shown(&mut tx, id, ticked)
+        let row = row_at(tx, id, statement, position).await?;
+        let row = shown(tx, id, vec![row])
             .await?
             .pop()
             .ok_or_else(Problem::internal)?;
+        let seen = if tick { Some(row.tick()?) } else { None };
+        store::imports::set_confirmed(&mut *tx, id, &[((statement, position), seen)]).await?;
     }
-    audit(
-        &mut tx,
-        principal,
-        Action::Update,
-        "staged_import",
-        id,
-        None,
-        Some(&json!({ "statement": statement, "position": position, "row": &row })),
-    )
-    .await?;
-    tx.commit().await?;
-    Ok((StatusCode::OK, etag(version), axum::Json(row)).into_response())
+    Ok(())
 }
 
 /// Confirm rows, or untick them: what a ticked row
@@ -2565,8 +2857,8 @@ async fn confirm(
     IfMatch(version): IfMatch,
     Json(req): Json<Confirm>,
 ) -> Result<Response, Problem> {
-    if req.rows.len() > MAX_CONFIRM {
-        return Err(Problem::invalid(format!("rows: at most {MAX_CONFIRM}")));
+    if req.rows.len() > MAX_ROWS {
+        return Err(Problem::invalid(format!("rows: at most {MAX_ROWS}")));
     }
     let mut tx = state.pool.begin().await?;
     let current = store::imports::lock(&mut *tx, id)
@@ -2918,18 +3210,18 @@ async fn carry_out(
         let status = RowStatus::parse(&r.status)?;
         let decision = decision_of(r)?.ok_or_else(Problem::internal)?;
         if !decision.fits(status) {
-            return Err(at_row(r)(Problem::conflict(format!(
-                "a {} row can't be {}",
-                status.as_str(),
-                decision.as_str()
-            ))));
+            return Err(at_row((r.statement, r.position))(Problem::conflict(
+                format!("a {} row can't be {}", status.as_str(), decision.as_str()),
+            )));
         }
         let mine = parts(&splits, r);
         if !mine.is_empty() && decision != Decision::Add {
-            return Err(at_row(r)(Problem::conflict(format!(
-                "a split row is added, not {}: clear its splits first",
-                decision.as_str()
-            ))));
+            return Err(at_row((r.statement, r.position))(Problem::conflict(
+                format!(
+                    "a split row is added, not {}: clear its splits first",
+                    decision.as_str()
+                ),
+            )));
         }
         let mut batch = async |tx: &mut PgConnection| -> Result<Uuid, Problem> {
             if let Some(b) = batch_id {
@@ -2971,7 +3263,7 @@ async fn carry_out(
                         .ok_or_else(|| {
                             Problem::conflict("the transfer pair changed: review it again")
                         })
-                        .map_err(at_row(r))?;
+                        .map_err(at_row((r.statement, r.position)))?;
                     let other = p.account_id.ok_or_else(Problem::internal)?;
                     // One transfer, dated and described as the side the
                     // money left.
@@ -3000,7 +3292,7 @@ async fn carry_out(
                     let b = batch(tx).await?;
                     let t = create_in(tx, principal, req, b)
                         .await
-                        .map_err(at_row(r))?
+                        .map_err(at_row((r.statement, r.position)))?
                         .id();
                     out.added += 1;
                     out.transfers += 1;
@@ -3045,7 +3337,9 @@ async fn carry_out(
                     .collect();
                 let req = NewTransaction::of(r.date, description, parts).with_tags(r.tags.clone());
                 let b = batch(tx).await?;
-                let t = create_in(tx, principal, req, b).await.map_err(at_row(r))?;
+                let t = create_in(tx, principal, req, b)
+                    .await
+                    .map_err(at_row((r.statement, r.position)))?;
                 out.added += 1;
                 // The row's suggestions didn't apply: no outcomes for them.
                 t.id()
@@ -3064,7 +3358,9 @@ async fn carry_out(
                     NewTransaction::single(r.date, description, from, to, l.purpose, l.category)
                         .with_tags(r.tags.clone());
                 let b = batch(tx).await?;
-                let t = create_in(tx, principal, req, b).await.map_err(at_row(r))?;
+                let t = create_in(tx, principal, req, b)
+                    .await
+                    .map_err(at_row((r.statement, r.position)))?;
                 out.added += 1;
                 for sg in suggestions
                     .iter()

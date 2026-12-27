@@ -8,6 +8,7 @@
 	import NoValue from '#lib/components/NoValue.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import StateCounts from '#lib/components/StateCounts.svelte';
+	import Who from '#lib/components/Who.svelte';
 	import { stampName } from '#lib/dates.ts';
 	import { accountLabel } from '#lib/names.ts';
 	import { reference, type Reference } from '#lib/reference.ts';
@@ -181,8 +182,8 @@
 						<a class="go" href={resolve('/imports/[id]', { id: imp.id })}>Review ▸</a>
 					</div>
 					<dl class="facts" class:narrow={look === 'narrow'}>
-						<dt>Uploaded on</dt>
-						<dd>{stampName(imp.created_at)}</dd>
+						<dt>Uploaded</dt>
+						<dd>{stampName(imp.created_at)} by <Who who={imp} /></dd>
 						<dd class="aside">
 							{#if st !== 'incomplete'}
 								<button disabled={committing || busy} onclick={() => tryCommit(imp)}>Commit</button>

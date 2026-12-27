@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, file_name, file_sha256, format, created_at, version\n         FROM staged_import WHERE id = $1",
+  "query": "SELECT id, file_name, file_sha256, format, created_at, version, token_id\n         FROM staged_import WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,17 @@
             "name": "version"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "staged_import",
+            "name": "token_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -81,8 +92,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "ea8f3d0f40c66a2f811b2d2b8c1e7c29944df7ae2f9b04b6160e1d337e623677"
+  "hash": "46dcce7f6f85c5880da4d391b4308068c28f7e4bf417dc2a8ca6a92d530cea02"
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT statement, position, date, amount, description, native_id, fingerprint, raw,\n                status, match_transaction_id, match_kind, decision, set_description,\n                counterparty_id, transfer_account_id, category_id, purpose_id, chosen,\n                pair_import_id, pair_statement, pair_position, conflict_import_id,\n                conflict_statement, conflict_position, confirmed, match_days,\n                match_similarity, tags\n         FROM staged_row\n         WHERE import_id = $1\n           AND ($2::int2 IS NULL OR statement = $2)\n           AND ($3::text IS NULL OR status = $3)\n           AND ($4::int2 IS NULL OR (statement, position) > ($4, $5::int4))\n         ORDER BY statement, position LIMIT $6",
+  "query": "SELECT statement, position, date, amount, description, native_id, fingerprint, raw,\n                status, match_transaction_id, match_kind, decision, set_description,\n                counterparty_id, transfer_account_id, category_id, purpose_id, chosen,\n                pair_import_id, pair_statement, pair_position, conflict_import_id,\n                conflict_statement, conflict_position, confirmed, match_days,\n                match_similarity, tags, agent_id, agent_fields\n         FROM staged_row\n         WHERE import_id = $1\n           AND ($2::int2 IS NULL OR statement = $2)\n           AND ($3::text IS NULL OR status = $3)\n           AND ($4::int2 IS NULL OR (statement, position) > ($4, $5::int4))\n         ORDER BY statement, position LIMIT $6",
   "describe": {
     "columns": [
       {
@@ -310,6 +310,28 @@
             "name": "tags"
           }
         }
+      },
+      {
+        "ordinal": 28,
+        "name": "agent_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "staged_row",
+            "name": "agent_id"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "agent_fields",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "staged_row",
+            "name": "agent_fields"
+          }
+        }
       }
     ],
     "parameters": {
@@ -350,8 +372,10 @@
       true,
       true,
       true,
+      false,
+      true,
       false
     ]
   },
-  "hash": "977ccaa1c819ac50893722ad2dfbc14a11c01d5b5b5d888057acbeda0303243b"
+  "hash": "935c28b5905bd8ffcebeed9a7b3e7947a5a0f6d75f795255109a3f06a0460af4"
 }

@@ -2,20 +2,24 @@
 
 use std::collections::BTreeSet;
 
+use axum::http::Method;
 use rmcp::model::{Tool, ToolAnnotations};
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use time::Date;
 use uuid::Uuid;
 
 use super::api::{Api, Failed, Params};
 use super::args::{
-    BalancesOf, Checks, HistoryOf, Imports, Nothing, One, Search, SettlementOf, Summary,
+    BalancesOf, Checks, EditRow, EditRows, HistoryOf, ImportAccount, Imports, NewImport, Nothing,
+    One, OneImport, Search, SettlementOf, Summary,
 };
 use super::names::{Names, Of};
+use crate::imports::{MAX_FILE, RowField};
 
 /// The most rows a summary answers with: past that an agent is better off
 /// asking a narrower question.
@@ -60,6 +64,24 @@ fn tool<T: JsonSchema>(name: &'static str, title: &str, description: &'static st
         )
 }
 
+/// A tool that changes what waits for a person to review. Asked twice, it
+/// does it once.
+fn writes(mut tool: Tool) -> Tool {
+    if let Some(hints) = &mut tool.annotations {
+        hints.read_only_hint = Some(false);
+    }
+    tool
+}
+
+/// One that throws some of it away.
+fn discards(tool: Tool) -> Tool {
+    let mut tool = writes(tool);
+    if let Some(hints) = &mut tool.annotations {
+        hints.destructive_hint = Some(true);
+    }
+    tool
+}
+
 /// Every tool, in the order an agent sees them.
 pub fn list() -> Vec<Tool> {
     vec![
@@ -81,7 +103,7 @@ pub fn list() -> Vec<Tool> {
         tool::<One>(
             "get_transaction",
             "Transaction",
-            "One transaction in full, with the bank rows it came from and its recent edits.",
+            "One transaction in full, with the bank rows it came from and what changed it recently.",
         ),
         tool::<Summary>(
             "summarize_transactions",
@@ -113,13 +135,42 @@ pub fn list() -> Vec<Tool> {
             "get_imports",
             "Imports in review",
             "Bank files uploaded and not yet committed, and how many rows of each need attention. \
-             Ask for one by ID for those rows, with what was suggested for them.",
+             Ask for one by ID for those rows, with what was suggested for them. A row is \
+             `incomplete` while something in `missing` isn't set; `unconfirmed` waits for a person \
+             to confirm it, what you set (`agent_edits`) included.",
         ),
+        writes(tool::<NewImport>(
+            "stage_import",
+            "Send a file to Imports",
+            "Puts a bank file (OFX, QFX, QBO or CSV) in Imports, matched against what's already \
+             recorded and with suggestions. A person reviews and commits it at `review_url`; until \
+             then nothing is recorded. The answer is as from get_imports. A file already in \
+             Imports isn't added again: `already_there` says so.",
+        )),
+        writes(tool::<EditRows>(
+            "edit_import_rows",
+            "Edit rows in Imports",
+            "Changes rows of a file in Imports, whoever uploaded it: what they'll become when a \
+             person commits it. Send every row you're changing in one call. The date and amount are \
+             the bank's and can't be changed. The answer has the rows as they are now.",
+        )),
+        writes(tool::<ImportAccount>(
+            "set_import_account",
+            "Set a statement's account",
+            "Says which account a statement of a file in Imports is for. Its rows are matched and \
+             given suggestions again.",
+        )),
+        discards(tool::<OneImport>(
+            "discard_import",
+            "Discard a file in Imports",
+            "Takes a file out of Imports, with everything set on its rows. Nothing recorded \
+             changes. To bring it back, the file has to be sent again.",
+        )),
         tool::<HistoryOf>(
             "get_history",
             "Recent changes",
-            "What was edited or deleted recently, newest first: when, by whom, and each thing \
-             before and after.",
+            "What was imported, edited or deleted recently, newest first: when, by whom (`by`, or \
+             `via` for `by` if something acted for them), and each thing before and after.",
         ),
     ]
 }
@@ -139,6 +190,10 @@ pub async fn call(api: &Api, name: &str, args: Value) -> Option<Result<Value, Fa
         "get_balance_checks" => run(args, |a| checks(api, a)).await,
         "get_settlement" => run(args, |a| settlement(api, a)).await,
         "get_imports" => run(args, |a| imports(api, a)).await,
+        "stage_import" => run(args, |a| stage(api, a)).await,
+        "edit_import_rows" => run(args, |a| edit_rows(api, a)).await,
+        "set_import_account" => run(args, |a| set_account(api, a)).await,
+        "discard_import" => run(args, |a| discard(api, a)).await,
         "get_history" => run(args, |a| history(api, a)).await,
         _ => return None,
     })
@@ -514,10 +569,190 @@ async fn imports(api: &Api, a: Imports) -> Result<Value, Failed> {
         }
     }
     import["rows"] = rows.into();
+    review_url(api, &mut import);
     if let Some(c) = cursor {
         import["next_cursor"] = c.into();
     }
     Ok(names.rewrite(import))
+}
+
+async fn stage(api: &Api, a: NewImport) -> Result<Value, Failed> {
+    if a.content.len() > MAX_FILE {
+        let most = MAX_FILE / (1024 * 1024);
+        return Err(Failed::new(format!("the file is over {most} MiB")));
+    }
+    let names = Names::load(api).await?;
+    let account = a.account.map(|g| names.id(Of::Account, &g)).transpose()?;
+    let sha256 = crate::auth::hex(&Sha256::digest(a.content.as_bytes()));
+    let same = |i: &Value| i["file_sha256"] == sha256.as_str();
+    let there = api.all("/imports").await?.into_iter().find(same);
+    let already = there.is_some();
+    let mut import = match there {
+        Some(i) => i,
+        None => {
+            let params = Params::default()
+                .with("file_name", a.file_name)
+                .maybe("account_id", account);
+            api.upload("/imports", params, a.content).await?
+        }
+    };
+    if already {
+        import["already_there"] = true.into();
+    }
+    review_url(api, &mut import);
+    Ok(names.rewrite(import))
+}
+
+/// Where a person reviews an import.
+fn review_url(api: &Api, import: &mut Value) {
+    if let (Some(agents), Some(id)) = (&api.agents, import["id"].as_str()) {
+        import["review_url"] = agents.page(&format!("/imports/{id}")).into();
+    }
+}
+
+async fn edit_rows(api: &Api, a: EditRows) -> Result<Value, Failed> {
+    let names = Names::load(api).await?;
+    let path = format!("/imports/{}", a.id);
+    let rows_path = format!("{path}/rows");
+    let at: BTreeSet<(i64, i64)> = a
+        .rows
+        .iter()
+        .map(|r| (r.statement.into(), r.position.into()))
+        .collect();
+    let rows: Vec<Value> = a
+        .rows
+        .into_iter()
+        .map(|r| {
+            let (statement, position) = (r.statement, r.position);
+            let set = row_update(&names, r).map_err(|e| {
+                Failed::new(format!("statement {statement} row {position}: {}", e.0))
+            })?;
+            Ok(json!({ "statement": statement, "position": position, "set": set }))
+        })
+        .collect::<Result<_, Failed>>()?;
+    let body = json!({ "rows": rows });
+    let mut import = api
+        .change(Method::PATCH, &path, &rows_path, Some(&body))
+        .await?;
+    let edited = |r: &Value| match (r["statement"].as_i64(), r["position"].as_i64()) {
+        (Some(s), Some(p)) => at.contains(&(s, p)),
+        _ => false,
+    };
+    let mut rows = api.all(&rows_path).await?;
+    rows.retain(edited);
+    import["rows"] = rows.into();
+    review_url(api, &mut import);
+    Ok(names.rewrite(import))
+}
+
+/// A row's edit as the API takes it.
+fn row_update(names: &Names, r: EditRow) -> Result<Value, Failed> {
+    let mut out = Map::new();
+    let mut set = |k: &str, v: Value| out.insert(k.to_owned(), v);
+    if let Some(d) = r.decision {
+        set("decision", json!(d));
+    }
+    if let Some(d) = r.description {
+        set("set_description", d.into());
+    }
+    if let Some(tags) = r.tags {
+        set("tags", json!(names.tags(&tags)));
+    }
+    for (k, v) in sides(
+        names,
+        r.counterparty.as_deref(),
+        r.transfer_account.as_deref(),
+        r.category.as_deref(),
+        r.purpose.as_deref(),
+    )? {
+        set(k, v);
+    }
+    if let Some(parts) = r.splits {
+        let mut splits = Vec::new();
+        for p in parts {
+            let mut one: Map<String, Value> = sides(
+                names,
+                p.counterparty.as_deref(),
+                p.transfer_account.as_deref(),
+                p.category.as_deref(),
+                p.purpose.as_deref(),
+            )?
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect();
+            one.insert("amount".to_owned(), p.amount.into());
+            one.insert("description".to_owned(), json!(p.description));
+            splits.push(Value::Object(one));
+        }
+        set("splits", splits.into());
+    }
+    let mut revert = Vec::new();
+    for f in r.reset {
+        let (key, unset) = match f {
+            RowField::Decision => ("decision", Value::Null),
+            RowField::Description => ("set_description", Value::Null),
+            RowField::Tags => ("tags", json!([])),
+            RowField::Splits => ("splits", Value::Null),
+            RowField::Counterparty | RowField::Category | RowField::Purpose => {
+                revert.push(f);
+                continue;
+            }
+        };
+        if out.insert(key.to_owned(), unset).is_some() {
+            return Err(Failed::new(format!("{key}: set and reset at once")));
+        }
+    }
+    if !revert.is_empty() {
+        out.insert("revert".to_owned(), json!(revert));
+    }
+    Ok(Value::Object(out))
+}
+
+/// The labels given by name, as the API's fields.
+fn sides(
+    names: &Names,
+    counterparty: Option<&str>,
+    transfer_account: Option<&str>,
+    category: Option<&str>,
+    purpose: Option<&str>,
+) -> Result<Vec<(&'static str, Value)>, Failed> {
+    let mut out = Vec::new();
+    if let Some(c) = counterparty {
+        let id = match c.trim() {
+            "none" => None,
+            c => Some(names.id(Of::Counterparty, c)?),
+        };
+        out.push(("counterparty_id", json!(id)));
+    }
+    for (key, of, given) in [
+        ("transfer_account_id", Of::Account, transfer_account),
+        ("category_id", Of::Category, category),
+        ("purpose_id", Of::Party, purpose),
+    ] {
+        if let Some(g) = given {
+            out.push((key, json!(names.id(of, g)?)));
+        }
+    }
+    Ok(out)
+}
+
+async fn set_account(api: &Api, a: ImportAccount) -> Result<Value, Failed> {
+    let names = Names::load(api).await?;
+    let account = names.id(Of::Account, &a.account)?;
+    let path = format!("/imports/{}", a.id);
+    let statement = format!("{path}/statements/{}", a.statement);
+    let body = json!({ "account_id": account });
+    let mut import = api
+        .change(Method::PATCH, &path, &statement, Some(&body))
+        .await?;
+    review_url(api, &mut import);
+    Ok(names.rewrite(import))
+}
+
+async fn discard(api: &Api, a: OneImport) -> Result<Value, Failed> {
+    let path = format!("/imports/{}", a.id);
+    api.change(Method::DELETE, &path, &path, None).await?;
+    Ok(json!({ "discarded": a.id }))
 }
 
 async fn history(api: &Api, a: HistoryOf) -> Result<Value, Failed> {

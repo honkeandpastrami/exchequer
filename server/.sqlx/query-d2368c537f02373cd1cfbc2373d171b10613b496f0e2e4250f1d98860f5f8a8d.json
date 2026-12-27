@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE staged_row SET\n             agent_id = coalesce($4, agent_id),\n             agent_fields = ARRAY(SELECT f FROM unnest(agent_fields) f WHERE f <> ALL ($5::text[]))\n                 || CASE WHEN $4::uuid IS NULL THEN '{}' ELSE $5::text[] END,\n             confirmed = CASE WHEN $4::uuid IS NULL THEN confirmed END\n         WHERE import_id = $1 AND statement = $2 AND position = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Int4",
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d2368c537f02373cd1cfbc2373d171b10613b496f0e2e4250f1d98860f5f8a8d"
+}

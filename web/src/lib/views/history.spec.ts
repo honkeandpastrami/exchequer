@@ -1,7 +1,7 @@
 import { describe as group, expect, it } from 'vitest';
 import type { Schemas } from '../api/client';
 import type { Reference } from '../reference';
-import { differences, rowOf } from './history';
+import { actsText, differences, rowOf } from './history';
 
 const ref: Reference = {
 	parties: new Map([['sam', { id: 'sam', name: 'Sam', kind: 'person' }]]),
@@ -83,10 +83,10 @@ group('history', () => {
 			transaction: 'x'
 		});
 		expect(row.words).toBe('Edited');
-		expect(row.by).toMatch(/^by Sam, /);
+		expect(actsText(row)).toMatch(/^by Sam, /);
 		expect(rowOf(op([edit], { undoes: 7 }), ref)).toMatchObject({
 			words: 'Edit undone',
-			by: expect.stringMatching(/^by the server, /)
+			done: { who: { by: undefined } }
 		});
 	});
 
@@ -113,7 +113,7 @@ group('history', () => {
 		const edit = change('update', 'transaction', tx(), tx());
 		const row = rowOf(op([edit], { undone: { at: '2026-03-14T13:00:00Z', by: 'Ana' } }), ref);
 		expect(row.tone).toBe('off');
-		expect(row.by).toMatch(/; undone by Ana, /);
+		expect(actsText(row)).toMatch(/; undone by Ana, /);
 	});
 
 	it('shows deletes of any kind', () => {
@@ -179,6 +179,28 @@ group('history', () => {
 			]
 		});
 		expect(rowOf(op([check]), ref)).toMatchObject({ title: 'Sam · Card', amount: [] });
+	});
+
+	it('shows a committed import and what sent it', () => {
+		const file = change(
+			'delete',
+			'staged_import',
+			{ file_name: 'march.csv', committed: true },
+			{ import_batch_id: 'b', added: 12 }
+		);
+		const uploaded = { by: 'Ana', via: 'Claude Code' };
+		const row = rowOf(op([file], { by: 'Sam', uploaded }), ref);
+		expect(row).toMatchObject({
+			title: 'march.csv',
+			noun: 'Import',
+			words: 'Committed',
+			values: [
+				{ name: 'Uploaded by', value: 'Claude Code for Ana', who: uploaded },
+				{ name: 'Transactions', value: '12' }
+			],
+			batch: 'b'
+		});
+		expect(actsText(row)).toMatch(/^by Sam, /);
 	});
 
 	it('shows a removed import batch with its transactions', () => {

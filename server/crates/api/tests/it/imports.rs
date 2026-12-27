@@ -9,9 +9,10 @@ use common::{Response, call};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-const CARD: &str = "4111000011112222";
+pub const CARD: &str = "4111000011112222";
 
-fn ofx(number: &str) -> String {
+/// A card's file: a purchase and a refund.
+pub fn ofx(number: &str) -> String {
     format!(
         "OFXHEADER:100\r\nDATA:OFXSGML\r\nVERSION:102\r\nSECURITY:NONE\r\n\
 ENCODING:USASCII\r\nCHARSET:1252\r\nCOMPRESSION:NONE\r\nOLDFILEUID:NONE\r\nNEWFILEUID:NONE\r\n\r\n\

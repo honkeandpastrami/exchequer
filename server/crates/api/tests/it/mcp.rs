@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::adjustments::set_up as adjusted;
 use crate::agents::sign_in;
 use crate::common;
+use crate::imports::{CARD, ofx};
 
 use common::household::{H, create};
 use common::{Known, ORIGIN, call};
@@ -107,7 +108,14 @@ async fn lists_its_tools(pool: PgPool) {
     assert_eq!(json!(tools), api::mcp_tools()["tools"]);
     for tool in &tools {
         let hints = tool.annotations.as_ref().unwrap();
-        assert_eq!(hints.destructive_hint, Some(false), "{}", tool.name);
+        let discards = tool.name == "discard_import";
+        assert_eq!(hints.destructive_hint, Some(discards), "{}", tool.name);
+        let reads = tool.name.starts_with("get_")
+            || matches!(
+                &*tool.name,
+                "search_transactions" | "summarize_transactions"
+            );
+        assert_eq!(hints.read_only_hint, Some(reads), "{}", tool.name);
     }
 }
 
@@ -378,6 +386,318 @@ async fn imports(pool: PgPool) {
     let rest = agent.call("get_imports", next).await;
     assert_eq!(rest["rows"][0]["description"], "PAYROLL");
     assert!(!one.to_string().contains("4111000011112222"));
+}
+
+/// An agent sends a file, a person commits it, and each step says who did it.
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_file_is_sent_for_review(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let agent = Agent::new(&pool, &h.t).await;
+    let file = json!({
+        "file_name": "march.csv",
+        "content": "Date,Description,Amount\n2026-03-01,\"COFFEE, ÉTÉ\",-4.50\n",
+        "account": "alex checking",
+    });
+    let sent = agent.call("stage_import", file.clone()).await;
+    let id = sent["id"].as_str().unwrap();
+    assert_eq!(sent["review_url"], format!("{ORIGIN}/#/imports/{id}"));
+    assert_eq!(
+        (&sent["by"], &sent["via"]),
+        (&json!(common::TESTER), &json!("Test Agent"))
+    );
+    assert_eq!(sent["already_there"], Value::Null);
+    // Its account is a suggestion for a person to confirm.
+    let statement = &sent["statements"][0];
+    assert_eq!(statement["account"], "Alex · Alex Checking");
+    assert_eq!(statement["account_suggested"], true);
+    assert_eq!(statement["state"], "unconfirmed");
+    let rows = agent.call("get_imports", json!({ "id": id })).await;
+    assert_eq!(rows["rows"][0]["description"], "COFFEE, ÉTÉ");
+
+    // Sent again, it's there once.
+    let again = agent.call("stage_import", file).await;
+    assert_eq!(again["id"], id);
+    assert_eq!(again["already_there"], true);
+    let found = agent.call("search_transactions", json!({})).await;
+    assert_eq!(found["items"], json!([]));
+
+    // On the web: Alex reviews it and commits it.
+    let path = format!("/api/v1/imports/{id}");
+    let patch = async |path: String, body: Value| {
+        let etag = h
+            .send(&pool, "GET", &format!("/api/v1/imports/{id}"), None)
+            .await
+            .etag();
+        let r = call(&pool, "PATCH", path).token(&h.t).if_match(&etag);
+        let r = r.json(body).send().await;
+        assert!(r.status.is_success(), "{}", r.body);
+    };
+    patch(format!("{path}/statements/0"), json!({ "confirmed": true })).await;
+    let labels = json!({ "counterparty_id": h.store, "category_id": h.shopping,
+                         "purpose_id": h.alex });
+    patch(format!("{path}/rows/0/0"), labels).await;
+    let import = h.send(&pool, "GET", &path, None).await;
+    assert_eq!(import.body["readiness"]["state"], "ready");
+    let r = call(&pool, "POST", format!("{path}/commit"))
+        .token(&h.t)
+        .if_match(&import.etag())
+        .send()
+        .await;
+    assert!(r.status.is_success(), "{}", r.body);
+
+    let history = agent.call("get_history", json!({})).await;
+    let op = &history["items"][0];
+    assert_eq!(
+        (&op["by"], &op["via"]),
+        (&json!(common::TESTER), &Value::Null)
+    );
+    assert_eq!(
+        op["uploaded"],
+        json!({ "by": common::TESTER, "via": "Test Agent" })
+    );
+    assert_eq!(op["changes"].as_array().unwrap().len(), 1);
+    assert_eq!(op["changes"][0]["before"]["file_name"], "march.csv");
+    assert_eq!(op["changes"][0]["after"]["added"], 1);
+    assert_eq!(op["undoable"], false);
+    let found = agent.call("search_transactions", json!({})).await;
+    let one = json!({ "id": found["items"][0]["id"] });
+    let one = agent.call("get_transaction", one).await;
+    assert_eq!(one["edits"][0], *op);
+}
+
+/// A person and an agent work on the same staged rows, and only the person
+/// confirms: what the agent sets waits, even over what was confirmed.
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn rows_are_edited_together(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let agent = Agent::new(&pool, &h.t).await;
+    // Alex uploads the file, and picks its account.
+    let csv = "Date,Description,Amount\n2026-03-01,COFFEE,-4.50\n\
+               2026-03-02,GROCER,-80.00\n2026-03-03,CARD PAYMENT,-30.00\n";
+    let upload = format!("/api/v1/imports?account_id={}", h.alex_checking);
+    let up = call(&pool, "POST", upload).token(&h.t).bytes(csv);
+    let up = up.send().await;
+    assert!(up.status.is_success(), "{}", up.body);
+    let id = up.id();
+    let path = format!("/api/v1/imports/{id}");
+    let rows = async || {
+        h.send(&pool, "GET", &format!("{path}/rows"), None)
+            .await
+            .body["items"]
+            .clone()
+    };
+    let patch = async |at: &str, body: Value| {
+        let etag = h.send(&pool, "GET", &path, None).await.etag();
+        let r = call(&pool, "PATCH", format!("{path}/rows/{at}"));
+        let r = r.token(&h.t).if_match(&etag).json(body).send().await;
+        assert!(r.status.is_success(), "{}", r.body);
+        r.body
+    };
+    let labels =
+        json!({ "counterparty_id": h.store, "category_id": h.shopping, "purpose_id": h.alex });
+    assert_eq!(patch("0/0", labels).await["state"], "ready");
+
+    let before = h.send(&pool, "GET", &path, None).await.etag();
+    let same = call(&pool, "GET", &path).token(&h.t);
+    let same = same.header("if-none-match", &before).send().await;
+    assert_eq!(same.status, 304);
+
+    let edited = agent
+        .call(
+            "edit_import_rows",
+            json!({ "id": id, "rows": [
+                { "statement": 0, "position": 0, "tags": ["Coffee"], "description": "Coffee" },
+                { "statement": 0, "position": 1, "splits": [
+                    { "amount": "50.00", "counterparty": h.store, "category": "shopping",
+                      "purpose": "Alex" },
+                    { "amount": "30.00", "counterparty": "none", "category": "Shopping",
+                      "purpose": "Alex", "description": "Soap" },
+                ] },
+                { "statement": 0, "position": 2, "transfer_account": "Alex Credit" },
+            ] }),
+        )
+        .await;
+    assert_eq!(edited["review_url"], format!("{ORIGIN}/#/imports/{id}"));
+    assert_eq!(edited["rows"].as_array().unwrap().len(), 3);
+    assert_eq!(edited["rows"][2]["transfer_account"], "Alex · Alex Credit");
+    assert_eq!(edited["rows"][1]["splits"][1]["description"], "Soap");
+    // One change, however many rows.
+    let changed = call(&pool, "GET", &path).token(&h.t);
+    let changed = changed.header("if-none-match", &before).send().await;
+    assert_eq!(changed.status, 200);
+
+    // Each waits for Alex, the one that was ready included.
+    let now = rows().await;
+    for r in now.as_array().unwrap() {
+        assert_eq!(r["state"], "unconfirmed", "{r}");
+        assert_eq!(r["agent_edits"]["agent"]["name"], "Test Agent");
+    }
+    assert_eq!(
+        now[0]["agent_edits"]["fields"],
+        json!(["description", "tags"])
+    );
+    // What Alex sets is Alex's; the rest still waits.
+    let r = patch("0/0", json!({ "tags": ["Cafe"] })).await;
+    assert_eq!(r["agent_edits"]["fields"], json!(["description"]));
+    assert_eq!(r["state"], "unconfirmed");
+    let r = patch("0/0", json!({ "confirmed": true })).await;
+    assert_eq!(r["state"], "ready");
+    // Left out by the agent, a row isn't quietly gone; nor is a confirmed
+    // one changed without saying so.
+    let omit = json!({ "id": id, "rows": [{ "statement": 0, "position": 0, "decision": "omit" }] });
+    agent.call("edit_import_rows", omit).await;
+    let r = rows().await[0].clone();
+    assert_eq!(
+        (&r["state"], &r["confirmed"]),
+        (&json!("unconfirmed"), &json!(false))
+    );
+    let r = patch("0/0", json!({ "confirmed": true })).await;
+    assert_eq!(r["state"], "omitted");
+    let back = json!({ "id": id, "rows": [
+        { "statement": 0, "position": 0, "reset": ["decision", "tags"] },
+    ] });
+    agent.call("edit_import_rows", back).await;
+    let r = rows().await[0].clone();
+    assert_eq!(
+        (&r["state"], &r["decision"]),
+        (&json!("unconfirmed"), &json!("add"))
+    );
+    assert_eq!(r["tags"], json!([]));
+
+    // All or none, naming the row.
+    let wrong = json!({ "id": id, "rows": [
+        { "statement": 0, "position": 0, "tags": ["Lost"] },
+        { "statement": 0, "position": 1, "decision": "add_separately" },
+    ] });
+    let e = agent.try_call("edit_import_rows", wrong).await.unwrap_err();
+    assert_eq!(e, "statement 0 row 1: a new row can't be add_separately");
+    assert_eq!(rows().await[0]["tags"], json!([]));
+    let wrong =
+        json!({ "id": id, "rows": [{ "statement": 0, "position": 0, "category": "Nope" }] });
+    let e = agent.try_call("edit_import_rows", wrong).await.unwrap_err();
+    assert!(
+        e.starts_with("statement 0 row 0: no category named \"Nope\""),
+        "{e}"
+    );
+    let wrong = json!({ "id": id, "rows": [{ "statement": 0, "position": 0, "confirmed": true }] });
+    let e = agent.try_call("edit_import_rows", wrong).await.unwrap_err();
+    assert!(e.contains("unknown field `confirmed`"), "{e}");
+
+    // Another account, over the one Alex picked: a suggestion again.
+    let args = json!({ "id": id, "account": "Alex Credit" });
+    let import = agent.call("set_import_account", args).await;
+    let statement = &import["statements"][0];
+    assert_eq!(statement["account"], "Alex · Alex Credit");
+    assert_eq!(statement["account_suggested"], true);
+    assert_eq!(statement["state"], "unconfirmed");
+
+    agent.call("discard_import", json!({ "id": id })).await;
+    assert_eq!(h.send(&pool, "GET", &path, None).await.status, 404);
+    let found = agent.call("search_transactions", json!({})).await;
+    assert_eq!(found["items"], json!([]));
+}
+
+/// A transfer pair's rows share a choice, whoever makes it.
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_pair_is_edited_together(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let agent = Agent::new(&pool, &h.t).await;
+    let mut ids = Vec::new();
+    for (account, amount) in [(&h.alex_checking, "-30.00"), (&h.alex_credit, "30.00")] {
+        let csv = format!("Date,Description,Amount\n2026-03-03,CARD PAYMENT,{amount}\n");
+        let up = call(
+            &pool,
+            "POST",
+            format!("/api/v1/imports?account_id={account}"),
+        );
+        let up = up.token(&h.t).bytes(csv).send().await;
+        ids.push(up.id());
+    }
+    let row = async |id: &str| {
+        let r = h
+            .send(&pool, "GET", &format!("/api/v1/imports/{id}/rows"), None)
+            .await;
+        r.body["items"][0].clone()
+    };
+    assert_eq!(row(&ids[1]).await["status"], "transfer_pair");
+    let omit =
+        json!({ "id": ids[0], "rows": [{ "statement": 0, "position": 0, "decision": "omit" }] });
+    agent.call("edit_import_rows", omit).await;
+    for id in &ids {
+        let r = row(id).await;
+        assert_eq!(
+            (&r["decision"], &r["state"]),
+            (&json!("omit"), &json!("unconfirmed"))
+        );
+        assert_eq!(r["agent_edits"]["fields"], json!(["decision"]));
+    }
+    let path = format!("/api/v1/imports/{}", ids[1]);
+    let etag = h.send(&pool, "GET", &path, None).await.etag();
+    let r = call(&pool, "PATCH", format!("{path}/rows/0/0"))
+        .token(&h.t)
+        .if_match(&etag);
+    let r = r.json(json!({ "decision": "omit" })).send().await;
+    assert!(r.status.is_success(), "{}", r.body);
+    for id in &ids {
+        let r = row(id).await;
+        assert_eq!(
+            (&r["state"], &r["agent_edits"]),
+            (&json!("omitted"), &Value::Null)
+        );
+    }
+}
+
+/// What an agent says changes no account: its file's number is only added
+/// to one by a person.
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_sent_file_changes_no_account(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let agent = Agent::new(&pool, &h.t).await;
+    let ofx = ofx(CARD);
+    let send = |content: &str, account: &str| json!({ "file_name": "a.ofx", "content": content, "account": account });
+    let sent = agent.call("stage_import", send(&ofx, "Alex Credit")).await;
+    assert_eq!(sent["statements"][0]["account"], "Alex · Alex Credit");
+    let path = format!("/api/v1/accounts/{}", h.alex_credit);
+    let account = h.send(&pool, "GET", &path, None).await;
+    assert_eq!(account.body["numbers"], json!([]));
+
+    // Once a person confirms it, the number is the account's, and the next
+    // file can't be for another.
+    let import = format!("/api/v1/imports/{}", sent["id"].as_str().unwrap());
+    let etag = h.send(&pool, "GET", &import, None).await.etag();
+    let r = call(&pool, "PATCH", format!("{import}/statements/0"))
+        .token(&h.t)
+        .if_match(&etag)
+        .json(json!({ "confirmed": true }))
+        .send()
+        .await;
+    assert!(r.status.is_success(), "{}", r.body);
+    let account = h.send(&pool, "GET", &path, None).await;
+    assert_eq!(account.body["numbers"][0]["last4"], "2222");
+    let next = ofx.replace("-80.00", "-81.00");
+    let e = agent
+        .try_call("stage_import", send(&next, "Alex Checking"))
+        .await
+        .unwrap_err();
+    assert!(e.contains("belongs to another account"), "{e}");
+
+    let e = agent
+        .try_call("stage_import", send("hello", "Alex Checking"))
+        .await
+        .unwrap_err();
+    assert!(e.contains("not a format Exchequer reads"), "{e}");
+    // The largest file still gets through, to be read or refused.
+    let big = "\n".repeat(10 * 1024 * 1024);
+    let e = agent
+        .try_call("stage_import", send(&big, "Alex Checking"))
+        .await
+        .unwrap_err();
+    assert_eq!(e, "the file is empty");
+    let e = agent
+        .try_call("stage_import", send(&format!("{big}\n"), "Alex Checking"))
+        .await
+        .unwrap_err();
+    assert_eq!(e, "the file is over 10 MiB");
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]

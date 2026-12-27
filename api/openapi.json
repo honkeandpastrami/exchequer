@@ -2372,7 +2372,7 @@
         "tags": [
           "history"
         ],
-        "summary": "The history: recent operations that deleted something or edited a\ntransaction or an opening balance, newest first, each with everything it\nchanged and whether it can be undone. Operations older than the undo\nwindow aren't listed.",
+        "summary": "The history: recent operations that deleted something, edited a\ntransaction or an opening balance, or committed an import, newest first,\neach with who did it, everything it changed and whether it can be undone.\nOperations older than the undo window aren't listed.",
         "operationId": "history_list",
         "parameters": [
           {
@@ -2832,7 +2832,7 @@
           {
             "name": "account_id",
             "in": "query",
-            "description": "The account the file is for, if the client knows: used when the file\nnames none (a CSV) or a number no account has. Without it, such a\nstatement waits for its account in review. Refused for a file with\nseveral statements.",
+            "description": "The account the file is for, if the client knows: used when the file\nnames none (a CSV) or a number no account has. Without it, such a\nstatement waits for its account in review. Refused for a file with\nseveral statements. From an AI agent, it's a suggestion to confirm.",
             "required": false,
             "schema": {
               "type": "string",
@@ -2956,6 +2956,18 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag from your last read: a cheap way to ask whether anything changed",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -2975,6 +2987,9 @@
                 }
               }
             }
+          },
+          "304": {
+            "description": "Nothing changed since"
           },
           "404": {
             "description": "Not Found",
@@ -3373,6 +3388,97 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Change several rows together, all or none, as [`set_row`] does one.",
+        "operationId": "imports_set_rows",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The import's ETag from your last read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7272,6 +7378,25 @@
           "reconciliation"
         ]
       },
+      "AgentEdits": {
+        "type": "object",
+        "description": "What an AI agent set on a row: unconfirmed until you confirm the row.",
+        "required": [
+          "agent",
+          "fields"
+        ],
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/Suggester"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowField"
+            }
+          }
+        }
+      },
       "AgentRequest": {
         "type": "object",
         "description": "What an agent asks for: `/oauth/authorize`'s parameters.",
@@ -8516,47 +8641,55 @@
         }
       },
       "Import": {
-        "type": "object",
-        "required": [
-          "id",
-          "file_sha256",
-          "format",
-          "created_at",
-          "statements",
-          "readiness"
-        ],
-        "properties": {
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Who",
+            "description": "Who uploaded it."
           },
-          "file_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "file_sha256": {
-            "type": "string",
-            "description": "The file's identity: its bytes' SHA-256 (hex), whatever it's called."
-          },
-          "format": {
-            "$ref": "#/components/schemas/FileFormat"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "readiness": {
-            "$ref": "#/components/schemas/Readiness"
-          },
-          "statements": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StagedStatement"
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "file_sha256",
+              "format",
+              "created_at",
+              "statements",
+              "readiness"
+            ],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file_sha256": {
+                "type": "string",
+                "description": "The file's identity: its bytes' SHA-256 (hex), whatever it's called."
+              },
+              "format": {
+                "$ref": "#/components/schemas/FileFormat"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "readiness": {
+                "$ref": "#/components/schemas/Readiness"
+              },
+              "statements": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StagedStatement"
+                }
+              }
             }
           }
-        }
+        ]
       },
       "ImportBatch": {
         "type": "object",
@@ -9491,69 +9624,80 @@
         "additionalProperties": false
       },
       "Operation": {
-        "type": "object",
-        "description": "Everything one request changed.",
-        "required": [
-          "id",
-          "at",
-          "changes",
-          "undoable"
-        ],
-        "properties": {
-          "at": {
-            "type": "string",
-            "format": "date-time"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Who"
           },
-          "by": {
-            "type": [
-              "string",
-              "null"
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "at",
+              "changes",
+              "undoable"
             ],
-            "description": "The user whose token made it; absent for the server itself."
-          },
-          "changes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Change"
-            },
-            "description": "In the order they were made."
-          },
-          "id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Pass to `POST /history/{id}/undo`."
-          },
-          "not_undoable": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why it can't be undone, when it can't."
-          },
-          "undoable": {
-            "type": "boolean",
-            "description": "Whether `undo` can put it back now."
-          },
-          "undoes": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "It is the undo of this operation."
-          },
-          "undone": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/UndoneBy",
-                "description": "It was undone."
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time"
               },
-              {
-                "type": "null"
+              "changes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Change"
+                },
+                "description": "In the order they were made. For a committed import, only the\n`staged_import`: `after` has its import batch, which has what it added."
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Pass to `POST /history/{id}/undo`."
+              },
+              "not_undoable": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why it can't be undone, when it can't."
+              },
+              "undoable": {
+                "type": "boolean",
+                "description": "Whether `undo` can put it back now."
+              },
+              "undoes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "It is the undo of this operation."
+              },
+              "undone": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/UndoneBy",
+                    "description": "It was undone."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "uploaded": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Who",
+                    "description": "For a committed import: who uploaded the file."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
-            ]
+            }
           }
-        }
+        ],
+        "description": "Everything one request changed."
       },
       "OperationPage": {
         "type": "object",
@@ -9923,47 +10067,55 @@
           "items": {
             "type": "array",
             "items": {
-              "type": "object",
-              "required": [
-                "id",
-                "file_sha256",
-                "format",
-                "created_at",
-                "statements",
-                "readiness"
-              ],
-              "properties": {
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Who",
+                  "description": "Who uploaded it."
                 },
-                "file_name": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "file_sha256": {
-                  "type": "string",
-                  "description": "The file's identity: its bytes' SHA-256 (hex), whatever it's called."
-                },
-                "format": {
-                  "$ref": "#/components/schemas/FileFormat"
-                },
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "readiness": {
-                  "$ref": "#/components/schemas/Readiness"
-                },
-                "statements": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/StagedStatement"
+                {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "file_sha256",
+                    "format",
+                    "created_at",
+                    "statements",
+                    "readiness"
+                  ],
+                  "properties": {
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "file_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "file_sha256": {
+                      "type": "string",
+                      "description": "The file's identity: its bytes' SHA-256 (hex), whatever it's called."
+                    },
+                    "format": {
+                      "$ref": "#/components/schemas/FileFormat"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "readiness": {
+                      "$ref": "#/components/schemas/Readiness"
+                    },
+                    "statements": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StagedStatement"
+                      }
+                    }
                   }
                 }
-              }
+              ]
             }
           },
           "next_cursor": {
@@ -10166,6 +10318,17 @@
                 "raw"
               ],
               "properties": {
+                "agent_edits": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AgentEdits",
+                      "description": "What an AI agent set, and no person has set since."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "amount": {
                   "type": "string",
                   "description": "Signed from the account's side: negative is money leaving it.",
@@ -11081,6 +11244,29 @@
           "drop"
         ]
       },
+      "RowChange": {
+        "type": "object",
+        "description": "One row, and what to change on it.",
+        "required": [
+          "statement",
+          "position",
+          "set"
+        ],
+        "properties": {
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "set": {
+            "$ref": "#/components/schemas/RowUpdate"
+          },
+          "statement": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "RowCount": {
         "type": "object",
         "description": "How many rows of a table a migration changed one way.",
@@ -11101,6 +11287,19 @@
             "type": "string"
           }
         }
+      },
+      "RowField": {
+        "type": "string",
+        "description": "What can be set on a row.",
+        "enum": [
+          "decision",
+          "description",
+          "tags",
+          "counterparty",
+          "category",
+          "purpose",
+          "splits"
+        ]
       },
       "RowRef": {
         "type": "object",
@@ -11291,6 +11490,23 @@
             ],
             "format": "uuid",
             "description": "One of your accounts as the other side: the row is a transfer. It\nsets the counterparty label (as yours), so not with\n`counterparty_id`; `null` is the same as `counterparty_id: null`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RowsUpdate": {
+        "type": "object",
+        "description": "Rows to change together.",
+        "required": [
+          "rows"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowChange"
+            },
+            "description": "At most 500, changed in this order."
           }
         },
         "additionalProperties": false
@@ -11662,6 +11878,17 @@
           "raw"
         ],
         "properties": {
+          "agent_edits": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentEdits",
+                "description": "What an AI agent set, and no person has set since."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "amount": {
             "type": "string",
             "description": "Signed from the account's side: negative is money leaving it.",
@@ -12154,7 +12381,8 @@
           "rule",
           "local",
           "remote",
-          "match"
+          "match",
+          "agent"
         ]
       },
       "Tag": {
@@ -12492,23 +12720,24 @@
         }
       },
       "UndoneBy": {
-        "type": "object",
-        "description": "An undo, done or of another operation.",
-        "required": [
-          "at"
-        ],
-        "properties": {
-          "at": {
-            "type": "string",
-            "format": "date-time"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Who"
           },
-          "by": {
-            "type": [
-              "string",
-              "null"
-            ]
+          {
+            "type": "object",
+            "required": [
+              "at"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
           }
-        }
+        ],
+        "description": "An undo, done or of another operation."
       },
       "Unpriced": {
         "allOf": [
@@ -12780,6 +13009,26 @@
           "version": {
             "type": "string",
             "description": "Server version."
+          }
+        }
+      },
+      "Who": {
+        "type": "object",
+        "description": "Who did something: a user, or what acts for them.",
+        "properties": {
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The user; absent for the server itself."
+          },
+          "via": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What acted for them, by the name it goes by: an AI agent, or a\nscript's token. Absent if they did it in person."
           }
         }
       },
