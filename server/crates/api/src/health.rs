@@ -1,4 +1,4 @@
-//! Liveness and version endpoints (design §14). Neither reveals configuration.
+//! Liveness and version endpoints. Neither reveals configuration.
 
 use std::sync::LazyLock;
 
@@ -53,7 +53,7 @@ pub struct Version {
     /// Server version.
     version: &'static str,
     /// Newest schema migration built into this server. Backups record it so
-    /// a restore can check compatibility (design §14.2).
+    /// a restore can check compatibility.
     schema: i64,
 }
 

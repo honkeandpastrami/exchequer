@@ -1,4 +1,4 @@
-//! `/api/v1/imports` (design §6): upload a bank file, see what each of its
+//! `/api/v1/imports`: upload a bank file, see what each of its
 //! rows would become, fix what needs fixing, then commit it. The file itself
 //! isn't kept, only its parsed statements and rows, until the import is
 //! committed or discarded.
@@ -67,7 +67,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 
 // ------------------------------------------------------------- Schemas ----
 
-/// What matching found for a row (design §6.6): its label.
+/// What matching found for a row: its label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RowStatus {
@@ -148,7 +148,7 @@ impl MatchKind {
     }
 }
 
-/// What a row, a statement or an import needs (design §6.7), shown as its
+/// What a row, a statement or an import needs, shown as its
 /// colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -289,7 +289,7 @@ impl From<suggest::Label> for Label {
     }
 }
 
-/// Which level of the suggestion stack made a suggestion (docs/ai.md).
+/// Which level of the suggestion stack made a suggestion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SuggesterKind {
@@ -399,7 +399,7 @@ pub struct Import {
     version: i64,
 }
 
-/// How close an import is to committing (design §6.7).
+/// How close an import is to committing.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Readiness {
     /// Incomplete if a statement or a row is; else unconfirmed if one is;
@@ -492,8 +492,7 @@ pub struct StagedRow {
     /// For a row that will be added: the labels with neither your choice
     /// nor a suggestion. Commit refuses while any row has some.
     missing: Vec<Label>,
-    /// Labels that don't apply: a transfer's category and purpose (design
-    /// §3.2).
+    /// Labels that don't apply: a transfer's category and purpose.
     not_applicable: Vec<Label>,
     /// The row split into parts, each a split of the new transaction; empty
     /// if it isn't split. A split row is added, and its labels are the
@@ -1042,7 +1041,7 @@ fn near(candidates: Vec<NearCandidate>) -> Vec<Near<i32>> {
 }
 
 /// Works out each row's label in one statement, from what the ledger holds
-/// now (design §6.3-§6.4): `no_account` without an account; a
+/// now: `no_account` without an account; a
 /// `duplicate` when its bank ID was imported into the account before and
 /// the bank's row is unchanged (or there's nothing to compare it with), a
 /// `possible_duplicate` when it changed; then a transfer between the
@@ -1193,14 +1192,13 @@ fn conflict_of(r: &Matchable) -> Option<RowKey> {
     ))
 }
 
-/// Works out transfer pairs among the rows of every staged import (design
-/// §6.4): two new rows in two of your accounts, with opposite amounts a few
-/// days apart, unless your choice of either's other side says otherwise
-/// ([`bank_import::matching`]). A row you chose as a transfer to one account
-/// that fits a row in another is a transfer pair too, a conflicting one:
-/// your choice stays its default ([`guess`]). A row's choice doesn't change
-/// whether it's paired, so choosing never changes its label. Touches and
-/// returns the imports whose rows changed.
+/// Works out transfer pairs among the rows of every staged import: two new rows
+/// in two of your accounts, with opposite amounts a few days apart, unless your
+/// choice of either's other side says otherwise ([`bank_import::matching`]). A
+/// row you chose as a transfer to one account that fits a row in another is a
+/// transfer pair too, a conflicting one: your choice stays its default
+/// ([`guess`]). A row's choice doesn't change whether it's paired, so choosing
+/// never changes its label. Touches and returns the imports whose rows changed.
 async fn rematch(db: &mut PgConnection) -> Result<HashSet<Uuid>, Problem> {
     let rows = store::imports::matchable(&mut *db).await?;
     let open = |r: &Matchable| {
@@ -1289,7 +1287,7 @@ async fn staged_statements(
 }
 
 /// Suggests these statements' labels again where they aren't yours or
-/// confidently suggested (design §8), and touches the imports whose
+/// confidently suggested, and touches the imports whose
 /// suggestions changed.
 async fn resuggest(
     db: &mut PgConnection,
@@ -1337,8 +1335,7 @@ async fn refresh_others(
 /// suggestion; a label with neither is missing. The other side is a
 /// counterparty or, for a transfer, one of your accounts (a transfer pair
 /// added as one transfer has its other row's); a transfer has no category
-/// or purpose unless one account is liquid and the other isn't (design
-/// §3.2).
+/// or purpose unless one account is liquid and the other isn't.
 #[derive(Debug, PartialEq, Eq)]
 struct Labels {
     counterparty: Option<Uuid>,
@@ -1382,7 +1379,7 @@ impl Took {
     }
 }
 
-/// What a row showed when you confirmed it (design §6.7): its
+/// What a row showed when you confirmed it: its
 /// label, its transfer pair (and whether it conflicts with your choice),
 /// and the AI suggestions short of certain it took. The tick holds while
 /// the label and pair are the same and it takes no AI suggestion it didn't
@@ -1504,7 +1501,7 @@ fn labels(r: &RowRow, suggestions: &[SuggestionRow], cx: &Context) -> Labels {
             continue;
         }
         // A purpose names someone and a category something: blank is
-        // neither (design §4.1).
+        // neither.
         if chosen(label) {
             if slot.is_none() {
                 out.missing.push(label);
@@ -1538,7 +1535,7 @@ fn decision_of(r: &RowRow) -> Result<Option<Decision>, Problem> {
 }
 
 // ------------------------------------------------ Matching, suggesting ----
-// A row's default is a suggestion (design §6.7, docs/ai.md): matching is
+// A row's default is a suggestion: matching is
 // logic, and as sure as what it found.
 
 /// What matching suggests for a row.
@@ -2070,7 +2067,7 @@ async fn get(
 /// Upload a bank file (OFX, QFX, QBO or CSV; the format is read from the
 /// content). Its rows are staged, each with what it would become, and
 /// suggestions are made: the account of a statement that has none, and every
-/// row's labels (docs/ai.md). Nothing enters the ledger until the import is
+/// row's labels. Nothing enters the ledger until the import is
 /// committed.
 #[utoipa::path(post, path = "/imports", tag = "imports", security(("bearer" = [])),
     params(UploadParams),
@@ -2841,7 +2838,7 @@ async fn edit_row(
     Ok(())
 }
 
-/// Confirm rows, or untick them (design §6.7): what a ticked row
+/// Confirm rows, or untick them: what a ticked row
 /// takes counts as yours, so an import whose rows you ticked is ready to
 /// commit. A row that's incomplete or omitted isn't ticked. Each tick
 /// goes by itself when its row changes under it.
@@ -3114,8 +3111,8 @@ async fn carry_out(
         return Ok(None);
     }
 
-    // Every row that's added needs each label from you or a suggestion
-    // (design §8): exactly the incomplete rows.
+    // Every row that's added needs each label from you or a suggestion: exactly
+    // the incomplete rows.
     let shown = shown(tx, id, rows.clone()).await?;
     let lacking: Vec<String> = shown
         .iter()

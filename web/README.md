@@ -1,6 +1,6 @@
 # Exchequer web app
 
-SvelteKit with the static adapter (design §13). The build is served by the API
+SvelteKit with the static adapter. The build is served by the API
 container at `/`, so it talks to `/api/v1` on the same origin. Routes live in the URL
 hash and every path is relative, so it works under any proxy prefix.
 
@@ -12,7 +12,7 @@ just web-check   # from the repo root: what CI runs
 ```
 
 Sign in with a passkey: run the API with `EXCHEQUER_ORIGIN=http://localhost:5173`, and
-invite yourself with `cargo run -p server -- invite NAME` (design §10). Or paste a token.
+invite yourself with `cargo run -p server -- invite NAME`. Or paste a token.
 Either is kept in the browser's localStorage until you sign out.
 
 ## Layout

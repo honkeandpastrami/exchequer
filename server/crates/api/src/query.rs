@@ -1,7 +1,7 @@
-//! `POST /api/v1/query` (design §7): one aggregation over postings, filtered,
+//! `POST /api/v1/query`: one aggregation over postings, filtered,
 //! grouped and bucketed. A posting is one split's movement on one of your
 //! accounts, signed (+ in, − out), carrying the split's derived kind and
-//! (default) purpose. Rows are per commodity: nothing is valued yet (§3.4).
+//! (default) purpose. Rows are per commodity: nothing is valued yet.
 //!
 //! Splits are classified by `ledger`, as everywhere else, so a kind or a
 //! default purpose here can't disagree with the ledger rules.
@@ -428,7 +428,7 @@ fn row(
 
 // ------------------------------------------------------------ Handlers ----
 
-/// Aggregate postings: filter × group by × bucket (design §7). Read-only,
+/// Aggregate postings: filter × group by × bucket. Read-only,
 /// despite being a POST (the filters don't fit a query string).
 #[utoipa::path(post, path = "/query", tag = "reports", security(("bearer" = [])),
     request_body = QueryRequest,

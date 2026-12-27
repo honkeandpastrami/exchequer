@@ -1,8 +1,8 @@
 <script lang="ts">
-	// Rows by state (docs/ux.md §5): every state, then all of them, always all
+	// Rows by state: every state, then all of them, always all
 	// five and in the same order, wherever rows are counted. With `pick`, each
 	// is also the filter that shows those rows. One row of equal cells, or a
-	// list, by the section's look (§3).
+	// list, by the section's look.
 	import type { Schemas } from '../api/client';
 	import { allRows, stateOrder, states } from '../views/imports';
 	import Mark from './Mark.svelte';

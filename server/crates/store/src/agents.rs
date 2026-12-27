@@ -1,4 +1,4 @@
-//! AI agents signed in through the browser (design §10): the codes they
+//! AI agents signed in through the browser: the codes they
 //! collect once approved, and their access and refresh tokens. Only SHA-256
 //! hashes of secrets are stored.
 

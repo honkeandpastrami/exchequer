@@ -1,22 +1,21 @@
 # Exchequer — import
 
 What import does, as seen from a client or a reviewer: given these files and these choices,
-what ends up in the ledger. Why it works this way is in
-[design §6](design.md#6-component-import-pipeline); suggestions are in [`ai.md`](ai.md).
+what ends up in the ledger. Suggestions are in [`ai.md`](ai.md).
 
 > **How this doc is written.** Each rule appears once.
 >
 > **In:** behaviour visible at the API or the UI, as rules (*when X, Y*), one sentence each,
-> present tense; the concepts, defined once in the table below, in design §6's terms, no
+> present tense; the concepts, defined once in the table below, no
 > synonyms; tables for anything that enumerates; what's refused, and when.
 >
-> **Out:** why (design §6: link it); endpoints, fields and parameters (the spec: name the
+> **Out:** why; endpoints, fields and parameters (the spec: name the
 > endpoint at most); constant values (link the constant); step-by-step algorithms (the
 > source: state the rule they guarantee); history ("now", "was", versions, "not built
-> yet"); screen wording and layout (`ux.md`, the source); anything already in `design.md` or
+> yet"); screen wording and layout (`ux.md`, the source); anything already in
 > `ai.md` (link it); more than one example per rule.
 >
-> **Shape:** sections in pipeline order, numbered like design §6.x; each opens with a
+> **Shape:** sections in pipeline order; each opens with a
 > one-line job, then its rules. Budget: about 30 lines a section, 200 for the doc. Over
 > budget means detail crept in: cut, don't make room.
 
@@ -35,15 +34,6 @@ what ends up in the ledger. Why it works this way is in
 | **Confirmed** | Your tick on a row: you read what it shows and agree |
 | **Readiness** | How close a staged import is to committing |
 | **Import batch** | The transactions one commit made; undone as one |
-
-## 6.2 Upload
-
-Job: a file becomes a staged import, whoever sends it.
-
-- A person, a script or an AI agent can send one, and edit or discard any. It names who sent
-  it, and so does History once it's committed.
-- The account an agent gives is a suggestion: confident, short of certain. A file it sends
-  twice is staged once.
 
 ## 6.3 Duplicates
 
@@ -118,10 +108,8 @@ with.
   making its labels your choices (a pair can still form). It holds while the row shows what
   you ticked, and goes by itself when that changes. An incomplete or omitted row can't be
   ticked. Ticks can be taken back until commit.
-- **An agent's edits** wait for you: the row is `unconfirmed`, even set to omit or ticked
-  before, until you tick it or set those fields yourself. An agent can't confirm or commit.
-- **Several at once:** an edit applies to the import as last read; clients follow changes
-  with `If-None-Match`.
+- What an AI agent sets, a statement's account included, is `unconfirmed` until you tick it or
+  set it yourself, even on a row it omits or one you had ticked.
 - **Readiness** of a staged import: `incomplete` if a statement or a row is, else
   `unconfirmed` if one is, else `ready`; with its rows by state and the transactions a commit
   would add.
@@ -146,7 +134,7 @@ Job: what review shows becomes ledger transactions, all at once or not at all.
 - Every bank row now in the ledger keeps its raw fields as the file had it; files are told
   apart by their bytes, so a copy under another name adds nothing. Uploaded files aren't
   kept.
-- A closed month (design §4.4) or a broken ledger rule refuses the whole commit, naming the
+- A closed month or a broken ledger rule refuses the whole commit, naming the
   row.
 - After a commit, every other staged import is worked out again, since the ledger changed.
 - Undoing a batch deletes its transactions and their recorded bank rows. Every transaction
@@ -154,4 +142,4 @@ Job: what review shows becomes ledger transactions, all at once or not at all.
 - **Committing several:** each import listed as `ready` is committed on its own, oldest
   first, checked again just before its turn; each comes back committed, or skipped with the
   reason (gone, not ready, changed since, refused).
-- An OFX ledger balance is recorded as a balance check on commit (design §7.1).
+- An OFX ledger balance is recorded as a balance check on commit.

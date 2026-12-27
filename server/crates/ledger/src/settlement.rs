@@ -1,10 +1,10 @@
-//! Household settlement (design §4.2–§4.5): what a split means between
+//! Household settlement: what a split means between
 //! parties, and the monthly statement computed from that.
 //!
 //! Nothing here is stored. [`effect`] reads one classified split; the caller
 //! turns each effect into an [`Item`], and [`Settlement::compute`] routes
 //! every item across the settlement tree of its month. Statements are then
-//! read off for any month, always from the current data (design §4.4).
+//! read off for any month, always from the current data.
 //!
 //! Signs: on the edge between a child and its parent, a positive amount goes
 //! from the child to the parent (the child owes, or the child paid).
@@ -159,7 +159,7 @@ pub fn default_settles(date: Date) -> Month {
     Month::of(date).previous()
 }
 
-/// A month's parameters (design §4.3, step 3).
+/// A month's parameters.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MonthParams {
     /// What the Household owes each person for the month.
@@ -210,7 +210,7 @@ pub struct Edge {
 
 impl Edge {
     /// `claims − paid`: what the stipend must have been if the month was
-    /// settled exactly (design §4.5).
+    /// settled exactly.
     pub fn implied_stipend(&self) -> Result<Amount, NumberError> {
         self.claims.checked_sub(self.paid)
     }

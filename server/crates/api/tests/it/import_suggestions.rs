@@ -1,4 +1,4 @@
-//! Suggestions in staging (design §8): a statement's suggested account and
+//! Suggestions in staging: a statement's suggested account and
 //! rows' suggested labels, how review shows them, what commit takes and what
 //! it records. The suggesters themselves come later; these tests store
 //! suggestions directly. Needs `just db-up`.

@@ -1,4 +1,4 @@
-//! `/api/v1/reports` (design §7): named reports built on the query engine
+//! `/api/v1/reports`: named reports built on the query engine
 //! and the settlement. Others (income vs. expense, spending by category or
 //! tag, balance history) are single `/query` calls.
 
@@ -164,7 +164,7 @@ pub struct PartyAmount {
     amount: Amount,
 }
 
-/// The household's month (design §4.3), in USD. Income, expenses and
+/// The household's month, in USD. Income, expenses and
 /// savings count only amounts in USD; stipends and business
 /// funding come from the settlement, which values other commodities at
 /// prices.

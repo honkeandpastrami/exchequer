@@ -1,4 +1,4 @@
-// The settlement pages (design §4.3): edges of the settlement tree month by
+// The settlement pages: edges of the settlement tree month by
 // month. Positive amounts go from the child to the parent.
 
 import type { Schemas } from '../api/client';

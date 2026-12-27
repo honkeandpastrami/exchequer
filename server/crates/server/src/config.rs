@@ -1,4 +1,4 @@
-//! Configuration from environment variables (design §14.1).
+//! Configuration from environment variables.
 //!
 //! Secrets never arrive as plain environment variables: for each secret
 //! setting `X`, the server reads the file named by `X_FILE` (a podman secret
@@ -63,23 +63,23 @@ pub struct Config {
     /// zone: what "today" and a bank file's dates mean. The image has no
     /// time zone files; the names come with the binary.
     pub zone: TimeZone,
-    /// `EXCHEQUER_LOCAL_AI`: the local AI method (design §8), by its ID,
+    /// `EXCHEQUER_LOCAL_AI`: the local AI method, by its ID,
     /// default the newest (`lexical-knn-v2`); `off` for none.
     pub local_ai: Option<String>,
-    /// Remote AI (design §8), when its endpoint, deployment and key are all
+    /// Remote AI, when its endpoint, deployment and key are all
     /// given; none of them, no remote AI.
     pub remote_ai: Option<RemoteAi>,
     pub prices: PriceConfig,
     /// `EXCHEQUER_UNDO_DAYS`: how long a delete or a transaction's edit can
     /// be undone, 1-3650 days, default 90; then what it removed is erased.
     pub undo_days: u32,
-    /// `EXCHEQUER_BACKUP_MANAGER`: where the backup manager listens (design
-    /// §14.2), `http://exchequer-backup-manager:7439`; unset, the server
-    /// asks for no backups.
+    /// `EXCHEQUER_BACKUP_MANAGER`: where the backup manager listens,
+    /// `http://exchequer-backup-manager:7439`; unset, the server asks for no
+    /// backups.
     pub backup_manager: Option<String>,
 }
 
-/// Price sources (design §3.4).
+/// Price sources.
 #[derive(Debug)]
 pub struct PriceConfig {
     /// `EXCHEQUER_PRICE_SOURCES`: names in order, default `tiingo,ecb`;

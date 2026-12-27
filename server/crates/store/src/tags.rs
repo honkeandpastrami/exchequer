@@ -1,4 +1,4 @@
-//! Tags: free-form labels on transactions (design §3.1).
+//! Tags: free-form labels on transactions.
 
 use sqlx::PgExecutor;
 use uuid::Uuid;

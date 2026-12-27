@@ -1,4 +1,4 @@
-//! Conventions shared by every resource (design §5): optimistic concurrency
+//! Conventions shared by every resource: optimistic concurrency
 //! with ETag/If-Match, cursor pagination, and idempotency keys on POST.
 
 use axum::body::{Body, to_bytes};

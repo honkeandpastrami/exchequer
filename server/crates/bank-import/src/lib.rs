@@ -1,4 +1,4 @@
-//! Bank file import (design §6.1): find out what a file is from its content
+//! Bank file import: find out what a file is from its content
 //! and parse it into statements of normalized rows. No database and no
 //! network: the server decides what the rows mean.
 

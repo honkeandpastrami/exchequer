@@ -1,4 +1,4 @@
-//! Prices for a request (design §3.4): what's stored now, and what's
+//! Prices for a request: what's stored now, and what's
 //! missing fetched from the price sources, in order, after the request has
 //! answered. A source that fails, is rate-limited or has nothing is passed
 //! over for the next; the request answers at once, with the newest stored

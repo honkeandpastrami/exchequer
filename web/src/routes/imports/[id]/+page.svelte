@@ -68,7 +68,7 @@
 	let txs: Map<string, Schemas['Transaction']> = $state(new Map());
 	// The rows of one state, or all.
 	let shown = $state<State | ''>('');
-	// The rows the filter picked, kept while you work on them.
+	// The rows the filter picked, kept while you work on them:
 	// a row you change stays on screen until the filter is picked again.
 	let pinned: Set<string> | null = $state(null);
 	let open: string | null = $state(null);

@@ -1,11 +1,11 @@
-//! The query engine's core (design §7): postings, grouping and buckets.
+//! The query engine's core: postings, grouping and buckets.
 //!
 //! Every split moves value out of one side and into the other. A *posting* is
 //! one of those movements on one of your accounts, signed (+ in, − out) and
 //! carrying the split's derived labels. Flows sum postings per group and
 //! bucket; balances accumulate them. Amounts of different commodities are
 //! never added: the commodity is always part of the group (valuation comes
-//! with prices, §3.4).
+//! with prices).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,8 +29,8 @@ pub struct Posting {
     /// (money into or out of an investment or a loan): a transfer there, so
     /// the income or expense counts once, on the liquid side.
     pub kind: Kind,
-    /// The split's purpose, on the liquid side of an income or expense
-    /// (design §4.1). `None` where a purpose doesn't apply.
+    /// The split's purpose, on the liquid side of an income or expense. `None`
+    /// where a purpose doesn't apply.
     pub purpose: Option<PartyId>,
     pub category: Option<CategoryId>,
     /// The outside party of an income or expense.
@@ -88,7 +88,7 @@ pub fn postings(
 }
 
 /// Which postings count: the one filter behind every query, report and list
-/// of transactions (design §7). Filters combine with AND, the values inside
+/// of transactions. Filters combine with AND, the values inside
 /// one with OR; an empty list takes anything. `None` in a list takes
 /// postings with no value there (no category, say).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

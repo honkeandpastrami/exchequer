@@ -1,4 +1,4 @@
-# Every merge to main is a release (docs/deployment.md): it picks the next
+# Every merge to main is a release: it picks the next
 # version from the merged pull requests' labels (deploy/release-version), tags
 # the merge commit vX.Y.Z, stamps the server and backup manager images the merge
 # queue built from that commit with the version (building them only if there

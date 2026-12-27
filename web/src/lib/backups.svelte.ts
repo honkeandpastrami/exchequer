@@ -2,18 +2,16 @@
 // every page (Shell).
 
 import { api, ok } from './api/client';
-import { ended, type BackupStatus, type Ended } from './views/backups';
+import type { BackupStatus } from './views/backups';
 
 const EVERY = 5 * 60 * 1000;
 /** Under a proxy's usual minute; the server waits at most 50. */
 const WAIT_SECS = 25;
 
-export const backups: {
-	status: BackupStatus | null;
-	failure: unknown;
-	/** How the backup last followed ended. */
-	ended: Ended | null;
-} = $state({ status: null, failure: null, ended: null });
+export const backups: { status: BackupStatus | null; failure: unknown } = $state({
+	status: null,
+	failure: null
+});
 
 export async function refresh() {
 	try {
@@ -26,17 +24,15 @@ export async function refresh() {
 
 let following = false;
 
-/** Waits for the backup being made, if there's one, and notes how it ended. */
-export async function follow(before = backups.status) {
-	if (following || !before) return;
+/** Waits for the backup being made, if there's one. */
+export async function follow() {
+	if (following) return;
 	following = true;
-	backups.ended = null;
 	try {
 		while (backups.status?.running)
 			backups.status = ok(
 				await api.GET('/api/v1/backups', { params: { query: { wait: WAIT_SECS } } })
 			);
-		if (backups.status) backups.ended = ended(before, backups.status);
 	} finally {
 		following = false;
 	}
@@ -44,10 +40,8 @@ export async function follow(before = backups.status) {
 
 /** Backs up now, and waits for it. */
 export async function backUp() {
-	const before = backups.status;
-	backups.ended = null;
 	backups.status = ok(await api.POST('/api/v1/backups'));
-	await follow(before);
+	await follow();
 }
 
 /** Asks now, every few minutes, and on coming back to the page; returns how to stop. */

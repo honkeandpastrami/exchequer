@@ -1,4 +1,4 @@
-//! `/api/v1/sessions`: the clients using tokens (design §10). A browser
+//! `/api/v1/sessions`: the clients using tokens. A browser
 //! or an AI agent signed in is a session; so is each tool, on each host, using a
 //! script's token. Signing a session out revokes its token.
 

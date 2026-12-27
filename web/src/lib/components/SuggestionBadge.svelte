@@ -4,11 +4,11 @@
 	import { pixels, rootFont } from '../layout';
 	import { percent, sourceNames, suggesterName } from '../views/imports';
 
-	// A suggested value's mark (docs/ai.md): the source's hue, solid when
+	// A suggested value's mark: the source's hue, solid when
 	// confident, outlined when not. Its why shows in a bubble next to it, on
-	// hover from whatever can hover (a mouse, a pencil) and on a tap
-	// (docs/ux.md §6); the bubble floats, so nothing under it moves.
-	// Compact: the percentage only, where space is short; the hue still says who.
+	// hover from whatever can hover (a mouse, a pencil) and on a tap; the bubble
+	// floats, so nothing under it moves. Compact: the percentage only, where space
+	// is short; the hue still says who.
 	let {
 		suggestion,
 		compact = false

@@ -1,4 +1,4 @@
-//! The deterministic discrepancy finder (design §7.1, step 1).
+//! The deterministic discrepancy finder.
 //!
 //! When a balance check isn't resolved, the difference `ledger − bank` is
 //! explained by searching the account's postings in the window since its

@@ -1,6 +1,6 @@
 #!/bin/sh
 # build-images: build the server and backup manager images from this checkout, as a
-# fallback to the released ones (deploy/README.md, "Updating").
+# fallback to the released ones.
 #
 #   deploy/build-images
 #

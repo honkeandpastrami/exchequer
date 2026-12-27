@@ -52,7 +52,7 @@ fn date_like(t: &str) -> bool {
             .all(|p| (1..=4).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// For showing and sending (design §8): no processor prefix, and dates,
+/// For showing and sending: no processor prefix, and dates,
 /// store numbers (`#123`) and runs of 5 or more digits each replaced by
 /// `#`, so it can't carry a card or account number.
 #[must_use]

@@ -1,4 +1,4 @@
-//! Local AI (design §8, docs/ai.md): suggestion methods that learn from the
+//! Local AI: suggestion methods that learn from the
 //! ledger's labeled history, in process. Each is a [`suggest::Method`];
 //! [`METHODS`] lists them, and configuration picks one by its ID
 //! (`<name>-v<version>`), so a new method replaces an old one without

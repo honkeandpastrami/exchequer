@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "External calls (design §15): the only place household data leaves the server"
+description = "External calls: the only place household data leaves the server"
 
 [lints]
 workspace = true
@@ -18,5 +18,5 @@ serde_json = { version = "1.0.154", features = ["raw_value"] }
 thiserror = "2.0.21"
 time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
 # Blocking: suggesters run on blocking threads. rustls with ring and bundled
-# root certificates: the image has no system certificates (design §15).
+# root certificates: the image has no system certificates.
 ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }

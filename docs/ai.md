@@ -1,23 +1,22 @@
 # Exchequer — suggestions and AI
 
 What suggestions do, as seen from a client or a reviewer: given these rows, this ledger and
-these choices, what each row is shown as and why. Why it works this way is in
-[design §8](design.md#8-component-suggestions); what matching finds and how
-review and commit treat a row are in [`import.md`](import.md).
+these choices, what each row is shown as and why. What matching finds, and
+how review and commit treat a row, are in [`import.md`](import.md).
 
 > **How this doc is written.** Each rule appears once.
 >
 > **In:** behaviour visible at the API or the UI, as rules (*when X, Y*), one
-> sentence each, present tense; the concepts, defined once in the table below, in design
-> §8's terms, no synonyms; tables for anything that enumerates; what's refused, and when.
+> sentence each, present tense; the concepts, defined once in the table below, no
+> synonyms; tables for anything that enumerates; what's refused, and when.
 >
-> **Out:** why (design §8: link it); endpoints, fields and parameters (the spec: name the
+> **Out:** why; endpoints, fields and parameters (the spec: name the
 > endpoint at most); constant values (link the constant); step-by-step algorithms (the
 > source: state the rule they guarantee); history ("now", "was", versions, "not built
-> yet"); screen wording and layout (`ux.md`, the source); anything already in `design.md` or
+> yet"); screen wording and layout (`ux.md`, the source); anything already in
 > `import.md` (link it); more than one example per rule.
 >
-> **Shape:** sections in design §8's order: what's suggested, transfers, matching, the stack,
+> **Shape:** sections in this order: what's suggested, transfers, matching, the stack,
 > what a suggestion records, review and commit, then one section per level. Each opens with
 > a one-line job, then its rules. Budget: about 20 lines a section, 40 for a level's
 > section with its tables, 250 for the doc. Over budget means detail crept in: cut, don't
@@ -55,7 +54,7 @@ Job: a level can say a row is a transfer, the same way it says anything else.
 - Every level may suggest one of your accounts as a row's other side, and every level sees
   the row's potential transfer matches.
 - Once a row's other side is settled as an account, its category and purpose are settled as
-  none and not asked (design §3.2); between a liquid and a non-liquid account, they're
+  none and not asked; between a liquid and a non-liquid account, they're
   asked as usual.
 - Whether two staged rows are one transfer is matching's, not a suggestion
   ([`import.md` §6.4](import.md#64-transfers)): suggestions never prevent a pair, and a pair
@@ -123,8 +122,7 @@ Job: you see which values are suggestions, and change only what you disagree wit
 - Picking or confirming a statement's account remembers the file's account number for it.
 - Setting a label makes it yours; reverting it hands it back to its suggestion. Saving a
   row's form makes every label it shows yours.
-- No counterparty is a choice you can make; a category and a purpose always name one
-  (design §4.1).
+- No counterparty is a choice you can make; a category and a purpose always name one.
 - A row split into parts has no suggestions of its own: the parts' labels are all yours.
 - Commit takes suggestions where you made no choice, with no step to accept them; states,
   ticks and refusals are in [`import.md`](import.md#66-review).
@@ -172,7 +170,7 @@ Job: a decision model on Azure AI Foundry answers what local AI left unsure.
 - Options and their descriptions are computed from the ledger on each request; the wording
   is in [templates](../server/crates/suggest-remote-ai/resources/).
 - It's shown the row, its account, the facts and the most similar past transactions, never
-  an identifier (design §19.2).
+  an identifier.
 - A request the service refuses makes remote AI step aside for that row; any other failure
   stops it for the rest of that upload. Either is logged without the request.
 - A new wording is a new questions version, measured with the backtest before use.

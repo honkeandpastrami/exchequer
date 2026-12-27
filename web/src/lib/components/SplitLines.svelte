@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	// A transaction's splits (docs/ux.md §7): one field per line, in the order
+	// A transaction's splits: one field per line, in the order
 	// from, to, amount, category, For, note; with two or more, each split is
 	// a numbered block. Fields a split can't have stay in their place,
 	// disabled (see `preview`); the rarer ones (another commodity received, a
@@ -211,7 +211,7 @@
 				status={p.category && (status || filled(split, i, 'category')) ? categoryStatus : undefined}
 			>
 				{#if p.category}
-					<!-- Required where a purpose is (design §4.1). -->
+					<!-- Required where a purpose is. -->
 					{@const unset = split.category === UNSET || (p.purpose && !split.category)}
 					<select
 						id="{uid}-{i}-category"

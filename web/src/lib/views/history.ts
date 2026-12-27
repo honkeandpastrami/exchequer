@@ -1,6 +1,6 @@
-// The History page (design §3.1): each recent operation that deleted
-// something, edited a transaction or an opening balance, or committed an
-// import, as one row like a transaction's (docs/ux.md §5): what it was about, its amount, a status saying what
+// The History page: each recent operation that deleted something, edited a
+// transaction or an opening balance, or committed an import, as one row like a
+// transaction's: what it was about, its amount, a status saying what
 // happened, and only the values that tell it apart.
 
 import type { Schemas } from '../api/client';

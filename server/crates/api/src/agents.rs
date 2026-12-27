@@ -1,4 +1,4 @@
-//! AI agents signing in through the browser (design §10): OAuth 2.1, as the
+//! AI agents signing in through the browser: OAuth 2.1, as the
 //! MCP specification asks for it. The agent sends the person to
 //! `/oauth/authorize`; the web app shows who's asking and, approved, sends
 //! them back with a code, which the agent changes at `/oauth/token` for an

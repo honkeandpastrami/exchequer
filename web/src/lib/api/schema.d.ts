@@ -284,7 +284,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Books an adjustment with *Reconciliation* on the check's day (design §3)
+		 * Books an adjustment with *Reconciliation* on the check's day
 		 *     so the ledger equals the bank's figure, and returns the check.
 		 */
 		post: operations['balance_checks_reconcile'];
@@ -532,7 +532,7 @@ export interface paths {
 		 * Upload a bank file (OFX, QFX, QBO or CSV; the format is read from the
 		 *     content). Its rows are staged, each with what it would become, and
 		 *     suggestions are made: the account of a statement that has none, and every
-		 *     row's labels (docs/ai.md). Nothing enters the ledger until the import is
+		 *     row's labels. Nothing enters the ledger until the import is
 		 *     committed.
 		 */
 		post: operations['imports_upload'];
@@ -620,7 +620,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Confirm rows, or untick them (design §6.7): what a ticked row
+		 * Confirm rows, or untick them: what a ticked row
 		 *     takes counts as yours, so an import whose rows you ticked is ready to
 		 *     commit. A row that's incomplete or omitted isn't ticked. Each tick
 		 *     goes by itself when its row changes under it.
@@ -839,7 +839,7 @@ export interface paths {
 		/** List prices, newest first. */
 		get: operations['prices_list'];
 		put?: never;
-		/** Enter a price by hand. It wins over fetched ones (design §3.4). */
+		/** Enter a price by hand. It wins over fetched ones. */
 		post: operations['prices_create'];
 		delete?: never;
 		options?: never;
@@ -943,7 +943,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Aggregate postings: filter × group by × bucket (design §7). Read-only,
+		 * Aggregate postings: filter × group by × bucket. Read-only,
 		 *     despite being a POST (the filters don't fit a query string).
 		 */
 		post: operations['reports_query'];
@@ -1060,7 +1060,7 @@ export interface paths {
 		};
 		/**
 		 * Statements for a range of months, without their lines: the history used
-		 *     to check migrated data (each edge's `implied_stipend`, design §4.5).
+		 *     to check migrated data (each edge's `implied_stipend`).
 		 */
 		get: operations['settlements_history'];
 		put?: never;
@@ -1122,7 +1122,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Reopen a closed month. Always allowed (design §4.4). */
+		/** Reopen a closed month. Always allowed. */
 		post: operations['settlements_reopen'];
 		delete?: never;
 		options?: never;
@@ -1139,7 +1139,7 @@ export interface paths {
 		};
 		/**
 		 * The month's statement: each edge's claims, stipend, due, paid,
-		 *     outstanding and lines (design §4.3). Always computed from current data.
+		 *     outstanding and lines. Always computed from current data.
 		 */
 		get: operations['settlements_statement'];
 		put?: never;
@@ -1159,7 +1159,7 @@ export interface paths {
 		};
 		/**
 		 * Measure a local AI method, alone or with remote AI after it, on the
-		 *     ledger's own past (docs/ai.md). For each month, the method learns from
+		 *     ledger's own past. For each month, the method learns from
 		 *     everything before it, then suggests labels for the month's transactions
 		 *     (between one of your accounts and the outside) as if they were being
 		 *     imported, and an account for each account's transactions; remote AI, if
@@ -1444,7 +1444,7 @@ export interface components {
 			/**
 			 * @description Investment accounts and mortgages are not liquid: activity inside them
 			 *     is never shared, and money into or out of them is an expense or
-			 *     income (design §4.1).
+			 *     income.
 			 */
 			liquid: boolean;
 			name: string;
@@ -1668,7 +1668,7 @@ export interface components {
 			ledger: string;
 			/**
 			 * @description The adjustments with *Reconciliation* on this account, commodity and
-			 *     day (design §3).
+			 *     day.
 			 */
 			reconciled: components['schemas']['CandidateSplit'][];
 			/**
@@ -2009,7 +2009,7 @@ export interface components {
 			unpriced: components['schemas']['Unpriced'][];
 		};
 		/**
-		 * @description The household's month (design §4.3), in USD. Income, expenses and
+		 * @description The household's month, in USD. Income, expenses and
 		 *     savings count only amounts in USD; stipends and business
 		 *     funding come from the settlement, which values other commodities at
 		 *     prices.
@@ -2077,7 +2077,7 @@ export interface components {
 			account_id: string;
 			/**
 			 * @description The row's ID: the bank's own (OFX `FITID`), or the hash of its date,
-			 *     description and amount (design §6.3). 1-200 characters.
+			 *     description and amount. 1-200 characters.
 			 */
 			fingerprint: string;
 			/**
@@ -2485,7 +2485,7 @@ export interface components {
 				/**
 				 * @description Investment accounts and mortgages are not liquid: activity inside them
 				 *     is never shared, and money into or out of them is an expense or
-				 *     income (design §4.1).
+				 *     income.
 				 */
 				liquid: boolean;
 				name: string;
@@ -2525,7 +2525,7 @@ export interface components {
 				ledger: string;
 				/**
 				 * @description The adjustments with *Reconciliation* on this account, commodity and
-				 *     day (design §3).
+				 *     day.
 				 */
 				reconciled: components['schemas']['CandidateSplit'][];
 				/**
@@ -2719,10 +2719,7 @@ export interface components {
 				missing: components['schemas']['Label'][];
 				/** @description The bank's own ID for the row, if it has one. */
 				native_id?: string | null;
-				/**
-				 * @description Labels that don't apply: a transfer's category and purpose (design
-				 *     §3.2).
-				 */
+				/** @description Labels that don't apply: a transfer's category and purpose. */
 				not_applicable: components['schemas']['Label'][];
 				/**
 				 * @description The choices the row has, in the order shown: `add` and `omit`,
@@ -2904,7 +2901,7 @@ export interface components {
 		QueryResult: {
 			rows: components['schemas']['Row'][];
 		};
-		/** @description How close an import is to committing (design §6.7). */
+		/** @description How close an import is to committing. */
 		Readiness: {
 			/**
 			 * Format: int32
@@ -3015,7 +3012,7 @@ export interface components {
 			redirect_host: string;
 		};
 		/**
-		 * @description What a row, a statement or an import needs (design §6.7), shown as its
+		 * @description What a row, a statement or an import needs, shown as its
 		 *     colour.
 		 * @enum {string}
 		 */
@@ -3119,7 +3116,7 @@ export interface components {
 			transfer_account_id?: string | null;
 		};
 		/**
-		 * @description What matching found for a row (design §6.6): its label.
+		 * @description What matching found for a row: its label.
 		 * @enum {string}
 		 */
 		RowStatus: 'new' | 'duplicate' | 'possible_duplicate' | 'transfer_pair' | 'no_account';
@@ -3375,10 +3372,7 @@ export interface components {
 			missing: components['schemas']['Label'][];
 			/** @description The bank's own ID for the row, if it has one. */
 			native_id?: string | null;
-			/**
-			 * @description Labels that don't apply: a transfer's category and purpose (design
-			 *     §3.2).
-			 */
+			/** @description Labels that don't apply: a transfer's category and purpose. */
 			not_applicable: components['schemas']['Label'][];
 			/**
 			 * @description The choices the row has, in the order shown: `add` and `omit`,
@@ -3476,7 +3470,7 @@ export interface components {
 			/** Format: int32 */
 			unconfirmed: number;
 		};
-		/** @description The statement for one month (design §4.3). */
+		/** @description The statement for one month. */
 		Statement: {
 			closed: boolean;
 			/** Format: uuid */
@@ -3545,7 +3539,7 @@ export interface components {
 			version: string;
 		};
 		/**
-		 * @description Which level of the suggestion stack made a suggestion (docs/ai.md).
+		 * @description Which level of the suggestion stack made a suggestion.
 		 * @enum {string}
 		 */
 		SuggesterKind: 'rule' | 'local' | 'remote' | 'match' | 'agent';
@@ -3791,7 +3785,7 @@ export interface components {
 			/**
 			 * Format: int64
 			 * @description Newest schema migration built into this server. Backups record it so
-			 *     a restore can check compatibility (design §14.2).
+			 *     a restore can check compatibility.
 			 */
 			schema: number;
 			/** @description Server version. */

@@ -1,4 +1,4 @@
-// The calendar's grids (docs/ux.md §11): the days of a month, the months of
+// The calendar's grids: the days of a month, the months of
 // a year, a block of years. Pure, so the component only draws them.
 
 import { addMonths, lastDay, type Granularity } from '../dates';

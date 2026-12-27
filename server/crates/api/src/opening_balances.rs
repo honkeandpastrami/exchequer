@@ -1,4 +1,4 @@
-//! An account's opening balances (design §3.1): what it held when tracking
+//! An account's opening balances: what it held when tracking
 //! it started, one per commodity, set with the account. In the ledger each
 //! is an adjustment with *Opening balances*, which only this module writes.
 //!

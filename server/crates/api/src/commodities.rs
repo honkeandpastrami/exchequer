@@ -1,4 +1,4 @@
-//! `/api/v1/commodities` (design §3.1): currencies, securities, funds, crypto.
+//! `/api/v1/commodities`: currencies, securities, funds, crypto.
 //! Precision can only increase: lowering it could invalidate stored amounts.
 
 use axum::Extension;

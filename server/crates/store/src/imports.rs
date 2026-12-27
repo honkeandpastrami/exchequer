@@ -1,4 +1,4 @@
-//! Staged imports (design §6): uploaded bank files waiting for review. A
+//! Staged imports: uploaded bank files waiting for review. A
 //! file has statements (one per account), and a statement has rows, each
 //! with its label: new, a duplicate of an existing transaction, and so on.
 
@@ -1103,7 +1103,7 @@ pub async fn rows_of_transaction(
 
 // --------------------------------------------------------- Suggestions ----
 
-/// The exact system that made suggestions (design §8).
+/// The exact system that made suggestions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SuggesterRow {
     pub id: Uuid,

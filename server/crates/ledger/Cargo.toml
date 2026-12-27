@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Ledger core: amounts, commodities, parties, accounts, splits and their invariants (design §3)"
+description = "Ledger core: amounts, commodities, parties, accounts, splits and their invariants"
 
 [lints]
 workspace = true

@@ -1,4 +1,4 @@
-//! An AI agent's identity document (design §10): the public JSON at the
+//! An AI agent's identity document: the public JSON at the
 //! HTTPS address it gives as its OAuth client ID, with its name and where it
 //! may be sent back to. Nothing about the household is sent.
 //!

@@ -1,4 +1,4 @@
-// What the backups' status says (docs/design.md §14.2).
+// What the backups' status says.
 
 import type { Schemas } from '../api/client';
 import type { Tone } from '../components/Mark.svelte';
@@ -10,7 +10,10 @@ export type BackupStatus = Schemas['BackupStatus'];
 export function said(s: BackupStatus): { tone: Tone; words: string } {
 	switch (s.state) {
 		case 'ok':
-			return { tone: 'ok', words: 'Working' };
+			if (current(s)) return { tone: 'error', words: 'Last backup failed' };
+			return s.last_backup
+				? { tone: 'ok', words: 'Last backup succeeded' }
+				: { tone: 'open', words: 'No backups yet' };
 		case 'off':
 			return {
 				tone: 'warning',
@@ -37,12 +40,11 @@ export function said(s: BackupStatus): { tone: Tone; words: string } {
 /** Whether backups fail, which shows on every page. */
 export const alarming = (s: BackupStatus | null) => !!s && s.state !== 'ok' && !unmoved(s);
 
-/** Whether the host has yet to finish moving to the backup manager. */
-export const unmoved = (s: BackupStatus) => s.state === 'off' || s.state === 'old_container';
+/** Whether the manager has yet to be set up: said here, not on every page. */
+const unmoved = (s: BackupStatus) => s.state === 'off' || s.state === 'old_container';
 
-/** How to. */
-export const MOVING =
-	'https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md#moving-from-the-backup-timer';
+export const START =
+	'https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md#backup-manager-not-set-up';
 
 /**
  * Whether the last failure still stands: no backup has worked since. A
@@ -52,15 +54,6 @@ export const current = (s: BackupStatus): boolean =>
 	!!s.last_failure && (!s.last_backup || second(s.last_backup.at) < second(s.last_failure.at));
 
 const second = (at: string) => Math.floor(new Date(at).getTime() / 1000);
-
-export type Ended = 'made' | 'failed';
-
-/** How a backup ended, from the status before and after it; `null` if neither shows. */
-export function ended(before: BackupStatus, after: BackupStatus): Ended | null {
-	if (after.last_backup && after.last_backup.at !== before.last_backup?.at) return 'made';
-	if (after.last_failure && after.last_failure.at !== before.last_failure?.at) return 'failed';
-	return null;
-}
 
 const DAY = 86_400_000;
 

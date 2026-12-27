@@ -1,9 +1,9 @@
 <script lang="ts">
-	// A page's current day, month or year (docs/ux.md §11): earlier, the
+	// A page's current day, month or year: earlier, the
 	// period (which opens the calendar), later, and Today. One look on every
 	// page; only the label and the step change. The label keeps the width of
 	// its longest value, and later and Today are disabled, never hidden, so
-	// stepping never moves anything (ux.md §2).
+	// stepping never moves anything.
 	import { current, periodName, step, type Granularity } from '../../dates';
 	import Calendar from './Calendar.svelte';
 
@@ -100,7 +100,7 @@
 {/if}
 
 <style>
-	/* One unit: it never wraps piece by piece (ux.md §3). The size of the
+	/* One unit: it never wraps piece by piece. The size of the
 	   content it sits over, not of the page's headings. */
 	.stepper {
 		font-size: var(--text-sm);

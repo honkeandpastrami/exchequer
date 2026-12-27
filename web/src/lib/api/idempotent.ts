@@ -1,4 +1,4 @@
-// Idempotency keys on POSTs (design §5): each POST that creates or changes
+// Idempotency keys on POSTs: each POST that creates or changes
 // something carries a key, and is retried with that same key when the network
 // or a proxy fails it, so the server never does the work twice.
 

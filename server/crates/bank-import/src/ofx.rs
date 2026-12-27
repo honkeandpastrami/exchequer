@@ -1,7 +1,7 @@
 //! OFX documents as [`Statement`]s: one per bank or credit-card statement in
 //! the file.
 //!
-//! Dates are the server's local dates (design §6.1): an OFX date-time
+//! Dates are the server's local dates: an OFX date-time
 //! written with a zone (`20260302220000[-5:EST]`) is converted to the
 //! server's zone; one written without (`20260302`) is taken as written,
 //! being the bank's own local date.

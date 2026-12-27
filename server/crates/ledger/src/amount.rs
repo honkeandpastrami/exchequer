@@ -1,4 +1,4 @@
-//! Exact numbers for money and quantities (design §3.5).
+//! Exact numbers for money and quantities.
 //!
 //! [`Amount`] holds amounts and commodity quantities; [`Rate`] holds prices and
 //! exchange rates. Neither has a constructor or operator that takes `f32`/`f64`,
@@ -109,7 +109,7 @@ impl FromStr for Amount {
     }
 }
 
-/// JSON: always a string (`"1500.00"`), never a number (design §3.5). A JSON
+/// JSON: always a string (`"1500.00"`), never a number. A JSON
 /// number is rejected, because by the time it's parsed it may already have
 /// passed through a float.
 impl serde::Serialize for Amount {

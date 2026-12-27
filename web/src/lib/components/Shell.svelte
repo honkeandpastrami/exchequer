@@ -71,7 +71,7 @@
 		font-weight: var(--weight-strong);
 	}
 	.version {
-		/* Room for X.Y.Z before it arrives: nothing moves (docs/ux.md §2). */
+		/* Room for X.Y.Z before it arrives: nothing moves. */
 		display: inline-block;
 		min-width: 6ch;
 		font-family: var(--font-ui);

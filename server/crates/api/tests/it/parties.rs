@@ -1,4 +1,4 @@
-//! `/api/v1/parties`, plus the §5 conventions (ETag/If-Match, pagination,
+//! `/api/v1/parties`, plus the shared conventions (ETag/If-Match, pagination,
 //! idempotency keys) exercised through it. Needs `just db-up`.
 
 use crate::common;

@@ -1,4 +1,4 @@
-//! The web app's static build at `/` (design §13): files, caching headers,
+//! The web app's static build at `/`: files, caching headers,
 //! and the API still behind its token. Needs `just db-up`.
 
 use axum::body::Body;

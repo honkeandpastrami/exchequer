@@ -1,4 +1,4 @@
-// Import batches (design §6.7): every transaction belongs to the one it
+// Import batches: every transaction belongs to the one it
 // entered with.
 
 import type { Schemas } from '../api/client';

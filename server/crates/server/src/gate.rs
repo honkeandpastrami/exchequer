@@ -1,4 +1,4 @@
-//! What the server answers until its database is ready (design §14.3): a page
+//! What the server answers until its database is ready: a page
 //! that says it's updating, or that the update failed. It answers from the
 //! start and never gives up, so nothing outside has to restart it; the health
 //! check passes meanwhile.

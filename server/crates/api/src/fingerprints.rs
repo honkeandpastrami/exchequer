@@ -1,4 +1,4 @@
-//! `/api/v1/import-fingerprints` (design §6.3): the IDs of rows already
+//! `/api/v1/import-fingerprints`: the IDs of rows already
 //! imported into each account, so the same row is never imported twice.
 //! Committing an import records them; this endpoint records them for
 //! transactions that came in another way, e.g. migrated ones the old tool
@@ -34,7 +34,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 pub struct ImportFingerprint {
     account_id: Uuid,
     /// The row's ID: the bank's own (OFX `FITID`), or the hash of its date,
-    /// description and amount (design §6.3). 1-200 characters.
+    /// description and amount. 1-200 characters.
     fingerprint: String,
     /// The transaction the row became; it must have a split on the account.
     transaction_id: Uuid,

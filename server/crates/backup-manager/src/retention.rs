@@ -1,4 +1,4 @@
-//! Which backups to delete (design §14.2). Two limits, both the operator's:
+//! Which backups to delete. Two limits, both the operator's:
 //! an age and a total size. Within the age, older backups thin out.
 
 use std::collections::HashSet;

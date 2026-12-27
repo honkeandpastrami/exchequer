@@ -1,5 +1,5 @@
 //! `lexical-knn`, version 2: suggestions from the labeled transactions
-//! whose bank text looks most like the row's (design §8, docs/ai.md).
+//! whose bank text looks most like the row's.
 //! Transfers are labeled transactions too: their other side, one of your
 //! accounts, is the counterparty's value.
 //!

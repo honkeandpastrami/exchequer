@@ -1,4 +1,4 @@
-//! `/api/v1/balance-checks` (design §7.1): statuses, verified-through dates,
+//! `/api/v1/balance-checks`: statuses, verified-through dates,
 //! the sign convention for cards, and candidates for an open check.
 //! Needs `just db-up`.
 

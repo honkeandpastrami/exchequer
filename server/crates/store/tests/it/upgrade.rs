@@ -1,4 +1,4 @@
-//! Upgrading a live database (design §14.3): what a migration changes is
+//! Upgrading a live database: what a migration changes is
 //! recorded, what it didn't declare cancels everything, and so does a
 //! failure. Needs the dev database: `just db-up`.
 

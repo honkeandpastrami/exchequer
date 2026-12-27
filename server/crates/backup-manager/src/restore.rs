@@ -1,4 +1,4 @@
-//! `exchequer-backup-manager restore` (design §14.2). To restore, run
+//! `exchequer-backup-manager restore`. To restore, run
 //! `deploy/restore`: it stops the server, makes a safety backup, and runs this
 //! in a container of its own.
 

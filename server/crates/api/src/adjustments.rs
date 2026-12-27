@@ -1,5 +1,5 @@
 //! Opening balances and reconciliations as the API shows them: one account
-//! and a signed amount (design §3.2). They're stored as splits against a
+//! and a signed amount. They're stored as splits against a
 //! built-in counterparty; this is the one place that turns those into what
 //! a client reads, so none ever sees that counterparty.
 

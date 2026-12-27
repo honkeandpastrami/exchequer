@@ -1,4 +1,4 @@
-//! Each month's settlement parameters and whether it's closed (design §4.3).
+//! Each month's settlement parameters and whether it's closed.
 //! Months are stored as their first day.
 
 use rust_decimal::Decimal;

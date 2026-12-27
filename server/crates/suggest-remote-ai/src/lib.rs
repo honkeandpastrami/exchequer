@@ -1,4 +1,4 @@
-//! Remote AI (design §8, docs/ai.md): a decision model, asked
+//! Remote AI: a decision model, asked
 //! multiple-choice questions whose options are the ledger's own values, as
 //! a [`suggest::Suggester`]. It runs after local AI, so it's asked
 //! only about what that left unsure, with what it settled as facts.

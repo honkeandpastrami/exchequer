@@ -49,9 +49,9 @@ export type Draft = {
 export type Preview = {
 	kind: Schemas['Kind'] | null;
 	/** Whether it takes a category, which must then be chosen if it takes a
-	 * purpose too (design §4.1). */
+	 * purpose too. */
 	category: boolean;
-	/** Whether it takes a purpose, which must then be chosen (design §4.1). */
+	/** Whether it takes a purpose, which must then be chosen. */
 	purpose: boolean;
 	settles: boolean;
 };
@@ -269,7 +269,7 @@ export const UNKNOWN = 'unknown';
 export const unknownLeg = (): LegDraft => ({ account: OUTSIDE, outside: '' });
 
 /**
- * What a side shows that isn't a value (docs/ux.md §5), as a tag: a
+ * What a side shows that isn't a value, as a tag: a
  * built-in counterparty's name, or `UNKNOWN`; else nothing.
  */
 export function legTag(l: LegDraft, ref: Reference): string | undefined {

@@ -1,4 +1,4 @@
-//! Users, invites and passkey sign-in, end to end (design §10). Needs the dev database: `just db-up`.
+//! Users, invites and passkey sign-in, end to end. Needs the dev database: `just db-up`.
 
 use crate::common;
 

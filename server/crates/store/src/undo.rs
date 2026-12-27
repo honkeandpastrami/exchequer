@@ -1,4 +1,4 @@
-//! Undo (design §3.1). An operation is everything one request changed: the
+//! Undo. An operation is everything one request changed: the
 //! audit log entries and deleted rows (kept by triggers, see migration 0032)
 //! written in one database transaction, which `xact` names. The history is
 //! the recent operations that deleted something, edited a transaction or an

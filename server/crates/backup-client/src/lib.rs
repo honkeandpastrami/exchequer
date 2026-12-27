@@ -1,6 +1,5 @@
-//! The backup manager's messages, and the client the server asks it with
-//! (design §14.2). The manager only does what it's asked; when to back up is
-//! the server's decision.
+//! The backup manager's messages, and the client the server asks it with. The
+//! manager only does what it's asked; when to back up is the server's decision.
 
 use std::time::{Duration, Instant};
 

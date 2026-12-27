@@ -1,4 +1,4 @@
-//! Suggestions (design §8, docs/ai.md): what a bank row is (its counterparty,
+//! Suggestions: what a bank row is (its counterparty,
 //! category and purpose) and which account a statement is for.
 //!
 //! Every suggester implements [`Suggester`], whatever it is: a local method
@@ -53,7 +53,7 @@ pub enum Value {
     /// A counterparty, category or party, by ID.
     Id(Uuid),
     /// For the counterparty only: one of your accounts, so the row is a
-    /// transfer (design §3.2).
+    /// transfer.
     Account(Uuid),
 }
 
@@ -180,15 +180,14 @@ pub struct Account {
     /// `checking`, `credit_card`, …
     pub kind: String,
     pub owner: Uuid,
-    /// Checking, savings, cards and cash; not investments (design §4.1).
+    /// Checking, savings, cards and cash; not investments.
     pub liquid: bool,
     pub archived: bool,
 }
 
-/// Whether a row's category and purpose apply, given its other side (design
-/// §3.2): not for a transfer between your accounts, unless one is liquid and
-/// the other isn't (then it's an expense or income). Unknown accounts count
-/// as liquid.
+/// Whether a row's category and purpose apply, given its other side: not for a
+/// transfer between your accounts, unless one is liquid and the other isn't
+/// (then it's an expense or income). Unknown accounts count as liquid.
 #[must_use]
 pub fn labeled(accounts: &[Account], row: Option<Uuid>, amount: Decimal, other: Value) -> bool {
     let Value::Account(other) = other else {

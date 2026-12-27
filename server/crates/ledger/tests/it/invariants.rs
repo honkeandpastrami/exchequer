@@ -1,4 +1,4 @@
-//! The examples table of design §3.3, plus the invariants of §3.2–§3.5, on the
+//! Examples of every kind of split, and the ledger's invariants, on the
 //! fictional household (Alex, Sam, Studio).
 
 use ledger::transaction::{ImpliedPrice, TransactionError};

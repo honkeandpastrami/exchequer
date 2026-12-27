@@ -119,7 +119,7 @@ async fn invite(name: &str) -> Result<(), Box<dyn std::error::Error>> {
     let origin = config
         .origin
         .clone()
-        .ok_or("EXCHEQUER_ORIGIN isn't set: passkeys need it (design §10)")?;
+        .ok_or("EXCHEQUER_ORIGIN isn't set: passkeys need it")?;
     let pool = PgPoolOptions::new()
         .acquire_timeout(Duration::from_secs(10))
         .connect_with(config.db.connect_options())

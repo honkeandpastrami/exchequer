@@ -1,4 +1,4 @@
-//! API tokens and the sessions using them (design §10). Only SHA-256 hashes
+//! API tokens and the sessions using them. Only SHA-256 hashes
 //! of secrets are stored.
 
 use ledger::{PasskeyId, TokenId, UserId};

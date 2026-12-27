@@ -1,7 +1,7 @@
-//! What the server knows about this database besides the ledger (design
-//! §14.3): the release that last ran on it, and an upgrade that failed. Its
-//! one-row table is no migration's: it must be there before they run, and
-//! stay when they fail. Releases that don't know it ignore it.
+//! What the server knows about this database besides the ledger: the release
+//! that last ran on it, and an upgrade that failed. Its one-row table is no
+//! migration's: it must be there before they run, and stay when they fail.
+//! Releases that don't know it ignore it.
 
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;

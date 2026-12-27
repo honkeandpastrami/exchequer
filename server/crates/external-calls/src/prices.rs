@@ -1,4 +1,4 @@
-//! Price sources (design §3.4): daily closes and reference rates, behind
+//! Price sources: daily closes and reference rates, behind
 //! one interface so a source can be added, replaced or dropped without
 //! touching valuation. Only commodity codes and dates are sent.
 //!

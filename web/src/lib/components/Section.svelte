@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-	// A page section with two looks (docs/ux.md §3; the rules are in
+	// A page section with two looks (the rules are in
 	// `layout.ts`). Its content draws the wide look until it no longer fits,
 	// then the narrow one; components inside read which with `look()`, and
 	// the content gets it as the snippet's argument. Sections inside it
