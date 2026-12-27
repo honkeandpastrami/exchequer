@@ -8,9 +8,9 @@
 	import NoValue from '#lib/components/NoValue.svelte';
 	import PageHeading from '#lib/components/PageHeading.svelte';
 	import { stampName } from '#lib/dates.ts';
+	import { timeOf } from '#lib/views/history.ts';
 	import { current, said, size, START } from '#lib/views/backups.ts';
 
-	backups.ended = null;
 	refresh();
 
 	const s = $derived(backups.status);
@@ -44,15 +44,7 @@
 <PageHeading>
 	<h1>Backups</h1>
 	{#if s?.stored || running || asking}
-		<div class="now">
-			<button class="quiet" onclick={press} disabled={running || asking}>
-				{running || asking ? 'Backing up…' : 'Back up now'}
-			</button>
-			<span class="ended" role="status">
-				{#if backups.ended === 'made'}<Mark tone="ok" label="Done" />
-				{:else if backups.ended === 'failed'}<Mark tone="error" label="Failed" />{/if}
-			</span>
-		</div>
+		<button class="quiet" onclick={press} disabled={running || asking}>Back up now</button>
 	{/if}
 </PageHeading>
 {#if failure}<Failure error={failure} />{/if}
@@ -64,28 +56,33 @@
 				<tr>
 					<th scope="row">Status</th>
 					<td class="status">
-						<Mark tone={status.tone} label="" quiet />
-						{status.words}
+						<span role="status">
+							{#if running && s.stored}
+								<Mark tone="progress" label="" quiet /> Backing up…
+							{:else}
+								<Mark tone={status.tone} label="" quiet />
+								{status.words}
+								{#if s.last_failure && current(s)}
+									<span class="reason">· {s.last_failure.error}</span>
+								{/if}
+							{/if}
+						</span>
 						{#if s.state === 'off'}
 							· <a href={START} target="_blank" rel="external noreferrer">How to start it</a>
 						{/if}
 					</td>
 				</tr>
 				<tr>
-					<th scope="row">Last backup</th>
+					<th scope="row">Newest</th>
 					<td>
 						{#if s.last_backup}
-							{stampName(s.last_backup.at)} · {size(s.last_backup.bytes)}
+							{stampName(s.last_backup.at)}, {timeOf(s.last_backup.at)} · {size(
+								s.last_backup.bytes
+							)}
 							{#if !s.unsaved_since}· Up to date{/if}
 						{:else}<NoValue kind={s.stored ? 'none' : 'unknown'} />{/if}
 					</td>
 				</tr>
-				{#if s.last_failure && current(s)}
-					<tr>
-						<th scope="row">Error</th>
-						<td class="error">{stampName(s.last_failure.at)} · {s.last_failure.error}</td>
-					</tr>
-				{/if}
 				<tr>
 					<th scope="row">Stored</th>
 					<td>
@@ -114,15 +111,6 @@
 {/if}
 
 <style>
-	.now {
-		display: flex;
-		align-items: baseline;
-		gap: var(--space-3);
-	}
-	/* Room for the result: the heading doesn't move when it comes. */
-	.ended {
-		min-width: 3.5rem;
-	}
 	.card {
 		background: var(--color-surface);
 		border: var(--border-width) solid var(--color-border);
@@ -143,7 +131,8 @@
 	.timeline {
 		padding-right: var(--space-4);
 	}
-	.error {
+	.reason {
+		font-weight: var(--weight-normal);
 		overflow-wrap: anywhere;
 	}
 </style>

@@ -532,7 +532,7 @@ export interface paths {
 		 * Upload a bank file (OFX, QFX, QBO or CSV; the format is read from the
 		 *     content). Its rows are staged, each with what it would become, and
 		 *     suggestions are made: the account of a statement that has none, and every
-		 *     row's labels (docs/ai.md). Nothing enters the ledger until the import is
+		 *     row's labels. Nothing enters the ledger until the import is
 		 *     committed.
 		 */
 		post: operations['imports_upload'];
@@ -1158,7 +1158,7 @@ export interface paths {
 		};
 		/**
 		 * Measure a local AI method, alone or with remote AI after it, on the
-		 *     ledger's own past (docs/ai.md). For each month, the method learns from
+		 *     ledger's own past. For each month, the method learns from
 		 *     everything before it, then suggests labels for the month's transactions
 		 *     (between one of your accounts and the outside) as if they were being
 		 *     imported, and an account for each account's transactions; remote AI, if
@@ -3510,7 +3510,7 @@ export interface components {
 			version: string;
 		};
 		/**
-		 * @description Which level of the suggestion stack made a suggestion (docs/ai.md).
+		 * @description Which level of the suggestion stack made a suggestion.
 		 * @enum {string}
 		 */
 		SuggesterKind: 'rule' | 'local' | 'remote' | 'match';

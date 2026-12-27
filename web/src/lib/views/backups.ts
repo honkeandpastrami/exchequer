@@ -10,7 +10,10 @@ export type BackupStatus = Schemas['BackupStatus'];
 export function said(s: BackupStatus): { tone: Tone; words: string } {
 	switch (s.state) {
 		case 'ok':
-			return { tone: 'ok', words: 'Working' };
+			if (current(s)) return { tone: 'error', words: 'Last backup failed' };
+			return s.last_backup
+				? { tone: 'ok', words: 'Last backup succeeded' }
+				: { tone: 'open', words: 'No backups yet' };
 		case 'off':
 			return {
 				tone: 'warning',
@@ -51,15 +54,6 @@ export const current = (s: BackupStatus): boolean =>
 	!!s.last_failure && (!s.last_backup || second(s.last_backup.at) < second(s.last_failure.at));
 
 const second = (at: string) => Math.floor(new Date(at).getTime() / 1000);
-
-export type Ended = 'made' | 'failed';
-
-/** How a backup ended, from the status before and after it; `null` if neither shows. */
-export function ended(before: BackupStatus, after: BackupStatus): Ended | null {
-	if (after.last_backup && after.last_backup.at !== before.last_backup?.at) return 'made';
-	if (after.last_failure && after.last_failure.at !== before.last_failure?.at) return 'failed';
-	return null;
-}
 
 const DAY = 86_400_000;
 

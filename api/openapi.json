@@ -2826,7 +2826,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "Upload a bank file (OFX, QFX, QBO or CSV; the format is read from the\ncontent). Its rows are staged, each with what it would become, and\nsuggestions are made: the account of a statement that has none, and every\nrow's labels (docs/ai.md). Nothing enters the ledger until the import is\ncommitted.",
+        "summary": "Upload a bank file (OFX, QFX, QBO or CSV; the format is read from the\ncontent). Its rows are staged, each with what it would become, and\nsuggestions are made: the account of a statement that has none, and every\nrow's labels. Nothing enters the ledger until the import is\ncommitted.",
         "operationId": "imports_upload",
         "parameters": [
           {
@@ -5439,7 +5439,7 @@
         "tags": [
           "suggesters"
         ],
-        "summary": "Measure a local AI method, alone or with remote AI after it, on the\nledger's own past (docs/ai.md). For each month, the method learns from\neverything before it, then suggests labels for the month's transactions\n(between one of your accounts and the outside) as if they were being\nimported, and an account for each account's transactions; remote AI, if\nasked, is shown what's before the month and asked about what the method\nleft unsure. The guesses are compared with the ledger. Reads only;\nnothing is stored.",
+        "summary": "Measure a local AI method, alone or with remote AI after it, on the\nledger's own past. For each month, the method learns from\neverything before it, then suggests labels for the month's transactions\n(between one of your accounts and the outside) as if they were being\nimported, and an account for each account's transactions; remote AI, if\nasked, is shown what's before the month and asked about what the method\nleft unsure. The guesses are compared with the ledger. Reads only;\nnothing is stored.",
         "operationId": "suggesters_backtest",
         "parameters": [
           {
@@ -12149,7 +12149,7 @@
       },
       "SuggesterKind": {
         "type": "string",
-        "description": "Which level of the suggestion stack made a suggestion (docs/ai.md).",
+        "description": "Which level of the suggestion stack made a suggestion.",
         "enum": [
           "rule",
           "local",
