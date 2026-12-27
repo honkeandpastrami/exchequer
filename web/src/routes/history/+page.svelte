@@ -1,5 +1,5 @@
 <script lang="ts">
-	// History (design §3.1): recent deletes of any kind, edits of transactions
+	// History: recent deletes of any kind, edits of transactions
 	// and opening balances, each with Undo, and committed imports, newest first. What's
 	// older than the undo window is gone. `?entity=<id>` shows only what
 	// changed one thing. Upgrades (§14.3) are in it too, for good;
