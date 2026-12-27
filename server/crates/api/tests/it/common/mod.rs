@@ -1,5 +1,6 @@
 //! Calls the app in-process, as a client would.
 
+mod audited;
 pub mod authenticator;
 pub mod household;
 
@@ -177,12 +178,14 @@ impl Call<'_> {
             (None, None) => req.body(Body::empty()),
         }
         .unwrap();
+        audited::watch(self.pool).await;
         let res = app.oneshot(req).await.unwrap();
         let status = res.status();
         let headers = res.headers().clone();
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
-        no_adjusting_counterparty(self.pool, &bytes, &format!("{} {}", self.method, self.path))
-            .await;
+        let request = format!("{} {}", self.method, self.path);
+        audited::check(self.pool, &request).await;
+        no_adjusting_counterparty(self.pool, &bytes, &request).await;
         let body = if bytes.is_empty() {
             Value::Null
         } else {
@@ -228,6 +231,8 @@ pub async fn script_token(pool: &PgPool, name: &str) -> (String, String) {
 }
 
 async fn token_of(pool: &PgPool, new: store::tokens::NewToken<'_>) -> (String, String) {
+    // Before a test can hold a lock that this would wait for.
+    audited::watch(pool).await;
     let (user,): (uuid::Uuid,) = sqlx::query_as(
         "INSERT INTO app_user (id, name) VALUES ($1, $2)
          ON CONFLICT (name) WHERE removed_at IS NULL DO UPDATE SET name = excluded.name
