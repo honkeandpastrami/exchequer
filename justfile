@@ -117,7 +117,8 @@ docs-check:
     set -euo pipefail
     bad=0
     while read -r doc; do
-        words=$(wc -w < "$doc")
+        # Not wc: what it counts as a word depends on the locale.
+        words=$(awk '{ n += NF } END { print n + 0 }' "$doc")
         limit=$(awk -v d="$doc" '$2 == d { print $1 }' docs/limits)
         if [ -z "$limit" ]; then
             echo "$doc has no limit in docs/limits"
