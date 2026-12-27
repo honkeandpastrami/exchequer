@@ -115,6 +115,10 @@ pub struct RowRow {
     pub match_similarity: Option<i16>,
     /// Tag names for the new transaction.
     pub tags: Vec<String>,
+    /// The agent (a suggester) that last changed the row, and what an agent
+    /// set that no person has set since.
+    pub agent_id: Option<Uuid>,
+    pub agent_fields: Vec<String>,
 }
 
 pub async fn insert(
@@ -364,7 +368,7 @@ pub async fn rows(
                 counterparty_id, transfer_account_id, category_id, purpose_id, chosen,
                 pair_import_id, pair_statement, pair_position, conflict_import_id,
                 conflict_statement, conflict_position, confirmed, match_days,
-                match_similarity, tags
+                match_similarity, tags, agent_id, agent_fields
          FROM staged_row
          WHERE import_id = $1
            AND ($2::int2 IS NULL OR statement = $2)
@@ -906,6 +910,33 @@ pub async fn choose_transfer(
         key.1,
         key.2,
         account_id,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Who set these fields of a row: an agent, whose change waits to be
+/// confirmed (a tick from before goes), or a person (`None`).
+pub async fn set_by(
+    db: impl PgExecutor<'_>,
+    key: RowKey,
+    agent: Option<Uuid>,
+    fields: &[&str],
+) -> Result<(), sqlx::Error> {
+    let fields: Vec<String> = fields.iter().map(|f| (*f).to_owned()).collect();
+    sqlx::query!(
+        "UPDATE staged_row SET
+             agent_id = coalesce($4, agent_id),
+             agent_fields = ARRAY(SELECT f FROM unnest(agent_fields) f WHERE f <> ALL ($5::text[]))
+                 || CASE WHEN $4::uuid IS NULL THEN '{}' ELSE $5::text[] END,
+             confirmed = CASE WHEN $4::uuid IS NULL THEN confirmed END
+         WHERE import_id = $1 AND statement = $2 AND position = $3",
+        key.0,
+        key.1,
+        key.2,
+        agent,
+        &fields,
     )
     .execute(db)
     .await?;

@@ -38,11 +38,14 @@
 		type RowDraft
 	} from '#lib/views/review.ts';
 	import {
+		agentMark,
 		choiceName,
 		commitLine,
 		labelNames,
 		labelState,
+		mergeRows,
 		rowKey,
+		same,
 		sideOf,
 		states,
 		statusWords,
@@ -77,6 +80,11 @@
 		failure: unknown;
 	};
 	let form: Form | null = $state(null);
+	/** What the row being edited became meanwhile: shown once it's closed or
+	 * saved. */
+	let held: Row | null = null;
+	/** It was committed or discarded elsewhere. */
+	let gone = $state(false);
 	let result: Schemas['Committed'] | null = $state(null);
 	/** The file's name, kept once it's committed. */
 	let name = $state('');
@@ -88,22 +96,96 @@
 
 	async function load() {
 		try {
-			const r = await api.GET('/api/v1/imports/{id}', { params: { path: { id } } });
-			imp = ok(r);
-			name = imp.file_name ?? fileFormat(imp);
-			etag = r.response.headers.get('etag') ?? '';
-			rows = await all((query) =>
-				api.GET('/api/v1/imports/{id}/rows', { params: { path: { id }, query } })
-			);
-			// The rows on screen stay there, changed or not (docs/ux.md §2).
-			if (shown && !pinned) pin(shown);
-			const matched = rows.flatMap((r) => (r.match_transaction_id ? [r.match_transaction_id] : []));
-			const fresh = await transactionsById(matched.filter((m) => !txs.has(m)));
-			if (fresh.size) txs = new Map([...txs, ...fresh]);
+			await read();
 		} catch (e) {
 			failure = e;
 		}
 	}
+
+	async function read() {
+		const r = await api.GET('/api/v1/imports/{id}', { params: { path: { id } } });
+		const now = ok(r);
+		const fresh = await all((query) =>
+			api.GET('/api/v1/imports/{id}/rows', { params: { path: { id }, query } })
+		);
+		await known(fresh);
+		const matched = fresh.flatMap((r) => (r.match_transaction_id ? [r.match_transaction_id] : []));
+		const more = await transactionsById(matched.filter((m) => !txs.has(m)));
+		if (more.size) txs = new Map([...txs, ...more]);
+		await steady(() => {
+			if (!same(imp, now)) imp = now;
+			name = now.file_name ?? fileFormat(now);
+			etag = r.response.headers.get('etag') ?? '';
+			({ rows, held } = mergeRows(rows, fresh, form ? open : null));
+			// The rows on screen stay there, changed or not (docs/ux.md §2).
+			if (shown && !pinned) pin(shown);
+		});
+	}
+
+	/** Names added since the page opened, by whoever else is at work. */
+	async function known(fresh: Row[]) {
+		const r = ref;
+		if (!r) return;
+		const missing = (m: Map<string, unknown>, id: string | null | undefined) => !!id && !m.has(id);
+		const unknown = fresh.some((row) =>
+			[row, ...row.splits].some(
+				(x) =>
+					missing(r.counterparties, x.counterparty_id) ||
+					missing(r.categories, x.category_id) ||
+					missing(r.parties, x.purpose_id) ||
+					missing(r.accounts, x.transfer_account_id)
+			)
+		);
+		if (!unknown) return;
+		forgetReference();
+		ref = await reference();
+	}
+
+	/** Keeps the first row in view where it is while rows above it change
+	 * height, where the browser doesn't. */
+	async function steady(update: () => void) {
+		const anchored = CSS.supports('overflow-anchor', 'auto');
+		const seen = anchored
+			? undefined
+			: rows
+					.map((r) => document.getElementById(`row-${anchor(r)}`))
+					.find((e) => e && e.getBoundingClientRect().bottom > 0);
+		const top = seen?.getBoundingClientRect().top;
+		update();
+		if (!seen || top === undefined) return;
+		await tick();
+		window.scrollBy(0, seen.getBoundingClientRect().top - top);
+	}
+
+	// Someone else may be at work on the import, such as an agent through MCP:
+	// while the page is in view, it asks whether anything changed, and reads it
+	// again only then.
+	const EVERY = 3000;
+	let checking = false;
+	async function check() {
+		if (checking || document.hidden || !imp || !ref || busy) return;
+		checking = true;
+		queue = queue.then(async () => {
+			try {
+				const r = await api.GET('/api/v1/imports/{id}', {
+					params: { path: { id }, header: { 'If-None-Match': etag } }
+				});
+				if (r.response.status === 404 && imp) gone = true;
+				else if (r.response.ok) await read();
+			} catch {
+				// Asked again soon.
+			}
+			checking = false;
+		});
+	}
+	$effect(() => {
+		const timer = setInterval(check, EVERY);
+		document.addEventListener('visibilitychange', check);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', check);
+		};
+	});
 
 	const fileFormat = (i: Schemas['Import']) => `${i.format.toUpperCase()} file`;
 
@@ -143,6 +225,8 @@
 		untrack(() => {
 			imp = null;
 			rows = [];
+			held = null;
+			gone = false;
 			open = null;
 			form = null;
 			result = null;
@@ -177,24 +261,86 @@
 		return next;
 	}
 
+	/** Does an edit on what's shown. If the import changed first, but not what
+	 * the edit is about, it's done on the new version; else that shows. */
+	async function onto<T>(about: () => unknown, work: () => Promise<T>): Promise<T> {
+		const before = JSON.stringify(about());
+		for (let tries = 1; ; tries++) {
+			try {
+				return await work();
+			} catch (e) {
+				if (!(e instanceof ApiError && e.status === 412)) throw e;
+				await read();
+				if (JSON.stringify(about()) !== before) throw new Error(CHANGED, { cause: e });
+				if (tries === 5) throw e;
+			}
+		}
+	}
+	const CHANGED = 'This changed first, so nothing was done. The new values are shown.';
+	/** These rows as the server last had them. */
+	const latest = (targets: Row[]) => {
+		const keys = new Set(targets.map(rowKey));
+		return rows
+			.filter((r) => keys.has(rowKey(r)))
+			.map((r) => (held && rowKey(held) === rowKey(r) ? held : r));
+	};
+
+	/** Shows what the row being edited became. */
+	function release() {
+		const now = held;
+		held = null;
+		if (now) rows = rows.map((x) => (rowKey(x) === rowKey(now) ? now : x));
+	}
+	function close() {
+		open = null;
+		form = null;
+		release();
+	}
+
 	/** Picks a statement's account, or confirms its suggestion; the
 	 * rows are worked out again. */
 	const setStatement = (s: Schemas['StagedStatement'], body: Schemas['StatementUpdate']) =>
 		serial(async () => {
-			const r = await api.PATCH('/api/v1/imports/{id}/statements/{position}', {
-				params: { path: { id, position: s.position }, header: { 'If-Match': etag } },
-				body
-			});
-			ok(r);
+			const about = () => {
+				const now = imp?.statements.find((x) => x.position === s.position);
+				return [now?.account_id, now?.confirmed];
+			};
+			await onto(about, async () =>
+				ok(
+					await api.PATCH('/api/v1/imports/{id}/statements/{position}', {
+						params: { path: { id, position: s.position }, header: { 'If-Match': etag } },
+						body
+					})
+				)
+			);
 			// The file's number may now be the account's.
 			if (s.number_last4) forgetReference();
 			await load();
 		});
 
 	const setRow = (row: Row, body: Schemas['RowUpdate']) =>
-		serial(async () => {
-			await patch(row, body);
-		});
+		serial(
+			async () => {
+				await onto(
+					() => latest([row]),
+					() => patch(row, body)
+				);
+			},
+			(e) => {
+				failure = e;
+				settle(row);
+			}
+		);
+
+	/** Puts a row's boxes back to what it says: a click that wasn't done
+	 * already moved them. */
+	async function settle(row: Row) {
+		await tick();
+		const now = rows.find((r) => rowKey(r) === rowKey(row));
+		const at = document.getElementById(`row-${anchor(row)}`);
+		for (const box of at?.querySelectorAll<HTMLInputElement>('.box input') ?? [])
+			box.checked = box.type === 'radio' ? box.value === now?.decision : !!now?.confirmed;
+	}
 
 	/** Confirms these rows, or clears them; the server leaves out those that
 	 * can't be. */
@@ -202,12 +348,18 @@
 		serial(async () => {
 			const keys = targets.map(({ statement, position }) => ({ statement, position }));
 			for (let k = 0; k < keys.length; k += 500) {
-				const r = await api.POST('/api/v1/imports/{id}/confirm', {
-					params: { path: { id }, header: { 'If-Match': etag } },
-					body: { rows: keys.slice(k, k + 500), confirmed }
-				});
-				imp = ok(r);
-				etag = r.response.headers.get('etag') ?? '';
+				const some = keys.slice(k, k + 500);
+				await onto(
+					() => latest(targets.slice(k, k + 500)),
+					async () => {
+						const r = await api.POST('/api/v1/imports/{id}/confirm', {
+							params: { path: { id }, header: { 'If-Match': etag } },
+							body: { rows: some, confirmed }
+						});
+						imp = ok(r);
+						etag = r.response.headers.get('etag') ?? '';
+					}
+				);
 			}
 			await load();
 		});
@@ -226,9 +378,12 @@
 		// counts follow: both come from the server.
 		if ('decision' in body && updated.transfer_pair) await load();
 		else {
+			const mine = r.response.headers.get('etag') ?? '';
 			const i = await api.GET('/api/v1/imports/{id}', { params: { path: { id } } });
 			imp = ok(i);
 			etag = i.response.headers.get('etag') ?? '';
+			// Changed again already: these counts are of rows not shown yet.
+			if (etag !== mine) await load();
 		}
 		return updated;
 	}
@@ -241,17 +396,20 @@
 
 	/** Edit: the row's form opens under it; again, it closes. */
 	function openRow(row: Row) {
+		close();
+		row = rows.find((r) => rowKey(r) === rowKey(row)) ?? row;
 		const bank = bankOf(row);
 		open = rowKey(row);
 		const draft = bank && ref ? rowDraft(row, bank, ref) : null;
 		form = draft ? { draft, tried: false, busy: false, failure: null } : null;
 	}
 	function toggle(row: Row) {
-		if (open === rowKey(row)) {
-			open = null;
-			form = null;
-		} else openRow(row);
+		if (open === rowKey(row)) close();
+		else openRow(row);
 	}
+
+	const OVERTAKEN =
+		'This row changed while it was being edited. Its new values are shown above. Save again to replace them.';
 
 	/** Saving makes everything the form shows yours; what's still unconfirmed
 	 * (a default short of certain) is confirmed, so the row is ready. */
@@ -260,6 +418,11 @@
 		if (!f || !ref) return;
 		f.tried = true;
 		if (rowProblems(row, f.draft, ref).length) return;
+		if (held) {
+			release();
+			f.failure = new Error(OVERTAKEN);
+			return;
+		}
 		f.busy = true;
 		f.failure = null;
 		await serial(
@@ -270,12 +433,22 @@
 				const names = new Set([...r.tags.values()].map((t) => t.name));
 				if (fresh.length || f.draft.tags.some((t) => !names.has(t))) forgetReference();
 				if (fresh.length) r = ref = await reference();
-				const saved = await patch(row, rowUpdate(row, $state.snapshot(f.draft), r));
-				if (saved.state === 'unconfirmed') await patch(saved, { confirmed: true });
-				open = null;
-				form = null;
+				const update = rowUpdate(row, $state.snapshot(f.draft), r);
+				const saved = await onto(
+					() => latest([row]),
+					() => patch(row, update)
+				);
+				if (saved.state === 'unconfirmed')
+					await onto(
+						() => latest([saved]),
+						() => patch(saved, { confirmed: true })
+					);
+				close();
 			},
-			(e) => (f.failure = e)
+			(e) => {
+				f.failure = held ? new Error(OVERTAKEN) : e;
+				release();
+			}
 		);
 		f.busy = false;
 	}
@@ -333,6 +506,11 @@
 				await load();
 				return;
 			}
+			if (r.response.status === 412) {
+				notice = 'The import changed before it was committed. This is how it is now.';
+				await load();
+				return;
+			}
 			result = ok(r);
 			imp = null;
 		});
@@ -351,10 +529,14 @@
 		refreshing = true;
 		notice = '';
 		await serial(async () => {
-			ok(
-				await api.POST('/api/v1/imports/{id}/refresh', {
-					params: { path: { id }, header: { 'If-Match': etag } }
-				})
+			await onto(
+				() => null,
+				async () =>
+					ok(
+						await api.POST('/api/v1/imports/{id}/refresh', {
+							params: { path: { id }, header: { 'If-Match': etag } }
+						})
+					)
 			);
 			await load();
 		});
@@ -389,11 +571,19 @@
 	<span class="title">{title}</span>
 {/snippet}
 
+{#snippet by(row: Row, field: Schemas['RowField'])}
+	{@const mark = agentMark(row, field)}
+	{#if mark}<SuggestionBadge suggestion={mark} compact />{/if}
+{/snippet}
+
 <p class="back"><a href={resolve('/imports')}>← Imports</a></p>
 
 {#if result && ref}
 	<h1 class="file">{name}</h1>
 	<CommittedImport committed={result} {ref} />
+{:else if gone}
+	<h1 class="file">{name}</h1>
+	<p>This import was committed or discarded.</p>
 {:else if imp && ref}
 	{@const r = ref}
 	{@const i = imp}
@@ -535,7 +725,10 @@
 					{@const key = rowKey(row)}
 					{@const adds = row.decision === 'add' || row.decision === 'add_separately'}
 					{#snippet description()}
-						<div>{row.set_description ?? row.description}</div>
+						<div>
+							{row.set_description ?? row.description}
+							{@render by(row, 'description')}
+						</div>
 						{#if row.set_description}<div class="muted">Bank: {row.description}</div>{/if}
 					{/snippet}
 					{#snippet amount()}<Amount value={row.amount} {code} />{/snippet}
@@ -590,7 +783,9 @@
 											)}{:else}<NoValue kind="unknown" />{/if}
 										<Amount value={p.amount} {code} />
 									</dd>
-									<dd class="aside"></dd>
+									<dd class="aside">
+										{#if k === 0}{@render by(row, 'splits')}{/if}
+									</dd>
 								{/each}
 							{:else if adds}
 								{#each labels as label (label)}
@@ -609,7 +804,7 @@
 										<dd class="aside">
 											{#if st.kind === 'suggested'}
 												<SuggestionBadge suggestion={st.suggestion} compact />
-											{/if}
+											{:else}{@render by(row, label)}{/if}
 										</dd>
 									{/if}
 								{/each}
@@ -617,7 +812,7 @@
 							{#if adds && row.tags.length}
 								<dt>Tags</dt>
 								<dd>{row.tags.join(', ')}</dd>
-								<dd class="aside"></dd>
+								<dd class="aside">{@render by(row, 'tags')}</dd>
 							{/if}
 						</Values>
 					{/snippet}
@@ -630,12 +825,14 @@
 										<input
 											type="radio"
 											name="row-{key}"
+											value={d}
 											checked={row.decision === d}
 											onchange={() => setRow(row, { decision: d })}
 										/>
 										{choiceName(row.status, d)}
 									</label>
 								{/each}
+								{#if agentMark(row, 'decision')}<div>{@render by(row, 'decision')}</div>{/if}
 							</fieldset>
 						{:else}
 							<p class="muted waits">Waits for the statement's account</p>

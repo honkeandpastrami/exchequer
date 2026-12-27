@@ -647,7 +647,7 @@ with the pull request that builds it.
 | 25 | Price sources | Pluggable and configured; one price before a chain | §3.4 |
 | 26 | Releases | Every merged pull request is a release; `main` takes no direct pushes | §16.3 |
 | 27 | Design doc references | Section numbers are stable; sections are appended, never renumbered | intro |
-| 28 | AI agents | MCP tools on the API, never destructive; no version but the release's | §20 |
+| 28 | AI agents | MCP tools on the API, which never change the ledger; no version but the release's | §20 |
 
 ## 19. Rules across every piece
 
@@ -702,9 +702,9 @@ to sign in) only because a request needs it, possibly finishing after the reques
 
 - **Tools are calls to the API**, made in-process on the same router, so they can't disagree
   with it. They give and take names, not IDs ([`mcp.rs`](../server/crates/api/src/mcp.rs)).
-- **Tools never destroy.** They read, and may prepare things for review; they don't edit,
-  delete or commit. A file an agent sends is an ordinary staged import (§6), its account a
-  suggestion, kept once however often it's sent. Approving an agent covers every tool, later ones included.
+- **Tools change nothing in the ledger.** They read, and work on staged imports (§6)
+  alongside people: only a person confirms or commits. Approving an agent covers every tool,
+  later ones included.
 - **No version but the release's.** A tool's name keeps its meaning; removing one, or
   requiring a new input, is a major release. The tools are committed as
   [`api/mcp.json`](../api/mcp.json), generated from the code, and CI checks they agree.

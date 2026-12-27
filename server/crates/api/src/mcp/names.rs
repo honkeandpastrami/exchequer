@@ -176,6 +176,17 @@ impl Names {
             .collect()
     }
 
+    /// Tags as they're spelled, new ones as given.
+    pub fn tags(&self, given: &[String]) -> Vec<String> {
+        given
+            .iter()
+            .map(|g| {
+                let known = self.id(Of::Tag, g).ok().and_then(|id| self.label(id));
+                known.unwrap_or_else(|| g.trim().to_owned())
+            })
+            .collect()
+    }
+
     /// The API's answer with names for IDs. One whose name is gone (it was
     /// deleted since) keeps its ID.
     pub fn rewrite(&self, v: Value) -> Value {

@@ -2946,6 +2946,18 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag from your last read: a cheap way to ask whether anything changed",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -2965,6 +2977,9 @@
                 }
               }
             }
+          },
+          "304": {
+            "description": "Nothing changed since"
           },
           "404": {
             "description": "Not Found",
@@ -3363,6 +3378,97 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Change several rows together, all or none, as [`set_row`] does one.",
+        "operationId": "imports_set_rows",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The import's ETag from your last read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7262,6 +7368,25 @@
           "reconciliation"
         ]
       },
+      "AgentEdits": {
+        "type": "object",
+        "description": "What an AI agent set on a row: unconfirmed until you confirm the row.",
+        "required": [
+          "agent",
+          "fields"
+        ],
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/Suggester"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowField"
+            }
+          }
+        }
+      },
       "AgentRequest": {
         "type": "object",
         "description": "What an agent asks for: `/oauth/authorize`'s parameters.",
@@ -10183,6 +10308,17 @@
                 "raw"
               ],
               "properties": {
+                "agent_edits": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AgentEdits",
+                      "description": "What an AI agent set, and no person has set since."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "amount": {
                   "type": "string",
                   "description": "Signed from the account's side: negative is money leaving it.",
@@ -11098,6 +11234,29 @@
           "drop"
         ]
       },
+      "RowChange": {
+        "type": "object",
+        "description": "One row, and what to change on it.",
+        "required": [
+          "statement",
+          "position",
+          "set"
+        ],
+        "properties": {
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "set": {
+            "$ref": "#/components/schemas/RowUpdate"
+          },
+          "statement": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "RowCount": {
         "type": "object",
         "description": "How many rows of a table a migration changed one way.",
@@ -11118,6 +11277,19 @@
             "type": "string"
           }
         }
+      },
+      "RowField": {
+        "type": "string",
+        "description": "What can be set on a row.",
+        "enum": [
+          "decision",
+          "description",
+          "tags",
+          "counterparty",
+          "category",
+          "purpose",
+          "splits"
+        ]
       },
       "RowRef": {
         "type": "object",
@@ -11308,6 +11480,23 @@
             ],
             "format": "uuid",
             "description": "One of your accounts as the other side: the row is a transfer. It\nsets the counterparty label (as yours), so not with\n`counterparty_id`; `null` is the same as `counterparty_id: null`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RowsUpdate": {
+        "type": "object",
+        "description": "Rows to change together.",
+        "required": [
+          "rows"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowChange"
+            },
+            "description": "At most 500, changed in this order."
           }
         },
         "additionalProperties": false
@@ -11679,6 +11868,17 @@
           "raw"
         ],
         "properties": {
+          "agent_edits": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentEdits",
+                "description": "What an AI agent set, and no person has set since."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "amount": {
             "type": "string",
             "description": "Signed from the account's side: negative is money leaving it.",

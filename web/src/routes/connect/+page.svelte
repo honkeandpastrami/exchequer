@@ -57,8 +57,8 @@
 		</p>
 		<ul>
 			<li>
-				Access is through MCP: it reads all data in the ledger and sends files to Imports. It can’t
-				edit, delete or commit.
+				Access is through MCP: it reads all data in the ledger, and uploads, edits and discards
+				files in Imports. It can’t commit them, or change the ledger.
 			</li>
 			<li>The data it reads leaves this server.</li>
 			<li>

@@ -40,9 +40,10 @@ what ends up in the ledger. Why it works this way is in
 
 Job: a file becomes a staged import, whoever sends it.
 
-- A person, a script or an AI agent can send one; only a person or a script can change,
-  commit or discard it. It names who sent it, and so does History once it's committed.
-- The account an agent gives for its file is a suggestion: confident, short of certain.
+- A person, a script or an AI agent can send one, and edit or discard any. It names who sent
+  it, and so does History once it's committed.
+- The account an agent gives is a suggestion: confident, short of certain. A file it sends
+  twice is staged once.
 
 ## 6.3 Duplicates
 
@@ -117,6 +118,10 @@ with.
   making its labels your choices (a pair can still form). It holds while the row shows what
   you ticked, and goes by itself when that changes. An incomplete or omitted row can't be
   ticked. Ticks can be taken back until commit.
+- **An agent's edits** wait for you: the row is `unconfirmed`, even set to omit or ticked
+  before, until you tick it or set those fields yourself. An agent can't confirm or commit.
+- **Several at once:** an edit applies to the import as last read; clients follow changes
+  with `If-None-Match`.
 - **Readiness** of a staged import: `incomplete` if a statement or a row is, else
   `unconfirmed` if one is, else `ready`; with its rows by state and the transactions a commit
   would add.
