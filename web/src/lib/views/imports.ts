@@ -34,7 +34,7 @@ export function choiceName(status: Status, d: Decision): string {
 	return d === 'add_separately' ? 'Add separately' : 'Omit';
 }
 
-/** A state's mark and word (docs/ux.md §5). */
+/** A state's mark and word. */
 export const states: Record<State, { tone: Tone; label: string }> = {
 	incomplete: { tone: 'error', label: 'Incomplete' },
 	unconfirmed: { tone: 'warning', label: 'Unconfirmed' },

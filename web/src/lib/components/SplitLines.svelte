@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	// A transaction's splits (docs/ux.md §7): one field per line, in the order
+	// A transaction's splits: one field per line, in the order
 	// from, to, amount, category, For, note; with two or more, each split is
 	// a numbered block. Fields a split can't have stay in their place,
 	// disabled (see `preview`); the rarer ones (another commodity received, a

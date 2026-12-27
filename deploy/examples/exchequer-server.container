@@ -8,7 +8,7 @@ After=exchequer-db.service exchequer-backup-manager.service
 
 [Container]
 ContainerName=exchequer-server
-# The newest release (see deploy/README.md, "Updating").
+# The newest release.
 Image=ghcr.io/honkeandpastrami/exchequer-server:latest
 # podman-auto-update.timer pulls a new release and restarts the API on it.
 AutoUpdate=registry
@@ -35,7 +35,7 @@ Environment=DB_PASSWORD_FILE=/run/secrets/exchequer_db_password
 Environment=EXCHEQUER_ORIGIN=https://books.example.org/exchequer/
 # Where the server asks for backups (exchequer-backup-manager.container).
 Environment=EXCHEQUER_BACKUP_MANAGER=http://exchequer-backup-manager:7439
-# Optional: remote AI (docs/ai.md), a decision model on Azure AI Foundry. All
+# Optional: remote AI, a decision model on Azure AI Foundry. All
 # three or none; the key is a podman secret.
 #Secret=exchequer_remote_ai_key
 #Environment=EXCHEQUER_REMOTE_AI_ENDPOINT=https://<resource>.services.ai.azure.com

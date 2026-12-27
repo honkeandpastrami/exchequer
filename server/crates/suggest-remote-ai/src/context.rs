@@ -1,4 +1,4 @@
-//! What the decision model is shown (docs/ai.md): computed from the
+//! What the decision model is shown: computed from the
 //! ledger, never hand-written, so it doesn't go stale, and worded by the
 //! templates in `resources/` ([`crate::prompts`]).
 

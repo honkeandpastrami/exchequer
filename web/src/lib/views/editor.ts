@@ -269,7 +269,7 @@ export const UNKNOWN = 'unknown';
 export const unknownLeg = (): LegDraft => ({ account: OUTSIDE, outside: '' });
 
 /**
- * What a side shows that isn't a value (docs/ux.md §5), as a tag: a
+ * What a side shows that isn't a value, as a tag: a
  * built-in counterparty's name, or `UNKNOWN`; else nothing.
  */
 export function legTag(l: LegDraft, ref: Reference): string | undefined {

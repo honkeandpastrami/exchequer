@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Something that isn't a plain value (docs/ux.md §5), as a tag, so it
+	// Something that isn't a plain value, as a tag, so it
 	// can't be mistaken for data: none, unknown, or a built-in counterparty
 	// such as Cash, apart from one of yours with that name. The size of the
 	// text around it. `strong`: the warning colour, for something not set yet.

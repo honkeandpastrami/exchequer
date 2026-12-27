@@ -1,5 +1,5 @@
 <script lang="ts">
-	// What committing an import did (docs/ux.md §5): a block for the commit, and
+	// What committing an import did: a block for the commit, and
 	// one per balance check, each with its colour, one item per line.
 	import { dayName } from '../dates';
 	import { resolve } from '$app/paths';

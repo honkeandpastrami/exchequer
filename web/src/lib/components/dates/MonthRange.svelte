@@ -1,8 +1,8 @@
 <script lang="ts">
-	// A run of whole months ending at `end` (docs/ux.md §11): the month
+	// A run of whole months ending at `end`: the month
 	// stepper, labelled with the range and stepping a whole window, plus how
 	// many months it spans. The calendar picks the last month. It's a section of
-	// its own, so it switches looks by itself wherever it sits (ux.md §3):
+	// its own, so it switches looks by itself wherever it sits:
 	// narrow, Today and the span move to a second row.
 	import { addMonths, rangeName, thisMonth } from '../../dates';
 	import Section from '../Section.svelte';
@@ -57,7 +57,7 @@
 
 <style>
 	/* Wide, one row; narrow, Today and the span under the stepper. Never
-	   anything in between (ux.md §3). */
+	   anything in between. */
 	.range {
 		font-size: var(--text-sm);
 		display: inline-flex;

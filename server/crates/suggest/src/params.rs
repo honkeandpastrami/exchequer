@@ -1,4 +1,4 @@
-//! The suggestion stack's parameters (docs/ai.md), shared by every level.
+//! The suggestion stack's parameters, shared by every level.
 
 /// Confidence, per mille, from which a suggestion counts as made: committed
 /// as shown unless you choose otherwise, and not asked of the next level.

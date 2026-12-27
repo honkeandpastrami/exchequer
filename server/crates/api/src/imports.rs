@@ -288,7 +288,7 @@ impl From<suggest::Label> for Label {
     }
 }
 
-/// Which level of the suggestion stack made a suggestion (docs/ai.md).
+/// Which level of the suggestion stack made a suggestion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SuggesterKind {
@@ -1886,7 +1886,7 @@ async fn get(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Resp
 /// Upload a bank file (OFX, QFX, QBO or CSV; the format is read from the
 /// content). Its rows are staged, each with what it would become, and
 /// suggestions are made: the account of a statement that has none, and every
-/// row's labels (docs/ai.md). Nothing enters the ledger until the import is
+/// row's labels. Nothing enters the ledger until the import is
 /// committed.
 #[utoipa::path(post, path = "/imports", tag = "imports", security(("bearer" = [])),
     params(UploadParams),

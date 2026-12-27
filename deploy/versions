@@ -1,6 +1,6 @@
 #!/bin/sh
 # versions: which releases work with each version of the database, from the git
-# tags (docs/deployment.md, "Going back"). Kept nowhere: a release puts it in
+# tags. Kept nowhere: a release puts it in
 # its images, for the messages of a failed update and of a restore.
 #
 #   deploy/versions

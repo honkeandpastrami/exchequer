@@ -1,4 +1,4 @@
-// The layout switch (docs/ux.md §3): a page section has a wide look and a
+// The layout switch: a page section has a wide look and a
 // narrow one, and switches as a whole. It goes narrow when its wide look
 // stops fitting, judged by what it holds, and back to wide only once there's
 // room to spare, so it never flips back and forth near the switch.

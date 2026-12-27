@@ -47,7 +47,7 @@ export default defineConfig(
 	{
 		files: ['**/*.svelte'],
 		rules: {
-			// One date system (docs/ux.md §11): a page never adds a date control
+			// One date system: a page never adds a date control
 			// of its own; the components in src/lib/components/dates/ are the only ones.
 			'no-restricted-syntax': [
 				'error',

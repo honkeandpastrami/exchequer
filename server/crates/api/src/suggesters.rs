@@ -224,7 +224,7 @@ fn merge(
 }
 
 /// Measure a local AI method, alone or with remote AI after it, on the
-/// ledger's own past (docs/ai.md). For each month, the method learns from
+/// ledger's own past. For each month, the method learns from
 /// everything before it, then suggests labels for the month's transactions
 /// (between one of your accounts and the outside) as if they were being
 /// imported, and an account for each account's transactions; remote AI, if
