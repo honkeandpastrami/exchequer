@@ -1,20 +1,61 @@
 <script lang="ts">
 	// Whether backups work (design §14.2), and what's stored.
-	import { backups, refresh } from '#lib/backups.svelte.ts';
+	import { untrack } from 'svelte';
+	import { backUp, backups, follow, refresh } from '#lib/backups.svelte.ts';
 	import BackupTimeline from '#lib/charts/BackupTimeline.svelte';
 	import Failure from '#lib/components/Failure.svelte';
 	import Mark from '#lib/components/Mark.svelte';
 	import NoValue from '#lib/components/NoValue.svelte';
+	import PageHeading from '#lib/components/PageHeading.svelte';
 	import { stampName } from '#lib/dates.ts';
 	import { current, MOVING, said, size, unmoved } from '#lib/views/backups.ts';
 
+	backups.ended = null;
 	refresh();
 
 	const s = $derived(backups.status);
 	const status = $derived(s && said(s));
+	const running = $derived(!!s?.running);
+	/** The request, before the server says it's running. */
+	let asking = $state(false);
+	let failure: unknown = $state(null);
+
+	async function run(action: () => Promise<void>) {
+		failure = null;
+		try {
+			await action();
+		} catch (e) {
+			failure = e;
+		}
+	}
+
+	async function press() {
+		asking = true;
+		await run(backUp);
+		asking = false;
+	}
+
+	// One the server started by itself, or from before this page was opened.
+	$effect(() => {
+		if (running) untrack(() => run(follow));
+	});
 </script>
 
-<h1>Backups</h1>
+<PageHeading>
+	<h1>Backups</h1>
+	{#if s?.stored || running || asking}
+		<div class="now">
+			<button class="quiet" onclick={press} disabled={running || asking}>
+				{running || asking ? 'Backing up…' : 'Back up now'}
+			</button>
+			<span class="ended" role="status">
+				{#if backups.ended === 'made'}<Mark tone="ok" label="Done" />
+				{:else if backups.ended === 'failed'}<Mark tone="error" label="Failed" />{/if}
+			</span>
+		</div>
+	{/if}
+</PageHeading>
+{#if failure}<Failure error={failure} />{/if}
 
 {#if s && status}
 	<div class="card">
@@ -72,6 +113,15 @@
 {/if}
 
 <style>
+	.now {
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-3);
+	}
+	/* Room for the result: the heading doesn't move when it comes. */
+	.ended {
+		min-width: 3.5rem;
+	}
 	.card {
 		background: var(--color-surface);
 		border: var(--border-width) solid var(--color-border);

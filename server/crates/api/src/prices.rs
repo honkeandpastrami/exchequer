@@ -139,7 +139,7 @@ pub struct WaitParams {
 }
 
 impl WaitParams {
-    fn duration(&self) -> std::time::Duration {
+    pub(crate) fn duration(&self) -> std::time::Duration {
         std::time::Duration::from_secs(self.wait.unwrap_or(0).min(MAX_WAIT_SECS))
     }
 }

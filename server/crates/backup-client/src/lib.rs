@@ -28,7 +28,8 @@ pub enum Reason {
     Changes,
     /// Migrations are about to run. These backups are kept longer.
     Migration,
-    /// Someone asked (`exchequer-backup-manager backup`; `deploy/restore`).
+    /// Someone asked (Setup → Backups; `exchequer-backup-manager backup`;
+    /// `deploy/restore`).
     Manual,
 }
 
