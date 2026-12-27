@@ -200,7 +200,7 @@ impl Upgrade {
             return Err(Failure::Now(
                 Why::NoManager,
                 "this release changes the database, and backs it up first: \
-                 set up the backup manager and EXCHEQUER_BACKUP_MANAGER (deploy/README.md)"
+                 set up the backup manager and EXCHEQUER_BACKUP_MANAGER (deploy/from-3.7.md)"
                     .to_owned(),
             ));
         };

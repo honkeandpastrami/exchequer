@@ -20,8 +20,8 @@ review and commit treat a row are in [`import.md`](import.md).
 > **Shape:** sections in design §8's order: what's suggested, transfers, matching, the stack,
 > what a suggestion records, review and commit, then one section per level. Each opens with
 > a one-line job, then its rules. Budget: about 20 lines a section, 40 for a level's
-> section with its tables, 250 for the doc. Over budget means detail crept in: cut, don't
-> make room.
+> section with its tables; the doc's is in [`limits`](limits). Over budget means detail
+> crept in: cut, don't make room.
 
 ## Concepts
 

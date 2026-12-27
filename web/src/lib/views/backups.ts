@@ -42,7 +42,7 @@ export const unmoved = (s: BackupStatus) => s.state === 'off' || s.state === 'ol
 
 /** How to. */
 export const MOVING =
-	'https://github.com/honkeandpastrami/exchequer/blob/main/deploy/README.md#moving-from-the-backup-timer';
+	'https://github.com/honkeandpastrami/exchequer/blob/main/deploy/from-3.7.md';
 
 /**
  * Whether the last failure still stands: no backup has worked since. A

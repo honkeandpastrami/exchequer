@@ -17,8 +17,8 @@ what ends up in the ledger. Why it works this way is in
 > `ai.md` (link it); more than one example per rule.
 >
 > **Shape:** sections in pipeline order, numbered like design §6.x; each opens with a
-> one-line job, then its rules. Budget: about 30 lines a section, 200 for the doc. Over
-> budget means detail crept in: cut, don't make room.
+> one-line job, then its rules. Budget: about 30 lines a section; the doc's is in
+> [`limits`](limits). Over budget means detail crept in: cut, don't make room.
 
 ## Concepts
 

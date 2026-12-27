@@ -171,12 +171,22 @@ jobs:
           tool: just
       - run: just web-check
 
+  # Every doc is within its word limit (docs/limits).
+  docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just
+      - run: just docs-check
+
   # The one required check: every job above succeeded or was skipped (its area
   # didn't change). Runs even when one failed, so a failure blocks the merge
   # instead of leaving the check missing.
   gate:
     if: always()
-    needs: [changes, server, image, web]
+    needs: [changes, server, image, web, docs]
     runs-on: ubuntu-24.04
     steps:
       - env:
