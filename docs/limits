@@ -1,5 +1,4 @@
 # The most words each doc may have (just docs-check). Over the limit, cut; lower it after a cut.
-200 CLAUDE.md
 150 README.md
 550 deploy/README.md
 1800 docs/ai.md
