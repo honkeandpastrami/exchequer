@@ -73,7 +73,7 @@
 					</td>
 				</tr>
 				<tr>
-					<th scope="row">Last backup</th>
+					<th scope="row">Newest</th>
 					<td>
 						{#if s.last_backup}
 							{stampName(s.last_backup.at)}, {timeOf(s.last_backup.at)} · {size(
