@@ -927,8 +927,21 @@
         "tags": [
           "backups"
         ],
-        "summary": "Whether backups work: the newest one, the last failure, and what's stored.",
+        "summary": "Whether backups work: the newest one, the last failure, and what's stored;\nonce no backup is being made or the wait is over.",
         "operationId": "backups_get",
+        "parameters": [
+          {
+            "name": "wait",
+            "in": "query",
+            "description": "Seconds to wait for it to finish, at most 50. Default: 0, answer\nat once.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -936,6 +949,40 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BackupStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "backups"
+        ],
+        "summary": "Back up now. It answers at once; `GET /backups` waits for it and tells how\nit went. While a backup is being made, another isn't started.",
+        "operationId": "backups_create",
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStatus"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No backup manager is set up, or it doesn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -7486,6 +7533,7 @@
         "type": "object",
         "required": [
           "state",
+          "running",
           "backups"
         ],
         "properties": {
@@ -7517,6 +7565,10 @@
                 "type": "null"
               }
             ]
+          },
+          "running": {
+            "type": "boolean",
+            "description": "A backup is being made: `GET /backups?wait=…` waits for it."
           },
           "state": {
             "$ref": "#/components/schemas/BackupState",

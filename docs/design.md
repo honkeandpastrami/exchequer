@@ -517,6 +517,7 @@ commands are in `deploy/README.md`.
 - **The server decides when,** by what changed, never on a schedule: before an upgrade's
   migrations (§14.3), after a settlement is closed or files are imported, and once other
   changes have stopped for an hour ([`backups.rs`](../server/crates/api/src/backups.rs)).
+  *Back up now* in Setup → Backups makes one at once.
 - **The backup manager,** its own container, makes, stores and expires them; the server
   can't delete one. A dump's name has its time, database version and release.
 - **Limits:** an age and a total size

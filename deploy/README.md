@@ -177,8 +177,7 @@ release can't be pulled; the next release replaces them.
 
 Before the database holds anything real, rehearse a backup and a restore once:
 
-1. Take a backup and look at it: `podman exec exchequer-backup-manager
-   exchequer-backup-manager backup`, then `ls -l /mnt/backup/exchequer`.
+1. Press *Back up now* in Setup → Backups, then look at it: `ls -l /mnt/backup/exchequer`.
 2. Follow [Restore](#restore) with that file.
 3. Sign in with your passkey from step 6: it works, so the data came back.
 
@@ -199,11 +198,7 @@ always stays:
 | `EXCHEQUER_BACKUP_MAX_SIZE_GB` | 10 | Over this in total, the oldest are deleted |
 
 The web app warns on every page when backups fail; Setup → Backups says why, and so does
-`journalctl --user -u exchequer-backup-manager`. To back up now:
-
-```sh
-podman exec exchequer-backup-manager exchequer-backup-manager backup
-```
+`journalctl --user -u exchequer-backup-manager`. *Back up now* there makes one at once.
 
 ### Moving from the backup timer
 
