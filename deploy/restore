@@ -42,7 +42,7 @@ registry=${EXCHEQUER_REGISTRY:-ghcr.io/$owner}
 
 # Before stopping anything: hosts still on the old backup timer have no manager.
 [ -z "$safety" ] || podman container exists exchequer-backup-manager ||
-    die "the backup manager isn't running, nothing was changed: see deploy/from-3.7.md, or use --no-safety-dump"
+    die "the backup manager isn't running, nothing was changed: set it up (deploy/examples/exchequer-backup-manager.container), or use --no-safety-dump"
 
 copy=$(mktemp -d)
 trap 'rm -rf "$copy"' EXIT

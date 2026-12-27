@@ -41,7 +41,8 @@ export const alarming = (s: BackupStatus | null) => !!s && s.state !== 'ok' && !
 export const unmoved = (s: BackupStatus) => s.state === 'off' || s.state === 'old_container';
 
 /** How to. */
-export const MOVING = 'https://github.com/honkeandpastrami/exchequer/blob/main/deploy/from-3.7.md';
+export const MOVING =
+	'https://github.com/honkeandpastrami/exchequer/blob/v6.1.0/deploy/README.md#moving-from-the-backup-timer';
 
 /**
  * Whether the last failure still stands: no backup has worked since. A

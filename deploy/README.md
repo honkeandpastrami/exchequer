@@ -116,10 +116,6 @@ To update now, run `podman auto-update`. To go back a release, see
 [Deployment](../docs/deployment.md#deployment). If a release can't be pulled,
 `deploy/build-images` builds it from your clone.
 
-### Moving from the backup timer
-
-If you installed 3.7 or older, [switch to the backup manager](from-3.7.md) once.
-
 ## Restore
 
 This replaces the whole database:
