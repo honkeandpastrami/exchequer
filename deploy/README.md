@@ -116,6 +116,28 @@ To update now, run `podman auto-update`. To go back a release, see
 [Deployment](../docs/deployment.md#deployment). If a release can't be pulled,
 `deploy/build-images` builds it from your clone.
 
+### Backup manager not set up
+
+If Setup → Backups says so, copy its unit and set `Volume=` to your backup directory:
+
+```sh
+cp deploy/examples/exchequer-backup-manager.container ~/.config/containers/systemd/
+```
+
+In `exchequer-server.container`, under `[Container]`, add:
+
+```ini
+Environment=EXCHEQUER_BACKUP_MANAGER=http://exchequer-backup-manager:7439
+```
+
+Then start it:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user start exchequer-backup-manager.service
+systemctl --user restart exchequer-server.service
+```
+
 ## Restore
 
 This replaces the whole database:
