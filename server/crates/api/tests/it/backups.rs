@@ -157,6 +157,10 @@ async fn status_says_what_needs_attention(pool: PgPool) {
         (&json!("ok"), &Value::Null)
     );
 
+    // Nor by a sign-in.
+    new_token_entry(&pool).await;
+    assert_eq!(read(&pool, &h.t, &m.backups).await, r);
+
     // A failure is shown, but only one that blocked an upgrade is urgent,
     // and only until a backup works.
     for (reason, at, state) in [
@@ -176,6 +180,19 @@ async fn status_says_what_needs_attention(pool: PgPool) {
     m.status.lock().unwrap()["local"]["old_container"] = json!(true);
     let r = read(&pool, &h.t, &m.backups).await;
     assert_eq!(r["state"], "old_container");
+}
+
+/// What a sign-in leaves in the audit log.
+async fn new_token_entry(pool: &PgPool) {
+    let entry = store::audit::Entry {
+        actor: None,
+        action: store::audit::Action::Create,
+        entity: "token",
+        entity_id: uuid::Uuid::now_v7(),
+        before: None,
+        after: None,
+    };
+    store::audit::record(pool, entry).await.unwrap();
 }
 
 /// Adds a party, as any change to the ledger.
@@ -289,6 +306,7 @@ async fn backs_up_when_asked(pool: PgPool) {
 
     let m = Manager::new(Some(time::Duration::ZERO), 60_000, 60_000).await;
     m.takes.store(700, Relaxed);
+    change(&pool, &t, &m, "Ana").await;
     // It answers before the backup is done, and a second one joins it.
     for _ in 0..2 {
         let r = send("POST", "/api/v1/backups", &m.backups).await;
@@ -303,4 +321,13 @@ async fn backs_up_when_asked(pool: PgPool) {
     // The next one is its own.
     send("POST", "/api/v1/backups", &m.backups).await;
     assert_eq!(m.asked(2).await, ["manual"; 2]);
+    send("GET", "/api/v1/backups?wait=20", &m.backups).await;
+
+    // None is made if the last one is up to date.
+    changed(&pool, time::Duration::hours(1)).await;
+    new_token_entry(&pool).await;
+    let r = send("POST", "/api/v1/backups", &m.backups).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["running"], false);
+    assert_eq!(m.asked(2).await.len(), 2);
 }

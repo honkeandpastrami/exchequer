@@ -185,6 +185,7 @@ Before the database holds anything real, rehearse a backup and a restore once:
 
 The server asks the backup manager for one before an upgrade's migrations, after a
 settlement is closed or files are imported, and once other changes have stopped for an hour.
+If nothing changed since the last one, none is made; signing in doesn't count as a change.
 Each is one file, `exchequer-<UTC time>-v<database version>-<release>.dump` (`pg_dump` custom
 format), with the release that last ran on the database, and `-migration` before `.dump` if it
 was made before migrations. Older ones have no release.
