@@ -325,6 +325,58 @@ async fn sessions_are_clients_using_tokens(pool: PgPool) {
     assert_eq!(r.status, StatusCode::NOT_FOUND, "it ended");
 }
 
+/// A browser that just signed in sends its first requests side by side.
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn first_requests_at_once_share_a_session(pool: PgPool) {
+    let (id, token) = create_token(&pool).await;
+    let id = ledger::TokenId::from_uuid(id.parse().unwrap());
+    // One has added the session, but not committed it, when the other arrives.
+    let mut first = pool.begin().await.unwrap();
+    let client = store::tokens::Client::default();
+    let session =
+        store::tokens::session_used(&mut *first, id, store::tokens::Kind::Browser, &client)
+            .await
+            .unwrap();
+    let commit = async {
+        let waiting = "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                       WHERE datname = current_database() AND wait_event_type = 'Lock')";
+        let wait = async {
+            while !sqlx::query_scalar::<_, bool>(waiting)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), wait)
+            .await
+            .expect("the second request waits for the first");
+        first.commit().await.unwrap();
+    };
+    let (second, ()) = tokio::join!(call(&pool, "GET", "/api/v1/me", Some(&token), None), commit);
+    assert_eq!(second.status, StatusCode::OK, "{}", second.body);
+    assert_eq!(second.body["session"]["id"], session.to_string());
+
+    // From then on, a use is noted once a minute.
+    let last_used = async || -> OffsetDateTime {
+        sqlx::query_scalar("SELECT last_used_at FROM token_session")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let noted = last_used().await;
+    let r = call(&pool, "GET", "/api/v1/me", Some(&token), None).await;
+    assert_eq!(r.body["session"]["id"], session.to_string());
+    assert_eq!(last_used().await, noted);
+    sqlx::query("UPDATE token_session SET last_used_at = now() - interval '2 minutes'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    call(&pool, "GET", "/api/v1/me", Some(&token), None).await;
+    assert!(last_used().await >= noted);
+}
+
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn a_script_cannot_make_tokens(pool: PgPool) {
     let (_, script) = script_token(&pool, "script").await;
