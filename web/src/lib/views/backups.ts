@@ -10,9 +10,10 @@ export type BackupStatus = Schemas['BackupStatus'];
 export function said(s: BackupStatus): { tone: Tone; words: string } {
 	switch (s.state) {
 		case 'ok':
-			return current(s)
-				? { tone: 'error', words: 'Last backup failed' }
-				: { tone: 'ok', words: 'Working' };
+			if (current(s)) return { tone: 'error', words: 'Last backup failed' };
+			return s.last_backup
+				? { tone: 'ok', words: 'Last backup succeeded' }
+				: { tone: 'open', words: 'No backups yet' };
 		case 'off':
 			return {
 				tone: 'warning',

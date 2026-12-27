@@ -260,7 +260,7 @@ one a week stays. To keep them all, copy the directory first.
    ```
 
 It worked if the last command prints `wrote exchequer-….dump` and Setup → Backups says
-*Working*, with today's backup and your old ones on the timeline.
+*Last backup succeeded*, with today's backup and your old ones on the timeline.
 
 **Never run both.** The database is safe, but the old job deletes all but the newest 30 files,
 the manager's included, and with SELinux it can lock the manager out of the directory.

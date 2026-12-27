@@ -27,10 +27,11 @@ describe('backups', () => {
 		expect(failed('2026-08-10T12:00:06Z')).toBe(true);
 	});
 
-	it('says when the last backup failed', () => {
+	it('says how the last backup went', () => {
 		const at = (at: string) => ({ at, bytes: 1, error: 'full' });
 		const s = { ...status('ok'), last_backup: at('2026-08-10T12:00:00Z') };
-		expect(said(s)).toEqual({ tone: 'ok', words: 'Working' });
+		expect(said({ ...s, last_backup: null })).toEqual({ tone: 'open', words: 'No backups yet' });
+		expect(said(s)).toEqual({ tone: 'ok', words: 'Last backup succeeded' });
 		const failed = { ...s, last_failure: at('2026-08-11T12:00:00Z') };
 		expect(said(failed)).toEqual({ tone: 'error', words: 'Last backup failed' });
 		// Only the page says so: it isn't a warning everywhere yet.
