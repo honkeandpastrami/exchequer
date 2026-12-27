@@ -385,21 +385,25 @@ pub async fn session_used(
     client: &Client,
 ) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"WITH up AS (
+        r#"WITH noted AS (
+               SELECT id FROM token_session
+               WHERE token_id = $2 AND key = $3
+                 AND last_used_at >= now() - interval '1 minute'
+                 AND (agent, host, ip) IS NOT DISTINCT FROM ($4, $5, $6)
+           ), up AS (
                INSERT INTO token_session (id, token_id, key, agent, host, ip)
-               VALUES ($1, $2, $3, $4, $5, $6)
+               SELECT $1, $2, $3, $4, $5, $6
+               WHERE NOT EXISTS (SELECT 1 FROM noted)
+               -- Always updates: a request at the same moment can have just
+               -- added the row, and only the update returns it.
                ON CONFLICT (token_id, key) DO UPDATE
                    SET agent = excluded.agent, host = excluded.host, ip = excluded.ip,
                        last_used_at = now()
-                   WHERE token_session.last_used_at < now() - interval '1 minute'
-                      OR (token_session.agent, token_session.host, token_session.ip)
-                         IS DISTINCT FROM (excluded.agent, excluded.host, excluded.ip)
                RETURNING id
            )
-           SELECT id AS "id!" FROM up
+           SELECT id AS "id!" FROM noted
            UNION ALL
-           SELECT id FROM token_session WHERE token_id = $2 AND key = $3
-           LIMIT 1"#,
+           SELECT id FROM up"#,
         Uuid::now_v7(),
         token.as_uuid(),
         session_key(kind, client),
