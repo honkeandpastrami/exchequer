@@ -17,6 +17,7 @@
 	import RowStatus from '#lib/components/RowStatus.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import SplitLines, { type Field as SplitField } from '#lib/components/SplitLines.svelte';
+	import StagedActions from '#lib/components/StagedActions.svelte';
 	import StateCounts from '#lib/components/StateCounts.svelte';
 	import SuggestionBadge from '#lib/components/SuggestionBadge.svelte';
 	import Tags from '#lib/components/Tags.svelte';
@@ -71,6 +72,12 @@
 	type State = Schemas['ReviewState'];
 	type Label = Schemas['Label'];
 	const labels = Object.keys(labelNames) as Label[];
+	/** The choices of a row whose statement has no account yet. */
+	const waiting = (['add', 'omit'] as const).map((d) => ({
+		value: d,
+		label: choiceName('no_account', d),
+		disabled: true
+	}));
 
 	const id = $derived(page.params.id ?? '');
 
@@ -432,9 +439,7 @@
 		const at = document.getElementById(`change-${changeKey(c)}`);
 		for (const box of at?.querySelectorAll<HTMLInputElement>('.box input') ?? [])
 			box.checked =
-				box.type === 'radio'
-					? (box.value === 'omit') === now?.omitted
-					: !!(box.value === 'omitted' ? now?.omitted : now?.confirmed);
+				box.type === 'radio' ? (box.value === 'omit') === now?.omitted : !!now?.confirmed;
 	}
 
 	/** Saves a change's form, with the counterparties it adds. What a person
@@ -992,42 +997,22 @@
 							{/if}
 						</Values>
 					{/snippet}
+					{#snippet decided()}<div>{@render by(row, 'decision')}</div>{/snippet}
 					{#snippet actions()}
-						{#if row.options.length}
-							<fieldset class="options">
-								<legend>On commit</legend>
-								{#each row.options as d (d)}
-									<label class="box">
-										<input
-											type="radio"
-											name="row-{key}"
-											value={d}
-											checked={row.decision === d}
-											onchange={() => setRow(row, { decision: d })}
-										/>
-										{choiceName(row.status, d)}
-									</label>
-								{/each}
-								{#if agentMark(row, 'decision')}<div>{@render by(row, 'decision')}</div>{/if}
-							</fieldset>
-						{:else}
-							<p class="muted waits">Waits for the statement's account</p>
-						{/if}
-						<div class="tools">
-							{#if row.state === 'unconfirmed' || row.confirmed}
-								<label class="box">
-									<input
-										type="checkbox"
-										checked={row.confirmed}
-										onchange={(e) => setRow(row, { confirmed: e.currentTarget.checked })}
-									/>
-									Confirmed
-								</label>
-							{/if}
-							<button class="box" aria-expanded={open === key} onclick={() => toggle(row)}>
-								Edit
-							</button>
-						</div>
+						<StagedActions
+							name="row-{key}"
+							choices={row.options.length
+								? row.options.map((d) => ({ value: d, label: choiceName(row.status, d) }))
+								: waiting}
+							chosen={row.decision}
+							onchoose={(decision) => setRow(row, { decision })}
+							by={agentMark(row, 'decision') ? decided : undefined}
+							confirmed={row.confirmed}
+							confirmable={row.state === 'unconfirmed' || row.confirmed}
+							onconfirm={(confirmed) => setRow(row, { confirmed })}
+							open={open === key}
+							ontoggle={() => toggle(row)}
+						/>
 					{/snippet}
 					{#snippet rowForm()}
 						<div id="form-{anchor(row)}">
@@ -1289,25 +1274,6 @@
 	.none {
 		margin: 0;
 		padding: var(--space-3);
-	}
-	.options {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
-		margin: 0;
-		padding: 0;
-		border: none;
-	}
-	.options legend {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
-	}
-	.waits {
-		margin: 0;
 	}
 	.raw {
 		display: flex;

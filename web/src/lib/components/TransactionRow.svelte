@@ -15,6 +15,7 @@
 		id,
 		label,
 		date,
+		kind,
 		tone,
 		flash = false,
 		muted = false,
@@ -28,8 +29,9 @@
 		id?: string;
 		/** What the row is, for screen readers. */
 		label: string;
-		/** What isn't dated has none. */
 		date?: string;
+		/** What it is instead, when not a transaction: in the date's place. */
+		kind?: string;
 		/** Its colour, as a strip down its left edge. */
 		tone?: Tone;
 		/** Just brought into view: a highlight that fades. */
@@ -56,7 +58,7 @@
 	class:muted
 	aria-label={label}
 >
-	<div class="date">{date ? dayName(date) : ''}</div>
+	<div class="date">{kind ?? (date ? dayName(date) : '')}</div>
 	<div class="desc">{@render description()}</div>
 	<div class="amount">{@render amount()}</div>
 	{#if status}<div class="status">{@render status()}</div>{/if}
@@ -171,7 +173,13 @@
 		text-align: left;
 		cursor: pointer;
 	}
-	.actions :global(.box:hover) {
+	.actions :global(.box:disabled),
+	.actions :global(.box:has(input:disabled)) {
+		color: var(--color-text-muted);
+		cursor: default;
+		opacity: 0.6;
+	}
+	.actions :global(.box:hover:not(:disabled, :has(input:disabled))) {
 		background: var(--color-surface-alt);
 	}
 	.actions :global(.box:has(input:checked)),

@@ -39,7 +39,7 @@ export const actionNames: Record<Schemas['Action'], string> = {
 };
 
 export type ChangeView = {
-	/** The day it's dated, if it has one. */
+	/** A transaction's day. */
 	date?: string;
 	title: string;
 	/** What kind of thing it is, when not a transaction. */
@@ -148,8 +148,8 @@ export function changeView(c: StagedChange, ref: Reference): ChangeView {
 				values.push({ name, from: was.get(name) || 'none', value: value || 'none' });
 	} else for (const [name, value] of now) if (value) values.push({ name, value });
 	const check = c.entity === 'balance_check';
+	if (str(s.date)) values.unshift({ name: 'Date', value: dayName(str(s.date)) });
 	return {
-		date: check || c.entity === 'price' ? str(s.date) || undefined : undefined,
 		title: c.entity === 'settlement' ? monthName(monthOf(c.id)) : label(s),
 		noun: noun(c.entity),
 		amount: check

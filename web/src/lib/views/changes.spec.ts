@@ -107,8 +107,11 @@ describe('staged changes', () => {
 		});
 		expect(changeView(c, ref)).toMatchObject({
 			title: 'Sam · Card',
-			date: '2026-03-31',
-			values: [{ name: 'Reconciliation', value: '−5.00 USD' }]
+			noun: 'Balance check',
+			values: [
+				{ name: 'Date', value: 'Mar 31, 2026' },
+				{ name: 'Reconciliation', value: '−5.00 USD' }
+			]
 		});
 	});
 
