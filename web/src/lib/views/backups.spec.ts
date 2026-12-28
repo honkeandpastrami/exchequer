@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { alarming, current, place, said, size, stretches, type BackupStatus } from './backups';
+import {
+	alarming,
+	current,
+	marks,
+	place,
+	reason,
+	said,
+	size,
+	stretches,
+	type BackupStatus
+} from './backups';
 
 const status = (state: BackupStatus['state'], unsaved_since: string | null = null) =>
 	({ state, unsaved_since }) as BackupStatus;
@@ -16,7 +26,17 @@ describe('backups', () => {
 		expect(alarming(status('ok'))).toBe(false);
 		expect(alarming(status('off'))).toBe(false);
 		expect(alarming(status('old_container'))).toBe(false);
-		for (const s of ['unreachable', 'upgrade_blocked', 'overdue', 'over_limit'] as const)
+		expect(alarming(status('copies_link_expiring'))).toBe(false);
+		expect(alarming(status('copies_link_expired'))).toBe(false);
+		for (const s of [
+			'unreachable',
+			'upgrade_blocked',
+			'overdue',
+			'over_limit',
+			'copies_need_passkey',
+			'copy_overdue',
+			'copies_kept'
+		] as const)
 			expect(alarming(status(s))).toBe(true);
 	});
 
@@ -47,6 +67,58 @@ describe('backups', () => {
 			} as BackupStatus);
 		expect([both(10, 11), both(null, 11)]).toEqual([true, true]);
 		expect([both(12, 11), both(12, null)]).toEqual([false, false]);
+	});
+
+	it('says when the link to Azure expires, unless backups fail', () => {
+		const words = (state: BackupStatus['state'], last_failure: object | null = null) =>
+			said({
+				state,
+				last_failure,
+				copies: { link_expires: '2027-12-28T12:00:00Z' }
+			} as BackupStatus).words;
+		expect(words('copies_link_expiring')).toBe('The Azure link expires on Dec 28, 2027');
+		expect(words('copies_link_expired')).toBe(
+			'Not copied to Azure: the link expired on Dec 28, 2027'
+		);
+		expect(words('copies_link_expired', { at: '2026-08-11T12:00:00Z', error: 'full' })).toBe(
+			'Last backup failed'
+		);
+	});
+
+	it('says why copies or backups fail', () => {
+		const failed = (error: string) => ({ at: '2026-08-11T12:00:00Z', error });
+		const copies = { failure: failed('refused') };
+		const s = (state: BackupStatus['state'], last_failure: object | null) =>
+			reason({ state, copies, last_failure } as BackupStatus);
+		expect(s('copy_overdue', null)).toBe('refused');
+		expect(s('ok', null)).toBe(null);
+		expect(s('ok', failed('full'))).toBe('full');
+	});
+
+	it('marks a backup and its copy once', () => {
+		const b = (day: number, location: string, bytes: number) => ({
+			file: `${day}`,
+			at: `2026-08-${day}T12:00:00Z`,
+			bytes,
+			release: null,
+			location
+		});
+		const backups = [
+			b(14, 'local', 1),
+			b(13, 'azure:a/b', 3),
+			b(13, 'local', 2),
+			b(12, 'azure:a/b', 4)
+		];
+		const where = (copies: object | null) =>
+			marks({ backups, copies } as BackupStatus).map((m) => [m.bytes, m.where]);
+		expect(where({})).toEqual([
+			[1, 'local'],
+			[2, 'local and Azure'],
+			[4, 'Azure']
+		]);
+		expect(
+			marks({ backups: backups.slice(0, 1), copies: null } as unknown as BackupStatus)[0].where
+		).toBe(null);
 	});
 
 	it('places backups on the timeline', () => {

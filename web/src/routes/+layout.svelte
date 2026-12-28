@@ -16,8 +16,8 @@
 
 {#if session.token}
 	<Shell>{@render children()}</Shell>
-{:else if page.route.id === '/invite/[code]'}
-	<!-- An invite is how someone without a passkey gets one. -->
+{:else if page.route.id === '/invite/[code]' || page.route.id === '/open-backup/[code]'}
+	<!-- For someone who can't sign in yet: without a passkey, or on a new server. -->
 	{@render children()}
 {:else}
 	<SignIn />

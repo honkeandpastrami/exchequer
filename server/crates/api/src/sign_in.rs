@@ -25,6 +25,7 @@ use webauthn_rs::prelude::{
 
 use crate::AppState;
 use crate::auth;
+use crate::backups;
 use crate::problem::{Json, Path, Problem, is_unique_violation};
 use crate::sessions::ClientOf;
 use crate::tokens;
@@ -60,6 +61,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(finish_register))
         .routes(routes!(start_sign_in))
         .routes(routes!(finish_sign_in))
+        .routes(routes!(open_backup))
 }
 
 /// What this server offers.
@@ -94,6 +96,10 @@ pub struct FinishRegistration {
     credential: serde_json::Value,
     /// What to call the passkey, e.g. `iPhone`.
     name: Option<String>,
+    /// The secret the passkey gives this app (WebAuthn's PRF extension), as
+    /// base64url: what only it can open, such as backups in the cloud, is
+    /// encrypted to the key it makes. The secret isn't kept.
+    backup_secret: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -101,6 +107,10 @@ pub struct FinishRegistration {
 pub struct FinishSignIn {
     /// The browser's `PublicKeyCredential`, as JSON (binary fields base64url).
     credential: serde_json::Value,
+    /// The secret the passkey gives this app (WebAuthn's PRF extension), as
+    /// base64url: what only it can open, such as backups in the cloud, is
+    /// encrypted to the key it makes. The secret isn't kept.
+    backup_secret: Option<String>,
 }
 
 /// A browser signed in: send `token` as the bearer token until it expires.
@@ -302,6 +312,8 @@ async fn finish_register(
             e.into()
         }
     })?;
+    let key = backups::Key::of(req.backup_secret.as_deref())?;
+    let new_key = key.save(&mut tx, user.id, credential.cred_id()).await?;
     let session = session(&mut tx, user, passkey.id, &client).await?;
     let token = auth::id_of(auth::Kind::Token, &session.token).map(ledger::TokenId::from_uuid);
     audit::record(
@@ -320,6 +332,9 @@ async fn finish_register(
     )
     .await?;
     tx.commit().await?;
+    if new_key {
+        state.backups.copy();
+    }
     Ok(axum::Json(session))
 }
 
@@ -411,9 +426,48 @@ async fn finish_sign_in(
         .await?
         .filter(|u| u.removed_at.is_none())
         .ok_or_else(rejected)?;
+    let key = backups::Key::of(req.backup_secret.as_deref())?;
+    let new_key = key.save(&mut tx, user.id, credential_id).await?;
     let session = session(&mut tx, user, row.id, &client).await?;
     tx.commit().await?;
+    if new_key {
+        state.backups.copy();
+    }
     Ok(axum::Json(session))
+}
+
+/// A passkey's secret, for a backup being restored from the cloud.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpenBackup {
+    /// From the link that `deploy/restore --azure` prints.
+    code: String,
+    /// The secret the passkey gives this app (WebAuthn's PRF extension), as
+    /// base64url.
+    backup_secret: String,
+}
+
+/// Open a backup in the cloud with a passkey, for the restore that waits for
+/// it. Needs no token: on a new server nobody can sign in before the restore.
+#[utoipa::path(
+    post,
+    path = "/auth/open-backup",
+    tag = "auth",
+    request_body = OpenBackup,
+    responses(
+        (status = NO_CONTENT, description = "The restore goes on"),
+        (status = NOT_FOUND, description = "No restore waits for this code", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn open_backup(
+    State(state): State<AppState>,
+    Json(req): Json<OpenBackup>,
+) -> Result<StatusCode, Problem> {
+    if state.backups.answer(req.code, req.backup_secret).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Problem::not_found().detail("no restore waits for this link; it was used or expired"))
+    }
 }
 
 #[cfg(test)]

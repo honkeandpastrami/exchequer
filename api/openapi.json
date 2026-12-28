@@ -704,6 +704,40 @@
         }
       }
     },
+    "/api/v1/auth/open-backup": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Open a backup in the cloud with a passkey, for the restore that waits for\nit. Needs no token: on a new server nobody can sign in before the restore.",
+        "operationId": "auth_open_backup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenBackup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The restore goes on"
+          },
+          "404": {
+            "description": "No restore waits for this code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/register": {
       "post": {
         "tags": [
@@ -989,6 +1023,52 @@
           },
           "503": {
             "description": "No backup manager is set up, or it doesn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/backups/passkey": {
+      "post": {
+        "tags": [
+          "backups"
+        ],
+        "summary": "Let one of your passkeys open backups in the cloud. Signing in with it does\nthe same.",
+        "operationId": "backups_add_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupPasskey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a person signed in",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7652,6 +7732,25 @@
           }
         }
       },
+      "BackupPasskey": {
+        "type": "object",
+        "description": "A passkey that can open backups in the cloud.",
+        "required": [
+          "credential_id",
+          "backup_secret"
+        ],
+        "properties": {
+          "backup_secret": {
+            "type": "string",
+            "description": "The secret the passkey gives this app (WebAuthn's PRF extension), as\nbase64url. It isn't kept."
+          },
+          "credential_id": {
+            "type": "string",
+            "description": "The credential's ID, as base64url."
+          }
+        },
+        "additionalProperties": false
+      },
       "BackupState": {
         "type": "string",
         "enum": [
@@ -7661,7 +7760,12 @@
           "upgrade_blocked",
           "overdue",
           "old_container",
-          "over_limit"
+          "over_limit",
+          "copies_link_expired",
+          "copies_need_passkey",
+          "copy_overdue",
+          "copies_link_expiring",
+          "copies_kept"
         ]
       },
       "BackupStatus": {
@@ -7677,7 +7781,18 @@
             "items": {
               "$ref": "#/components/schemas/AvailableBackup"
             },
-            "description": "Every stored backup, newest first."
+            "description": "Every stored backup and copy, newest first."
+          },
+          "copies": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CloudCopies",
+                "description": "`None` if no cloud storage is set up, or it isn't known."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "last_backup": {
             "oneOf": [
@@ -7713,7 +7828,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/StoredBackups",
-                "description": "`None` if the backup manager doesn't answer or isn't set up."
+                "description": "On the local drive; `None` if the backup manager doesn't answer or isn't\nset up."
               },
               {
                 "type": "null"
@@ -8078,6 +8193,61 @@
           "open",
           "too_busy"
         ]
+      },
+      "CloudCopies": {
+        "type": "object",
+        "description": "The copies in the cloud, encrypted to the household's passkeys.",
+        "required": [
+          "location",
+          "stored"
+        ],
+        "properties": {
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupFailure",
+                "description": "Why the last try failed; `None` once one works."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_copy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastBackup",
+                "description": "The newest backup copied."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "link_expires": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the link to the cloud storage stops working, if that's known."
+          },
+          "location": {
+            "type": "string",
+            "description": "The vendor and container, e.g. `azure:books/exchequer`."
+          },
+          "stored": {
+            "$ref": "#/components/schemas/StoredBackups"
+          },
+          "waiting_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the oldest backup newer than every copy was made."
+          }
+        }
       },
       "CommitReady": {
         "type": "object",
@@ -8464,6 +8634,13 @@
           "credential"
         ],
         "properties": {
+          "backup_secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The secret the passkey gives this app (WebAuthn's PRF extension), as\nbase64url: what only it can open, such as backups in the cloud, is\nencrypted to the key it makes. The secret isn't kept."
+          },
           "credential": {
             "description": "The browser's `PublicKeyCredential`, as JSON (binary fields base64url)."
           },
@@ -8483,6 +8660,13 @@
           "credential"
         ],
         "properties": {
+          "backup_secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The secret the passkey gives this app (WebAuthn's PRF extension), as\nbase64url: what only it can open, such as backups in the cloud, is\nencrypted to the key it makes. The secret isn't kept."
+          },
           "credential": {
             "description": "The browser's `PublicKeyCredential`, as JSON (binary fields base64url)."
           }
@@ -9596,6 +9780,25 @@
             "example": "6789"
           }
         }
+      },
+      "OpenBackup": {
+        "type": "object",
+        "description": "A passkey's secret, for a backup being restored from the cloud.",
+        "required": [
+          "code",
+          "backup_secret"
+        ],
+        "properties": {
+          "backup_secret": {
+            "type": "string",
+            "description": "The secret the passkey gives this app (WebAuthn's PRF extension), as\nbase64url."
+          },
+          "code": {
+            "type": "string",
+            "description": "From the link that `deploy/restore --azure` prints."
+          }
+        },
+        "additionalProperties": false
       },
       "OpeningBalance": {
         "type": "object",
@@ -12313,7 +12516,7 @@
       },
       "StoredBackups": {
         "type": "object",
-        "description": "What's stored on the local drive, and its limits.",
+        "description": "What's stored in one place, and its limits.",
         "required": [
           "count",
           "bytes",

@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Whether backups work, and what's stored.
 	import { untrack } from 'svelte';
+	import type { Schemas } from '#lib/api/client.ts';
 	import { backUp, backups, follow, refresh } from '#lib/backups.svelte.ts';
 	import BackupTimeline from '#lib/charts/BackupTimeline.svelte';
 	import Failure from '#lib/components/Failure.svelte';
@@ -8,8 +9,9 @@
 	import NoValue from '#lib/components/NoValue.svelte';
 	import PageHeading from '#lib/components/PageHeading.svelte';
 	import { stampName } from '#lib/dates.ts';
+	import { lockBackups } from '#lib/passkeys.ts';
 	import { timeOf } from '#lib/views/history.ts';
-	import { current, said, size, START } from '#lib/views/backups.ts';
+	import { marks, reason, said, size, START } from '#lib/views/backups.ts';
 
 	refresh();
 
@@ -41,6 +43,12 @@
 	});
 </script>
 
+{#snippet stored(of: Schemas['StoredBackups'], one: string, many: string)}
+	{of.count}
+	{of.count === 1 ? one : many} · {size(of.bytes)} of {size(of.max_bytes)} · kept up to {of.max_age_days}
+	days
+{/snippet}
+
 <PageHeading>
 	<h1>Backups</h1>
 	{#if s?.stored || running || asking}
@@ -62,11 +70,14 @@
 							{:else}
 								<Mark tone={status.tone} label="" quiet />
 								{status.words}
-								{#if s.last_failure && current(s)}
-									<span class="reason">· {s.last_failure.error}</span>
+								{#if reason(s)}
+									<span class="reason">· {reason(s)}</span>
 								{/if}
 							{/if}
 						</span>
+						{#if s.state === 'copies_need_passkey'}
+							<button class="quiet" onclick={() => run(lockBackups)}>Use passkey</button>
+						{/if}
 						{#if s.state === 'off'}
 							· <a href={START} target="_blank" rel="external noreferrer">How to start it</a>
 						{/if}
@@ -87,17 +98,29 @@
 					<th scope="row">Stored</th>
 					<td>
 						{#if s.stored}
-							{s.stored.count}
-							{s.stored.count === 1 ? 'backup' : 'backups'} · {size(s.stored.bytes)} of
-							{size(s.stored.max_bytes)} · kept up to {s.stored.max_age_days} days
+							{@render stored(s.stored, 'backup', 'backups')}
 						{:else}<NoValue kind="unknown" />{/if}
 					</td>
 				</tr>
+				{#if s.copies}
+					<tr>
+						<th scope="row">Stored in Azure</th>
+						<td>
+							{@render stored(s.copies.stored, 'copy', 'copies')}
+							{#if s.copies.failure && s.state !== 'copy_overdue' && s.state !== 'copies_link_expired'}
+								<span class="reason">· {s.copies.failure.error}</span>
+							{/if}
+						</td>
+					</tr>
+				{/if}
 				{#if s.stored}
 					<tr>
 						<th scope="row">Timeline</th>
 						<td class="timeline">
-							<BackupTimeline backups={s.backups} maxAge={s.stored.max_age_days} />
+							<BackupTimeline
+								backups={marks(s)}
+								maxAge={Math.max(s.stored.max_age_days, s.copies?.stored.max_age_days ?? 0)}
+							/>
 						</td>
 					</tr>
 				{/if}

@@ -105,6 +105,59 @@ async fn an_invite_registers_a_passkey_that_signs_in(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_passkey_locks_backups_in_the_cloud(pool: PgPool) {
+    let secret = |byte: char| format!("{}A", byte.to_string().repeat(42));
+    let saved = async || -> Vec<Option<String>> {
+        sqlx::query_scalar("SELECT backup_key FROM passkey ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+    };
+    let (_, invite) = add_user(&pool, "Alex").await;
+    let mut key = Authenticator::new(1);
+    let session = token(&register(&pool, &mut key, &invite).await);
+    assert_eq!(saved().await, [None], "a browser that can't");
+
+    // Signing in saves the key, never the secret.
+    let start = call(&pool, "POST", "/api/v1/auth/sign-in").send().await;
+    let credential = key.get(&start.body["options"]);
+    let id = credential["id"].clone();
+    let r = call(
+        &pool,
+        "POST",
+        format!("/api/v1/auth/sign-in/{}", start.id()),
+    )
+    .json(json!({ "credential": credential, "backup_secret": secret('A') }))
+    .send()
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(saved().await, [backup_client::keys::public(&secret('A'))]);
+
+    // So does asking for it while signed in; one's own only.
+    let add = async |t: &str, id: &Value, secret: String| {
+        call(&pool, "POST", "/api/v1/backups/passkey")
+            .token(t)
+            .json(json!({ "credential_id": id, "backup_secret": secret }))
+            .send()
+            .await
+            .status
+    };
+    assert_eq!(add(&session, &id, secret('B')).await, StatusCode::OK);
+    let b = [backup_client::keys::public(&secret('B'))];
+    assert_eq!(saved().await, b);
+    let (_, invite) = add_user(&pool, "Sam").await;
+    let other = token(&register(&pool, &mut Authenticator::new(2), &invite).await);
+    assert_eq!(add(&other, &id, secret('C')).await, StatusCode::OK);
+    assert_eq!(saved().await[..1], b);
+    let (_, script) = script_token(&pool, "script").await;
+    assert_eq!(add(&script, &id, secret('C')).await, StatusCode::FORBIDDEN);
+    assert_eq!(
+        add(&session, &id, "short".to_owned()).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
 async fn a_ceremony_is_used_once(pool: PgPool) {
     let (_, invite) = add_user(&pool, "Alex").await;
     let mut key = Authenticator::new(1);

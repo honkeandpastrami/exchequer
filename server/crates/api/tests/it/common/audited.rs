@@ -41,8 +41,8 @@ BEGIN
         RETURN NULL;
     END IF;
     IF TG_TABLE_NAME = 'passkey' THEN
-        was := was - '{credential,last_used_at}'::text[];
-        is_ := is_ - '{credential,last_used_at}'::text[];
+        was := was - '{credential,last_used_at,backup_key}'::text[];
+        is_ := is_ - '{credential,last_used_at,backup_key}'::text[];
     END IF;
     IF was IS DISTINCT FROM is_ AND NOT EXISTS (
         SELECT 1 FROM audit_log WHERE xact = txid_current() AND entity <> ALL (TG_ARGV)

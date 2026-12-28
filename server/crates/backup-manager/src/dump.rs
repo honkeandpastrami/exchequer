@@ -40,6 +40,7 @@ fn escaped(password: &str) -> String {
     password.replace('\\', "\\\\").replace(':', "\\:")
 }
 
+#[derive(Clone)]
 pub struct Postgres {
     pub passfile: Option<PathBuf>,
 }
@@ -70,6 +71,27 @@ impl Postgres {
             .query("SELECT coalesce(ran, '') FROM installation")
             .await?;
         Ok(Some(ran.trim().to_owned()).filter(|r| !r.is_empty()))
+    }
+
+    /// The passkeys' keys, which copies in the cloud are encrypted to; none in a
+    /// database from before there were any.
+    pub async fn backup_keys(&self) -> Result<Vec<String>, String> {
+        let there = self
+            .query(
+                "SELECT count(*) FROM pg_attribute
+                 WHERE attrelid = to_regclass('public.passkey') AND attname = 'backup_key'",
+            )
+            .await?;
+        if there.trim() != "1" {
+            return Ok(Vec::new());
+        }
+        let keys = self
+            .query(
+                "SELECT DISTINCT p.backup_key FROM passkey p JOIN app_user u ON u.id = p.user_id
+                 WHERE u.removed_at IS NULL AND p.backup_key IS NOT NULL",
+            )
+            .await?;
+        Ok(keys.split_whitespace().map(str::to_owned).collect())
     }
 
     /// Dumps the database into `file`, and checks that the dump can be read.

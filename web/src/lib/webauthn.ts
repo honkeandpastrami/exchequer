@@ -18,6 +18,30 @@ export function toBase64url(buffer: ArrayBuffer): string {
 	return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/**
+ * Asks the passkey for a secret (the PRF extension): the same one each time,
+ * for this site only. Backups in the cloud are locked with it.
+ */
+const PRF = { prf: { eval: { first: new TextEncoder().encode('exchequer backups') } } };
+
+/** The secret the passkey gave, as base64url; `null` if it or the browser can't. */
+export function secretOf(c: PublicKeyCredential): string | null {
+	const first = c.getClientExtensionResults().prf?.results?.first;
+	if (!first) return null;
+	return toBase64url(first as ArrayBuffer);
+}
+
+/** Asks for any passkey of this site, only for its secret. */
+export function secretOptions(): CredentialRequestOptions {
+	return {
+		publicKey: {
+			challenge: crypto.getRandomValues(new Uint8Array(32)),
+			userVerification: 'required',
+			extensions: PRF
+		}
+	};
+}
+
 /** The server's `{ publicKey }` for `navigator.credentials.create`. */
 export function creationOptions(options: Json): CredentialCreationOptions {
 	const o = options.publicKey as Json;
@@ -33,7 +57,8 @@ export function creationOptions(options: Json): CredentialCreationOptions {
 			excludeCredentials: ((o.excludeCredentials as Json[] | undefined) ?? []).map((c) => ({
 				...(c as unknown as PublicKeyCredentialDescriptor),
 				id: toBytes(c.id as string)
-			}))
+			})),
+			extensions: { ...(o.extensions as object | undefined), ...PRF }
 		}
 	};
 }
@@ -48,7 +73,8 @@ export function requestOptions(options: Json): CredentialRequestOptions {
 			allowCredentials: ((o.allowCredentials as Json[] | undefined) ?? []).map((c) => ({
 				...(c as unknown as PublicKeyCredentialDescriptor),
 				id: toBytes(c.id as string)
-			}))
+			})),
+			extensions: { ...(o.extensions as object | undefined), ...PRF }
 		}
 	};
 }
@@ -65,12 +91,15 @@ export function credentialJson(c: PublicKeyCredential): Json {
 		response.signature = toBase64url(r.signature);
 		response.userHandle = r.userHandle ? toBase64url(r.userHandle) : null;
 	}
+	// The secret goes apart, if at all.
+	const extensions = { ...c.getClientExtensionResults() };
+	delete extensions.prf;
 	return {
 		id: c.id,
 		rawId: toBase64url(c.rawId),
 		type: c.type,
 		response,
-		extensions: c.getClientExtensionResults()
+		extensions
 	};
 }
 

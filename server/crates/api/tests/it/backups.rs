@@ -17,6 +17,9 @@ use time::format_description::well_known::Rfc3339;
 use crate::common::household::H;
 use crate::common::{call, new_token};
 
+/// What a passkey gives the browser.
+const SECRET: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
 /// What the stand-in says of its backups, and what it was asked for.
 #[derive(Clone)]
 struct Manager {
@@ -50,6 +53,13 @@ impl Manager {
             .route(
                 "/status",
                 get(move || async move { Json(said.lock().unwrap().clone()) }),
+            )
+            .route("/copies", post(async || Json(true)))
+            .route(
+                "/openings/answer",
+                post(async |Json(o): Json<Value>| {
+                    Json(o == json!({ "code": "c0de", "secret": SECRET }))
+                }),
             )
             .route(
                 "/backups",
@@ -142,6 +152,7 @@ async fn status_says_what_needs_attention(pool: PgPool) {
         (&json!(1000), &json!("local"))
     );
     assert_eq!(listed["at"], r["last_backup"]["at"]);
+    assert_eq!(r["copies"], Value::Null);
     changed(&pool, time::Duration::hours(49)).await;
     let r = read(&pool, &h.t, &m.backups).await;
     assert_eq!(r["state"], "overdue", "{r}");
@@ -193,6 +204,85 @@ async fn new_token_entry(pool: &PgPool) {
         after: None,
     };
     store::audit::record(pool, entry).await.unwrap();
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn says_whether_copies_to_the_cloud_work(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let m = Manager::new(Some(time::Duration::ZERO), 50, 50).await;
+    let hours = time::Duration::hours;
+    let failure = json!({ "at": ago(hours(1)), "error": "Azure refused the link." });
+    let key = backup_client::keys::public(SECRET).unwrap();
+    sqlx::query(
+        "INSERT INTO passkey (id, user_id, credential_id, name, credential, backup_key)
+         SELECT gen_random_uuid(), id, 'x', 'Mac', '{}', $1 FROM app_user LIMIT 1",
+    )
+    .bind(key)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (failure, waiting, keeps_deleted, state) in [
+        (Value::Null, None, false, "ok"),
+        // Waiting for its turn, or for the host to be awake.
+        (Value::Null, Some(hours(60)), false, "ok"),
+        (failure.clone(), Some(hours(47)), false, "ok"),
+        (failure.clone(), None, false, "ok"),
+        (failure, Some(hours(49)), false, "copy_overdue"),
+        (Value::Null, None, true, "copies_kept"),
+    ] {
+        m.status.lock().unwrap()["copies"] = json!({
+            "location": "azure:books/exchequer", "count": 1, "bytes": 1200,
+            "newest": { "file": "exchequer-x.dump.age", "at": ago(hours(50)), "bytes": 1200,
+                        "schema": 33, "location": "azure:books/exchequer" },
+            "max_age_days": 365, "max_bytes": 7000, "failure": failure,
+            "waiting_since": waiting.map(ago), "keeps_deleted": keeps_deleted,
+        });
+        let r = read(&pool, &h.t, &m.backups).await;
+        assert_eq!(r["state"], state, "{r}");
+        let c = &r["copies"];
+        assert_eq!(c["location"], "azure:books/exchequer");
+        assert_eq!(c["last_copy"]["bytes"], 1200);
+        assert_eq!(c["stored"]["max_bytes"], 7000);
+        assert_eq!(c["failure"]["error"], failure["error"]);
+        assert_eq!(c["waiting_since"].is_string(), waiting.is_some());
+    }
+    for (left, state) in [
+        (hours(24 * 15), "ok"),
+        (hours(24 * 13), "copies_link_expiring"),
+        (hours(-1), "copies_link_expired"),
+    ] {
+        m.status.lock().unwrap()["copies"]["keeps_deleted"] = json!(false);
+        m.status.lock().unwrap()["copies"]["link_expires"] = json!(ago(-left));
+        let r = read(&pool, &h.t, &m.backups).await;
+        assert_eq!(r["state"], state, "{r}");
+        assert!(r["copies"]["link_expires"].is_string());
+    }
+    m.status.lock().unwrap()["copies"]["link_expires"] = Value::Null;
+    // Without a passkey's key, nobody could open them.
+    sqlx::query("UPDATE passkey SET backup_key = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let r = read(&pool, &h.t, &m.backups).await;
+    assert_eq!(r["state"], "copies_need_passkey");
+    // What's wrong locally comes first.
+    m.status.lock().unwrap()["local"]["bytes"] = json!(5001);
+    assert_eq!(read(&pool, &h.t, &m.backups).await["state"], "over_limit");
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_restore_is_answered_without_a_token(pool: PgPool) {
+    let m = Manager::new(None, 50, 50).await;
+    let answer = async |code: &str| {
+        call(&pool, "POST", "/api/v1/auth/open-backup")
+            .json(json!({ "code": code, "backup_secret": SECRET }))
+            .backups(&m.backups)
+            .send()
+            .await
+            .status
+    };
+    assert_eq!(answer("nope").await, StatusCode::NOT_FOUND);
+    assert_eq!(answer("c0de").await, StatusCode::NO_CONTENT);
 }
 
 /// Adds a party, as any change to the ledger.
