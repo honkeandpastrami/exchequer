@@ -284,10 +284,10 @@ const TRY_AGAIN: &str =
 const STYLE: &str = "
 :root { color-scheme: light dark; --bg: #f6f4ef; --surface: #fff; --border: #dcd7cb;
   --text: #1f2328; --muted: #636c76; --accent: #1f5f4a;
-  --button: #d3e5da; --button-border: #a9c9b7; --button-text: #0f3a2b; }
+  --button: #c3d1c7; --button-border: #9fb3a6; --button-text: #17382b; }
 @media (prefers-color-scheme: dark) { :root { --bg: #14171a; --surface: #1c2024;
   --border: #343b42; --text: #e6e8ea; --muted: #9aa4ae; --accent: #5cb595;
-  --button: #24503f; --button-border: #24503f; --button-text: #eaf6f0; } }
+  --button: #9ab1a4; --button-border: #9ab1a4; --button-text: #0f211a; } }
 body { margin: 0; padding: 1rem; background: var(--bg); color: var(--text);
   font: 0.875rem/1.45 system-ui, sans-serif; }
 main { max-width: 28rem; margin: 15vh auto 0; padding: 1.5rem; background: var(--surface);
