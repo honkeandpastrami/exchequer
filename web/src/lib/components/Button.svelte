@@ -58,14 +58,17 @@
 <style>
 	.button {
 		--ink: var(--color-accent);
+		--fill: var(--color-button-bg);
+		--edge: var(--color-button-border);
+		--active: var(--color-button-active);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		gap: var(--space-2);
 		padding: var(--space-1) var(--space-3);
-		border: var(--border-width) solid var(--color-border);
+		border: var(--border-width) solid var(--edge);
 		border-radius: var(--radius-sm);
-		background: var(--color-surface);
+		background: var(--fill);
 		color: var(--ink);
 		font-weight: var(--weight-strong);
 		text-decoration: none;
@@ -73,6 +76,9 @@
 	}
 	.danger {
 		--ink: var(--color-negative);
+		--fill: var(--color-danger-bg);
+		--edge: var(--color-danger-border);
+		--active: var(--color-danger-active);
 	}
 	/* A currency in it reads in its color. */
 	.button :global(.code) {
@@ -86,7 +92,7 @@
 	.button[aria-expanded='true'],
 	.button:has(:global(input:checked)) {
 		border-color: var(--ink);
-		background: var(--color-surface-alt);
+		background: var(--active);
 	}
 	.button:focus-within {
 		outline: 2px solid var(--color-focus);
@@ -94,8 +100,8 @@
 	}
 	.button:disabled,
 	.disabled {
-		border-color: var(--color-border);
-		background: var(--color-surface);
+		border-color: var(--edge);
+		background: var(--fill);
 		opacity: 0.6;
 		cursor: default;
 	}

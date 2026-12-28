@@ -17,9 +17,9 @@
 <style>
 	.chip {
 		padding: 0 var(--space-2);
-		border: var(--border-width) solid var(--color-border);
+		border: var(--border-width) solid var(--color-button-border);
 		border-radius: var(--radius-sm);
-		background: var(--color-surface-alt);
+		background: var(--color-button-bg);
 	}
 	.chip:hover {
 		border-color: var(--color-accent);

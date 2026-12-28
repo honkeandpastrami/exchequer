@@ -55,6 +55,13 @@
 	--color-accent: #1f5f4a;
 	--color-accent-hover: #174a3a;
 	--color-on-accent: #ffffff;
+	/* Buttons only: a hue no page or card has. */
+	--color-button-bg: #d7ebe1;
+	--color-button-border: #a3cbb9;
+	--color-button-active: #bfdfd0;
+	--color-danger-bg: #fbdedb;
+	--color-danger-border: #e9b0a9;
+	--color-danger-active: #f9cfca;
 	--color-positive: #1a7f37;
 	--color-negative: #b42318;
 	--color-warning: #9a6700;
@@ -104,6 +111,12 @@
 		--color-accent: #5cb595;
 		--color-accent-hover: #74c7a8;
 		--color-on-accent: #0c1612;
+		--color-button-bg: #1d3a31;
+		--color-button-border: #356152;
+		--color-button-active: #214035;
+		--color-danger-bg: #43211f;
+		--color-danger-border: #7a3b36;
+		--color-danger-active: #4f2623;
 		--color-positive: #57c27a;
 		--color-negative: #f08072;
 		--color-warning: #e3b341;
@@ -144,6 +157,12 @@
 	--color-accent: #5cb595;
 	--color-accent-hover: #74c7a8;
 	--color-on-accent: #0c1612;
+	--color-button-bg: #1d3a31;
+	--color-button-border: #356152;
+	--color-button-active: #214035;
+	--color-danger-bg: #43211f;
+	--color-danger-border: #7a3b36;
+	--color-danger-active: #4f2623;
 	--color-positive: #57c27a;
 	--color-negative: #f08072;
 	--color-warning: #e3b341;

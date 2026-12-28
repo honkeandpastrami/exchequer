@@ -87,7 +87,8 @@
 		color: var(--color-text-muted);
 	}
 	button.cell {
-		border-color: var(--color-border);
+		border-color: var(--color-button-border);
+		background: var(--color-button-bg);
 	}
 	button.cell:not(.zero) {
 		color: var(--color-accent);
@@ -96,11 +97,11 @@
 		border-color: transparent;
 	}
 	button.cell:hover {
-		background: var(--color-surface-alt);
+		background: var(--color-button-active);
 	}
 	button.cell[aria-pressed='true'] {
 		border-color: var(--color-accent);
-		background: var(--color-surface);
+		background: var(--color-button-active);
 	}
 	.name {
 		flex: 1;
