@@ -284,10 +284,10 @@ const TRY_AGAIN: &str =
 const STYLE: &str = "
 :root { color-scheme: light dark; --bg: #f6f4ef; --surface: #fff; --border: #dcd7cb;
   --text: #1f2328; --muted: #636c76; --accent: #1f5f4a;
-  --button: #d7ebe1; --button-border: #a3cbb9; }
+  --button: #9fe3c0; --button-border: #5cbd8f; --button-text: #0b3a2a; }
 @media (prefers-color-scheme: dark) { :root { --bg: #14171a; --surface: #1c2024;
   --border: #343b42; --text: #e6e8ea; --muted: #9aa4ae; --accent: #5cb595;
-  --button: #1d3a31; --button-border: #356152; } }
+  --button: #4fc494; --button-border: #4fc494; --button-text: #04211a; } }
 body { margin: 0; padding: 1rem; background: var(--bg); color: var(--text);
   font: 0.875rem/1.45 system-ui, sans-serif; }
 main { max-width: 28rem; margin: 15vh auto 0; padding: 1.5rem; background: var(--surface);
@@ -296,7 +296,7 @@ h1 { margin: 0 0 1rem; font: 600 1.75rem/1.2 'Iowan Old Style', Palatino, Georgi
 p { margin: 0.5rem 0 0; }
 form { margin: 1.25rem 0 0; }
 button { padding: 0.25rem 0.75rem; border: 1px solid var(--button-border);
-  border-radius: 4px; background: var(--button); color: var(--accent);
+  border-radius: 4px; background: var(--button); color: var(--button-text);
   font: inherit; font-weight: 600; cursor: pointer; }
 ";
 

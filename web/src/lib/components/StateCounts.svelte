@@ -90,8 +90,12 @@
 		border-color: var(--color-button-border);
 		background: var(--color-button-bg);
 	}
-	button.cell:not(.zero) {
-		color: var(--color-accent);
+	button.cell,
+	button.cell :global(.mark) {
+		color: var(--color-button-text);
+	}
+	button.cell.zero {
+		opacity: 0.6;
 	}
 	.narrow button.cell {
 		border-color: transparent;
@@ -100,7 +104,7 @@
 		background: var(--color-button-active);
 	}
 	button.cell[aria-pressed='true'] {
-		border-color: var(--color-accent);
+		border-color: var(--color-button-text);
 		background: var(--color-button-active);
 	}
 	.name {

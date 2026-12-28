@@ -20,8 +20,9 @@
 		border: var(--border-width) solid var(--color-button-border);
 		border-radius: var(--radius-sm);
 		background: var(--color-button-bg);
+		color: var(--color-button-text);
 	}
 	.chip:hover {
-		border-color: var(--color-accent);
+		border-color: var(--color-button-text);
 	}
 </style>

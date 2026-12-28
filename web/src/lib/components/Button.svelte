@@ -57,7 +57,7 @@
 
 <style>
 	.button {
-		--ink: var(--color-accent);
+		--ink: var(--color-button-text);
 		--fill: var(--color-button-bg);
 		--edge: var(--color-button-border);
 		--active: var(--color-button-active);
@@ -75,7 +75,7 @@
 		cursor: pointer;
 	}
 	.danger {
-		--ink: var(--color-negative);
+		--ink: var(--color-danger-text);
 		--fill: var(--color-danger-bg);
 		--edge: var(--color-danger-border);
 		--active: var(--color-danger-active);
@@ -83,6 +83,9 @@
 	/* A currency in it reads in its color. */
 	.button :global(.code) {
 		color: inherit;
+	}
+	.button :global(input) {
+		accent-color: var(--ink);
 	}
 	.fill {
 		width: 100%;
