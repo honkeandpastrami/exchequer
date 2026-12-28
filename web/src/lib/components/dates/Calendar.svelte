@@ -233,7 +233,7 @@
 		border: 0;
 		border-radius: var(--radius-sm);
 		background: transparent;
-		color: var(--color-text);
+		color: var(--color-accent);
 		text-align: center;
 	}
 	.cell:hover:not(:disabled) {

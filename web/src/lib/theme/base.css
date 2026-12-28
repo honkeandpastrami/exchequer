@@ -94,12 +94,14 @@ label.choice {
 	cursor: pointer;
 }
 
+/* A button's text is bold and colored, so it never looks like content. */
 button {
 	padding: var(--space-1) var(--space-3);
 	border: var(--border-width) solid var(--color-accent);
 	border-radius: var(--radius-sm);
 	background: var(--color-accent);
 	color: var(--color-on-accent);
+	font-weight: var(--weight-strong);
 	cursor: pointer;
 }
 button:hover {
@@ -108,7 +110,7 @@ button:hover {
 button.quiet {
 	background: transparent;
 	border-color: var(--color-border);
-	color: var(--color-text);
+	color: var(--color-accent);
 }
 button:disabled {
 	opacity: 0.6;

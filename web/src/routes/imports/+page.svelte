@@ -254,6 +254,7 @@
 		border-radius: var(--radius-sm);
 		background: var(--color-accent);
 		color: var(--color-on-accent);
+		font-weight: var(--weight-strong);
 		cursor: pointer;
 	}
 	.upload:focus-within .button {

@@ -89,6 +89,9 @@
 	button.cell {
 		border-color: var(--color-border);
 	}
+	button.cell:not(.zero) {
+		color: var(--color-accent);
+	}
 	.narrow button.cell {
 		border-color: transparent;
 	}
@@ -98,7 +101,6 @@
 	button.cell[aria-pressed='true'] {
 		border-color: var(--color-accent);
 		background: var(--color-surface);
-		font-weight: var(--weight-strong);
 	}
 	.name {
 		flex: 1;

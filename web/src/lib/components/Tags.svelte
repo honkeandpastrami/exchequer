@@ -83,7 +83,7 @@
 		border: none;
 		border-radius: 999px;
 		background: transparent;
-		color: var(--color-text-muted);
+		color: var(--color-accent);
 	}
 	.remove:hover {
 		background: var(--color-border);

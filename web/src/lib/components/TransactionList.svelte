@@ -302,7 +302,7 @@
 		border: var(--border-width) solid var(--color-border);
 		border-radius: var(--radius-sm);
 		background: var(--color-surface-alt);
-		color: var(--color-text);
+		color: var(--color-accent);
 		cursor: pointer;
 	}
 	.chip:hover {
