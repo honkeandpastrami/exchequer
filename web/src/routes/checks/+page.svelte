@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from '#lib/components/Button.svelte';
 	import { usd } from '#lib/settlement-currency.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -166,9 +167,7 @@
 
 <div class="heading">
 	<h1>Balance checks</h1>
-	<button type="button" disabled={!ref || !!form} onclick={() => ref && adding(ref)}>
-		Add balance check
-	</button>
+	<Button disabled={!ref || !!form} onclick={() => ref && adding(ref)}>Add balance check</Button>
 </div>
 {#if ref}
 	{@const r = ref}
@@ -301,9 +300,7 @@
 	{/snippet}
 
 	{#snippet details(c: Check)}
-		<button class="link" aria-expanded={shown?.check.id === c.id} onclick={() => show(c.id)}>
-			Details
-		</button>
+		<Button aria-expanded={shown?.check.id === c.id} onclick={() => show(c.id)}>Details</Button>
 	{/snippet}
 
 	{#snippet result(c: Check, d: Check, narrow: boolean)}
@@ -322,16 +319,14 @@
 				</dl>
 				<div class="buttons">
 					{#if c.status === 'open'}
-						<button type="button" disabled={busy} onclick={() => reconcile(c)}>
+						<Button disabled={busy} onclick={() => reconcile(c)}>
 							Reconcile to <Amount value={c.amount} code={code(c.commodity_id)} />
-						</button>
+						</Button>
 					{/if}
 					{#if d.reconciled.length}
-						<button type="button" class="quiet" disabled={busy} onclick={() => reconcile(c, true)}>
-							Undo reconciliation
-						</button>
+						<Button disabled={busy} onclick={() => reconcile(c, true)}>Undo reconciliation</Button>
 					{/if}
-					<button type="button" class="quiet danger" onclick={() => remove(c)}>Delete</button>
+					<Button danger onclick={() => remove(c)}>Delete</Button>
 				</div>
 			</div>
 			{#if d.reconciled.length}
@@ -456,14 +451,6 @@
 	.panel.narrow .buttons {
 		flex-direction: column;
 		align-items: flex-end;
-	}
-	/* The commodity in a button reads in the button's colour. */
-	.buttons :global(.code) {
-		color: inherit;
-	}
-	.danger {
-		color: var(--color-negative);
-		border-color: var(--color-negative);
 	}
 	.candidate {
 		margin-top: var(--space-3);

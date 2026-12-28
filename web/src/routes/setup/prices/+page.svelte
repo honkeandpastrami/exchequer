@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from '#lib/components/Button.svelte';
 	import { api, done, ok, type Schemas } from '#lib/api/client.ts';
 	import Amount from '#lib/components/Amount.svelte';
 	import Failure from '#lib/components/Failure.svelte';
@@ -202,9 +203,7 @@
 		{#snippet actions()}
 			{#if f.id}
 				{@const p = f.price}
-				<button type="button" class="quiet danger" onclick={() => remove(p)} disabled={busy}>
-					Delete
-				</button>
+				<Button danger onclick={() => remove(p)} disabled={busy}>Delete</Button>
 			{/if}
 		{/snippet}
 	</RowForm>
@@ -212,9 +211,9 @@
 
 <div class="heading">
 	<h1>Prices</h1>
-	<button class="quiet" onclick={refresh} disabled={refreshed?.running}>
+	<Button onclick={refresh} disabled={refreshed?.running}>
 		{refreshed?.running ? 'Fetching…' : "Fetch today's prices"}
-	</button>
+	</Button>
 	{#if refreshed}
 		{@const from = refreshed.sources.map((n) => sourceName(`provider:${n}`)).join(', ')}
 		<span class="muted">
@@ -228,9 +227,9 @@
 		</span>
 		{#each refreshed.errors as e (e)}<span class="warning">{e}</span>{/each}
 	{/if}
-	<button type="button" class="add" disabled={!s.ref || form?.id === null} onclick={adding}>
-		Add price
-	</button>
+	<span class="add">
+		<Button disabled={!s.ref || form?.id === null} onclick={adding}>Add price</Button>
+	</span>
 </div>
 
 {#if s.ref}
@@ -259,9 +258,7 @@
 						</td>
 						<td>{sourceName(p.source)}</td>
 						<td class="actions">
-							<button class="link" aria-expanded={form?.id === p.id} onclick={() => edit(p)}>
-								Edit
-							</button>
+							<Button aria-expanded={form?.id === p.id} onclick={() => edit(p)}>Edit</Button>
 						</td>
 					</tr>
 					{#if form && form.id === p.id}
@@ -275,13 +272,11 @@
 	</div>
 	{#if failure && !form}<Failure error={failure} />{/if}
 	{#if next}
-		<button
-			class="quiet more"
-			onclick={() => run(() => page(next ?? undefined), false)}
-			disabled={busy}
-		>
-			Show more
-		</button>
+		<p>
+			<Button onclick={() => run(() => page(next ?? undefined), false)} disabled={busy}>
+				Show more
+			</Button>
+		</p>
 	{/if}
 {:else if s.failure}
 	<Failure error={s.failure} />
@@ -303,7 +298,7 @@
 	.warning {
 		color: var(--color-warning);
 	}
-	.heading .add {
+	.add {
 		margin-left: auto;
 	}
 	.rate {
@@ -336,8 +331,5 @@
 	.actions {
 		text-align: right;
 		white-space: nowrap;
-	}
-	.more {
-		margin-top: var(--space-3);
 	}
 </style>

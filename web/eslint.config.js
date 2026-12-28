@@ -8,6 +8,20 @@ import ts from 'typescript-eslint';
 
 const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
+// One date system: a page never adds a date control of its own.
+const noDates = {
+	selector:
+		"SvelteAttribute[key.name='type'] > SvelteLiteral[value=/^(date|month|week|datetime-local|time)$/]",
+	message: 'Use DateStepper, MonthRange or DateField from src/lib/components/dates/.'
+};
+
+// One look for buttons: a page never draws its own.
+const noButtons = [
+	"SvelteElement[name.name='button']",
+	"SvelteElement[name.name='input'] SvelteAttribute[key.name='type'] > SvelteLiteral[value=/^(button|submit|reset)$/]",
+	"SvelteAttribute[key.name='role'] > SvelteLiteral[value='button']"
+].map((selector) => ({ selector, message: 'Use Button from src/lib/components/Button.svelte.' }));
+
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
 	js.configs.recommended,
@@ -47,16 +61,15 @@ export default defineConfig(
 	{
 		files: ['**/*.svelte'],
 		rules: {
-			// One date system: a page never adds a date control
-			// of its own; the components in src/lib/components/dates/ are the only ones.
-			'no-restricted-syntax': [
-				'error',
-				{
-					selector:
-						"SvelteAttribute[key.name='type'] > SvelteLiteral[value=/^(date|month|week|datetime-local|time)$/]",
-					message: 'Use DateStepper, MonthRange or DateField from src/lib/components/dates/.'
-				}
-			]
+			'no-restricted-syntax': ['error', noDates, ...noButtons]
 		}
+	},
+	{
+		// What draws its own: Button itself, and controls you pick a value with.
+		files: [
+			'src/lib/components/{Button,FilterChip,StateCounts,SuggestionBadge,Tags}.svelte',
+			'src/lib/components/dates/Calendar.svelte'
+		],
+		rules: { 'no-restricted-syntax': ['error', noDates] }
 	}
 );

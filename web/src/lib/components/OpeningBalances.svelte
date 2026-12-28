@@ -1,6 +1,7 @@
 <script lang="ts">
 	// What an account held when tracking it started, in its form: a line per
 	// commodity, as the bank shows it. A line with no amount is none.
+	import Button from './Button.svelte';
 	import type { Schemas } from '../api/client';
 	import type { OpeningDraft } from '../views/opening-balances';
 	import DateField from './dates/DateField.svelte';
@@ -40,14 +41,12 @@
 	{/each}
 	{#if unused}
 		{@const next = unused}
-		<button
-			type="button"
-			class="link"
+		<Button
 			onclick={() =>
 				drafts.push({ amount: '', commodity: next.id, date: drafts.at(-1)?.date ?? '' })}
 		>
 			Add another commodity
-		</button>
+		</Button>
 	{/if}
 </fieldset>
 

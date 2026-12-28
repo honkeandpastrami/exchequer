@@ -4,6 +4,7 @@
 	// page; only the label and the step change. The label keeps the width of
 	// its longest value, and later and Today are disabled, never hidden, so
 	// stepping never moves anything.
+	import Button from '../Button.svelte';
 	import { current, periodName, step, type Granularity } from '../../dates';
 	import Calendar from './Calendar.svelte';
 
@@ -50,18 +51,9 @@
 </script>
 
 <span class="stepper" role="group" aria-label={name}>
-	<button
-		type="button"
-		class="quiet"
-		aria-label="Earlier"
-		onclick={() => onchange(step(value, granularity, -by))}
-	>
-		‹
-	</button>
-	<button
-		bind:this={opener}
-		type="button"
-		class="quiet period"
+	<Button aria-label="Earlier" onclick={() => onchange(step(value, granularity, -by))}>‹</Button>
+	<Button
+		bind:element={opener}
 		aria-haspopup="dialog"
 		aria-expanded={open}
 		aria-label="{name}: {label ?? periodName(value, granularity)}, pick another"
@@ -72,20 +64,16 @@
 			<span class="widest" aria-hidden="true">{widest ?? widths[granularity]}</span>
 		</span>
 		<span aria-hidden="true">▾</span>
-	</button>
-	<button
-		type="button"
-		class="quiet"
+	</Button>
+	<Button
 		aria-label="Later"
 		disabled={latest}
 		onclick={() => onchange(clamp(step(value, granularity, by)))}
 	>
 		›
-	</button>
+	</Button>
 	{#if today}
-		<button type="button" class="quiet" disabled={value === now} onclick={() => onchange(now)}>
-			Today
-		</button>
+		<Button disabled={value === now} onclick={() => onchange(now)}>Today</Button>
 	{/if}
 </span>
 {#if open && opener}
@@ -108,16 +96,11 @@
 		gap: var(--space-1);
 		white-space: nowrap;
 	}
-	.period {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-2);
-		font-variant-numeric: var(--numeric);
-	}
 	/* The label and its widest sample share one cell, so the button is as
 	   wide as the widest label it will show. */
 	.sizer {
 		display: inline-grid;
+		font-variant-numeric: var(--numeric);
 	}
 	.sizer > * {
 		grid-area: 1 / 1;

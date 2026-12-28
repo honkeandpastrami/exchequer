@@ -3,6 +3,7 @@
 	// tokens, and the sessions those authorize. Rows and forms as in
 	// Add or Edit opens the row's form; what acts on an item
 	// is in its form.
+	import Button from '#lib/components/Button.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { agentLookup, type AgentLookup } from '#lib/agent-lookup.ts';
@@ -310,25 +311,17 @@
 		{#if f.invite}
 			<p class="secret">
 				<code>{link(f.invite)}</code>
-				<button type="button" class="link" onclick={() => f.invite && copy(link(f.invite))}>
-					Copy
-				</button>
+				<Button onclick={() => f.invite && copy(link(f.invite))}>Copy</Button>
 				<span class="muted">Works once, until {time(f.invite.expires_at)}.</span>
 			</p>
 		{/if}
 		{#snippet actions()}
 			{#if u}
 				{#if u.id === me}
-					<button type="button" class="quiet" onclick={() => addHere(u)} disabled={busy}>
-						Add a passkey here
-					</button>
+					<Button onclick={() => addHere(u)} disabled={busy}>Add a passkey here</Button>
 				{/if}
-				<button type="button" class="quiet" onclick={() => inviteUser(u, f)} disabled={busy}>
-					Invite
-				</button>
-				<button type="button" class="quiet danger" onclick={() => removeUser(u)} disabled={busy}>
-					Delete
-				</button>
+				<Button onclick={() => inviteUser(u, f)} disabled={busy}>Invite</Button>
+				<Button danger onclick={() => removeUser(u)} disabled={busy}>Delete</Button>
 			{/if}
 		{/snippet}
 		{#snippet facts()}
@@ -346,9 +339,7 @@
 		oncancel={() => show(null)}
 	>
 		{#snippet actions()}
-			<button type="button" class="quiet danger" onclick={() => removePasskey(p)} disabled={busy}>
-				Delete
-			</button>
+			<Button danger onclick={() => removePasskey(p)} disabled={busy}>Delete</Button>
 		{/snippet}
 		{#snippet facts()}
 			<span>ID {p.id}</span>
@@ -365,9 +356,7 @@
 		oncancel={() => show(null)}
 	>
 		{#snippet actions()}
-			<button type="button" class="quiet danger" onclick={() => endSession(s)} disabled={busy}>
-				Sign out
-			</button>
+			<Button danger onclick={() => endSession(s)} disabled={busy}>Sign out</Button>
 		{/snippet}
 		{#snippet facts()}
 			<span>
@@ -403,14 +392,12 @@
 		{#if f.secret}
 			<p class="secret">
 				Shown only now; copy it: <code>{f.secret}</code>
-				<button type="button" class="link" onclick={() => f.secret && copy(f.secret)}>Copy</button>
+				<Button onclick={() => f.secret && copy(f.secret)}>Copy</Button>
 			</p>
 		{/if}
 		{#snippet actions()}
 			{#if t}
-				<button type="button" class="quiet danger" onclick={() => revoke(t)} disabled={busy}>
-					Revoke
-				</button>
+				<Button danger onclick={() => revoke(t)} disabled={busy}>Revoke</Button>
 			{/if}
 		{/snippet}
 		{#snippet facts()}
@@ -426,13 +413,12 @@
 {#if users && sessions && tokens}
 	<div class="heading">
 		<h2>Users</h2>
-		<button
-			type="button"
+		<Button
 			disabled={userForm?.id === null}
 			onclick={() => show({ what: 'user', form: { id: null, etag: '', name: '', invite: null } })}
 		>
 			Add user
-		</button>
+		</Button>
 	</div>
 	<div class="card">
 		<table class="list">
@@ -449,13 +435,9 @@
 						<td>{u.passkeys.length}</td>
 						<td>{stampName(u.created_at)}</td>
 						<td class="actions">
-							<button
-								class="link"
-								aria-expanded={userForm?.id === u.id}
-								onclick={() => editUser(u)}
-							>
+							<Button aria-expanded={userForm?.id === u.id} onclick={() => editUser(u)}>
 								Edit
-							</button>
+							</Button>
 						</td>
 					</tr>
 					{#if userForm && userForm.id === u.id}
@@ -481,13 +463,12 @@
 						<td>{stampName(p.created_at)}</td>
 						<td>{@render dateOrNone(p.last_used_at)}</td>
 						<td class="actions">
-							<button
-								class="link"
+							<Button
 								aria-expanded={open?.what === 'passkey' && open.id === p.id}
 								onclick={() => toggle('passkey', p.id)}
 							>
 								Edit
-							</button>
+							</Button>
 						</td>
 					</tr>
 					{#if open?.what === 'passkey' && open.id === p.id}
@@ -502,13 +483,12 @@
 
 	<div class="heading">
 		<h2>Tokens</h2>
-		<button
-			type="button"
+		<Button
 			disabled={tokenForm?.id === null}
 			onclick={() => show({ what: 'token', form: { id: null, name: '', days: 90, secret: null } })}
 		>
 			Add token
-		</button>
+		</Button>
 	</div>
 	<div class="card">
 		<table class="list">
@@ -534,13 +514,9 @@
 						<td>{@render dateOrNone(t.last_used_at)}</td>
 						<td>{stampName(t.expires_at)}</td>
 						<td class="actions">
-							<button
-								class="link"
-								aria-expanded={tokenForm?.id === t.id}
-								onclick={() => editToken(t)}
-							>
+							<Button aria-expanded={tokenForm?.id === t.id} onclick={() => editToken(t)}>
 								Edit
-							</button>
+							</Button>
 						</td>
 					</tr>
 					{#if tokenForm && tokenForm.id === t.id}
@@ -590,13 +566,12 @@
 						<td>{stampName(s.last_used_at)}</td>
 						<td>{stampName(s.expires_at)}</td>
 						<td class="actions">
-							<button
-								class="link"
+							<Button
 								aria-expanded={open?.what === 'session' && open.id === s.id}
 								onclick={() => toggle('session', s.id)}
 							>
 								Edit
-							</button>
+							</Button>
 						</td>
 					</tr>
 					{#if open?.what === 'session' && open.id === s.id}
@@ -611,7 +586,7 @@
 		<h2>MCP</h2>
 		<p>
 			AI agents connect to <code>{agents.mcp}</code>
-			<button type="button" class="link" onclick={() => agents && copy(agents.mcp)}>Copy</button>
+			<Button onclick={() => agents && copy(agents.mcp)}>Copy</Button>
 		</p>
 		{#if agents.blockedBy}
 			<p class="blocked" role="alert">
@@ -628,9 +603,9 @@
 	{/if}
 
 	<p class="kill-switch">
-		<button type="button" class="kill" onclick={revokeAll} disabled={busy}>
+		<Button danger onclick={revokeAll} disabled={busy}>
 			Sign everyone out and revoke all tokens
-		</button>
+		</Button>
 	</p>
 	{#if failure && !open}<Failure error={failure} />{/if}
 {:else if loadFailure}
@@ -700,9 +675,5 @@
 	}
 	.kill-switch {
 		margin-top: var(--space-5);
-	}
-	.kill {
-		border-color: var(--color-negative);
-		background: var(--color-negative);
 	}
 </style>

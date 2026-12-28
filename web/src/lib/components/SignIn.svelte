@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from './Button.svelte';
 	import { api, ApiError, ok } from '../api/client';
 	import { signInWithPasskey } from '../passkeys';
 	import { signIn } from '../session.svelte';
@@ -61,7 +62,7 @@
 <div class="sign-in">
 	<h1><Brand /></h1>
 	{#if passkeys}
-		<button type="button" onclick={withPasskey} disabled={busy}>Sign in with a passkey</button>
+		<Button onclick={withPasskey} disabled={busy}>Sign in with a passkey</Button>
 	{/if}
 	{#if message}<p class="message" role="alert">{message}</p>{/if}
 	{#if passkeys !== null}
@@ -77,7 +78,7 @@
 					bind:value={token}
 					required
 				/>
-				<button type="submit" disabled={busy}>Sign in</button>
+				<Button type="submit" disabled={busy}>Sign in</Button>
 			</form>
 		</details>
 	{/if}

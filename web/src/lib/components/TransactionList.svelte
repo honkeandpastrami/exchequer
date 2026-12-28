@@ -2,6 +2,8 @@
 	// The Transactions page: the filter bar, what it shows (a chip per
 	// filter), and the transactions it matches (`TransactionTable`), or just
 	// one (`/transactions/<id>`). Add opens a blank form at the top.
+	import FilterChip from './FilterChip.svelte';
+	import Button from './Button.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -9,7 +11,6 @@
 	import { api, ok, type Schemas } from '#lib/api/client.ts';
 	import Failure from '#lib/components/Failure.svelte';
 	import Section from '#lib/components/Section.svelte';
-	import Tag from '#lib/components/Tag.svelte';
 	import TransactionForm from '#lib/components/TransactionForm.svelte';
 	import TransactionTable from '#lib/components/TransactionTable.svelte';
 	import {
@@ -101,7 +102,7 @@
 
 <div class="heading">
 	<h1>Transactions</h1>
-	<button type="button" disabled={!!adding} onclick={() => (adding = {})}>Add transaction</button>
+	<Button disabled={!!adding} onclick={() => (adding = {})}>Add transaction</Button>
 </div>
 
 {#await reference()}
@@ -182,9 +183,7 @@
 	{#if only}
 		<p class="showing">
 			One transaction
-			<button type="button" class="quiet" onclick={() => goto(resolve('/transactions'))}>
-				Show all
-			</button>
+			<Button onclick={() => goto(resolve('/transactions'))}>Show all</Button>
 		</p>
 	{:else if !isEmpty(filters)}
 		<Section label="Showing">
@@ -192,18 +191,14 @@
 				<ul class="showing chips" class:narrow={look === 'narrow'} aria-label="Showing">
 					{#each chips(filters, r) as c (`${c.key}=${c.value ?? ''}`)}
 						<li>
-							<button
-								type="button"
-								class="chip"
-								aria-label="Remove {c.label}"
-								onclick={() => {
+							<FilterChip
+								label={c.label}
+								tag={!!c.tag}
+								onremove={() => {
 									if (c.key === 'q') text = '';
 									go(without(filters, c.key, c.value));
 								}}
-							>
-								{#if c.tag}<Tag text={c.label} />{:else}{c.label}{/if}
-								<span aria-hidden="true">×</span>
-							</button>
+							/>
 						</li>
 					{/each}
 					<li>
@@ -296,17 +291,6 @@
 	.chips.narrow {
 		flex-direction: column;
 		align-items: start;
-	}
-	.chip {
-		padding: 0 var(--space-2);
-		border: var(--border-width) solid var(--color-border);
-		border-radius: var(--radius-sm);
-		background: var(--color-surface-alt);
-		color: var(--color-accent);
-		cursor: pointer;
-	}
-	.chip:hover {
-		border-color: var(--color-accent);
 	}
 	.adding {
 		margin-bottom: var(--space-4);

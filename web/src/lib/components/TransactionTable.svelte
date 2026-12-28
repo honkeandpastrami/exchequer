@@ -7,6 +7,7 @@
 	// transaction's form under its row, which holds Copy as new. An
 	// adjustment has no Edit: an opening balance is its account's, and only its
 	// balance check makes and removes a reconciliation.
+	import Button from './Button.svelte';
 	import { resolve } from '$app/paths';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { api, ok, type Schemas } from '../api/client';
@@ -177,7 +178,7 @@
 			{:else if next && filter}
 				{@const f = filter}
 				<p class="foot">
-					<button class="quiet" onclick={() => load(f, next)}>Load more</button>
+					<Button onclick={() => load(f, next)}>Load more</Button>
 				</p>
 			{/if}
 		</div>
@@ -230,13 +231,13 @@
 		</Values>
 	{/snippet}
 	{#snippet actions()}
-		<button
-			class="box"
+		<Button
+			fill
 			aria-expanded={!!editing[tx.id]}
 			onclick={() => (editing[tx.id] = !editing[tx.id])}
 		>
 			Edit
-		</button>
+		</Button>
 	{/snippet}
 	{#snippet status()}
 		{@const from = items.find((x) => x.id === added?.from)}

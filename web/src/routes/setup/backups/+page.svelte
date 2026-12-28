@@ -1,5 +1,6 @@
 <script lang="ts">
 	// Whether backups work, and what's stored.
+	import Button from '#lib/components/Button.svelte';
 	import { untrack } from 'svelte';
 	import type { Schemas } from '#lib/api/client.ts';
 	import { backUp, backups, follow, refresh } from '#lib/backups.svelte.ts';
@@ -52,7 +53,7 @@
 <PageHeading>
 	<h1>Backups</h1>
 	{#if s?.stored || running || asking}
-		<button class="quiet" onclick={press} disabled={running || asking}>Back up now</button>
+		<Button onclick={press} disabled={running || asking}>Back up now</Button>
 	{/if}
 </PageHeading>
 {#if failure}<Failure error={failure} />{/if}
@@ -76,7 +77,7 @@
 							{/if}
 						</span>
 						{#if s.state === 'copies_need_passkey'}
-							<button class="quiet" onclick={() => run(lockBackups)}>Use passkey</button>
+							<Button onclick={() => run(lockBackups)}>Use passkey</Button>
 						{/if}
 						{#if s.state === 'off'}
 							· <a href={START} target="_blank" rel="external noreferrer">How to start it</a>

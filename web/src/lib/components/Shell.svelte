@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from './Button.svelte';
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -49,7 +50,7 @@
 			<Mark tone={alarm.tone} label="Backups" />
 		</a>
 	{/if}
-	<button class="quiet" onclick={leave}>Sign out</button>
+	<Button onclick={leave}>Sign out</Button>
 </header>
 <main>
 	{@render children()}

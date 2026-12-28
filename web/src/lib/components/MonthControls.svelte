@@ -2,6 +2,7 @@
 	// A month's state, its parameters (stipends and funders) and closing or
 	// reopening it. Every action sends the ETag of the
 	// last read, so an edit made elsewhere meanwhile asks for a reload.
+	import Button from './Button.svelte';
 	import { api, ApiError, ok, type Schemas } from '../api/client';
 	import { monthName, stampName } from '../dates';
 	import type { Reference } from '../reference';
@@ -151,27 +152,21 @@
 				{#if failure}
 					<Failure error={failure} />
 					{#if failure instanceof ApiError && failure.status === 412}
-						<button type="button" class="quiet" onclick={load}>
-							Reload, discarding my changes
-						</button>
+						<Button onclick={load}>Reload, discarding my changes</Button>
 					{/if}
 				{/if}
 
 				<div class="actions" class:narrow>
 					{#if s.closed}
-						<button type="button" onclick={() => act(post('reopen'))} disabled={busy}>
-							Reopen
-						</button>
+						<Button onclick={() => act(post('reopen'))} disabled={busy}>Reopen</Button>
 					{:else}
-						<button type="button" onclick={() => submit(true)} disabled={busy}>
+						<Button onclick={() => submit(true)} disabled={busy}>
 							{pending ? 'Save and close' : 'Close'}
 							{monthName(month)}
-						</button>
-						<button type="submit" class="quiet" disabled={busy || !pending}>Save parameters</button>
+						</Button>
+						<Button type="submit" disabled={busy || !pending}>Save parameters</Button>
 						{#if pending && s.params_from === month}
-							<button type="button" class="quiet" onclick={() => (draft = draftFrom(s, ref))}>
-								Undo changes
-							</button>
+							<Button onclick={() => (draft = draftFrom(s, ref))}>Undo changes</Button>
 						{/if}
 					{/if}
 				</div>

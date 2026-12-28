@@ -14,6 +14,8 @@ request.
 - No GPL dependencies.
 - Only `web/src/lib/theme/` sets font sizes: 16px and up for titles, 14px and down for
   everything else.
+- Every button is `web/src/lib/components/Button.svelte`. If a button needs something it
+  can't do, change it there, for all of them.
 
 ## Writing
 

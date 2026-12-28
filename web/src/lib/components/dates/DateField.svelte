@@ -3,6 +3,7 @@
 	// 2026`) or picked from the calendar, and shown as `Aug 14, 2026` once
 	// it's left. An optional one can be cleared. What doesn't read as a day
 	// stays as typed, with the error under it.
+	import Button from '../Button.svelte';
 	import { dayName, parseDay } from '../../dates';
 	import Calendar from './Calendar.svelte';
 
@@ -83,27 +84,19 @@
 			}}
 		/>
 		{#if !required}
-			<button
-				type="button"
-				class="quiet"
-				aria-label="Clear the date"
-				disabled={!value && !text}
-				onclick={() => set('')}
-			>
+			<Button aria-label="Clear the date" disabled={!value && !text} onclick={() => set('')}>
 				✕
-			</button>
+			</Button>
 		{/if}
-		<button
-			bind:this={opener}
-			type="button"
-			class="quiet"
+		<Button
+			bind:element={opener}
 			aria-haspopup="dialog"
 			aria-expanded={open}
 			aria-label="Pick a date"
 			onclick={() => (open = !open)}
 		>
 			▾
-		</button>
+		</Button>
 	</span>
 	{#if wrong}<span class="error" role="alert">{wrong}</span>{/if}
 </span>

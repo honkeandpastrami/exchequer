@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from '#lib/components/Button.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -338,7 +339,9 @@
 		await tick();
 		const now = rows.find((r) => rowKey(r) === rowKey(row));
 		const at = document.getElementById(`row-${anchor(row)}`);
-		for (const box of at?.querySelectorAll<HTMLInputElement>('.box input') ?? [])
+		for (const box of at?.querySelectorAll<HTMLInputElement>(
+			'input[name^="row-"], input[name="confirmed"]'
+		) ?? [])
 			box.checked = box.type === 'radio' ? box.value === now?.decision : !!now?.confirmed;
 	}
 
@@ -670,19 +673,19 @@
 
 			<div class="actions" class:narrow={look === 'narrow'}>
 				<div class="commit">
-					<button disabled={busy || line.blocked} onclick={() => tryCommit(i)}>
+					<Button disabled={busy || line.blocked} onclick={() => tryCommit(i)}>
 						Commit import
-					</button>
+					</Button>
 					<span class="commit-line">
 						{#if line.blocked}<Mark tone="error" label="Incomplete" quiet />{/if}
 						{line.text}
 					</span>
 				</div>
 				<div class="others">
-					<button class="quiet" disabled={busy || refreshing} onclick={refresh}>
+					<Button disabled={busy || refreshing} onclick={refresh}>
 						{refreshing ? 'Refreshing…' : 'Refresh suggestions'}
-					</button>
-					<button class="quiet danger" onclick={discard}>Discard import</button>
+					</Button>
+					<Button danger onclick={discard}>Discard import</Button>
 				</div>
 			</div>
 			{#if asking}
@@ -692,8 +695,8 @@
 						{unconfirmedQuestion(i.readiness)}
 					</p>
 					<div class="buttons">
-						<button disabled={busy} onclick={commit}>Commit anyway</button>
-						<button class="quiet" onclick={() => (asking = false)}>Cancel</button>
+						<Button disabled={busy} onclick={commit}>Commit anyway</Button>
+						<Button onclick={() => (asking = false)}>Cancel</Button>
 					</div>
 				</div>
 			{/if}
@@ -821,7 +824,7 @@
 							<fieldset class="options">
 								<legend>On commit</legend>
 								{#each row.options as d (d)}
-									<label class="box">
+									<Button choice fill>
 										<input
 											type="radio"
 											name="row-{key}"
@@ -830,7 +833,7 @@
 											onchange={() => setRow(row, { decision: d })}
 										/>
 										{choiceName(row.status, d)}
-									</label>
+									</Button>
 								{/each}
 								{#if agentMark(row, 'decision')}<div>{@render by(row, 'decision')}</div>{/if}
 							</fieldset>
@@ -839,18 +842,17 @@
 						{/if}
 						<div class="tools">
 							{#if row.state === 'unconfirmed' || row.confirmed}
-								<label class="box">
+								<Button choice fill>
 									<input
+										name="confirmed"
 										type="checkbox"
 										checked={row.confirmed}
 										onchange={(e) => setRow(row, { confirmed: e.currentTarget.checked })}
 									/>
 									Confirmed
-								</label>
+								</Button>
 							{/if}
-							<button class="box" aria-expanded={open === key} onclick={() => toggle(row)}>
-								Edit
-							</button>
+							<Button fill aria-expanded={open === key} onclick={() => toggle(row)}>Edit</Button>
 						</div>
 					{/snippet}
 					{#snippet rowForm()}
@@ -879,14 +881,7 @@
 								{/snippet}
 								{#snippet more()}
 									{#if bank && adds && row.status !== 'transfer_pair'}
-										<button
-											type="button"
-											class="quiet"
-											onclick={() => lines?.add()}
-											disabled={f.busy}
-										>
-											Add split
-										</button>
+										<Button onclick={() => lines?.add()} disabled={f.busy}>Add split</Button>
 									{/if}
 								{/snippet}
 								<RowForm
@@ -1071,9 +1066,6 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-3);
-	}
-	.danger {
-		color: var(--color-negative);
 	}
 	.notice {
 		margin: 0 0 var(--space-3);
