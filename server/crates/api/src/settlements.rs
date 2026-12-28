@@ -17,6 +17,7 @@ use ledger::settlement::{
 };
 use ledger::{Amount, CommodityId, Month, PartyId, PartyKind, TransactionId};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use store::audit::Action;
 use store::settlements::{Params, SettlementRow};
@@ -28,7 +29,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::Principal;
-use crate::common::audit;
+use crate::common::{Snapshot, audit};
 use crate::conventions::{IfMatch, etag};
 use crate::ledger_from_store::{book_for, party};
 use crate::prices::ValuationOut;
@@ -705,24 +706,77 @@ async fn put(
     Json(req): Json<SettlementParams>,
 ) -> Result<Response, Problem> {
     let mut tx = state.pool.begin().await?;
-    let row = locked(&mut tx, month, version).await?;
+    let after = update_in(&mut tx, principal, month, version, req).await?;
+    tx.commit().await?;
+    Ok(respond(StatusCode::OK, &after))
+}
+
+/// A month as the API shows it now, and its version: 0 if it was never set.
+pub(crate) async fn snapshot(db: &mut PgConnection, month: Month) -> Result<Snapshot, Problem> {
+    let item = settlement_for(db, month).await?;
+    Snapshot::of(&item, item.version)
+}
+
+/// Puts a month's parameters back as they were; `None`: never set.
+pub(crate) async fn undo(
+    db: &mut PgConnection,
+    principal: Principal,
+    month: Month,
+    before: Option<&serde_json::Value>,
+) -> Result<(), Problem> {
+    let row = store::settlements::get(&mut *db, month.first_day(), true)
+        .await?
+        .ok_or_else(Problem::internal)?;
+    if let Some(b) = before {
+        let req = json!({ "stipends": b["stipends"], "funders": b["funders"] });
+        let req = serde_json::from_value(req).map_err(|_| Problem::internal())?;
+        update_in(db, principal, month, row.version, req).await?;
+        return Ok(());
+    }
+    if row.closed_at.is_some() {
+        return Err(Problem::month_closed(month));
+    }
+    let shown = settlement_for(db, month).await?;
+    store::settlements::remove(&mut *db, month.first_day()).await?;
+    audit(
+        db,
+        principal,
+        Action::Delete,
+        "settlement",
+        row.id,
+        Some(&shown),
+        None,
+    )
+    .await
+}
+
+/// Sets a month's stipends and funders from this version, with every check
+/// a `PUT` makes, and records it.
+pub(crate) async fn update_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    month: Month,
+    version: i64,
+    req: SettlementParams,
+) -> Result<Settlement, Problem> {
+    let row = locked(&mut *db, month, version).await?;
     if row.as_ref().is_some_and(|r| r.closed_at.is_some()) {
         return Err(Problem::month_closed(month));
     }
-    let params = check_params(&mut tx, &req).await?;
+    let params = check_params(&mut *db, &req).await?;
     let before = match &row {
-        Some(_) => Some(settlement_for(&mut tx, month).await?),
+        Some(_) => Some(settlement_for(&mut *db, month).await?),
         None => None,
     };
-    let row = store::settlements::put(&mut tx, month.first_day(), &params).await?;
-    let after = settlement_for(&mut tx, month).await?;
+    let row = store::settlements::put(&mut *db, month.first_day(), &params).await?;
+    let after = settlement_for(&mut *db, month).await?;
     let action = if before.is_some() {
         Action::Update
     } else {
         Action::Create
     };
     audit(
-        &mut tx,
+        &mut *db,
         principal,
         action,
         "settlement",
@@ -731,8 +785,7 @@ async fn put(
         Some(&after),
     )
     .await?;
-    tx.commit().await?;
-    Ok(respond(StatusCode::OK, &after))
+    Ok(after)
 }
 
 /// The month's statement: each edge's claims, stipend, due, paid,

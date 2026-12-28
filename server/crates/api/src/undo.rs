@@ -1,7 +1,7 @@
 //! `/api/v1/history`: undo. The history is the recent operations (everything
 //! one request changed) that deleted something, edited a transaction or an
-//! opening balance, or committed an import, newest first. Undoing one puts
-//! back what it removed and touches nothing else. For `AppState::undo_days`;
+//! opening balance, or committed a staged set, newest first. Undoing one
+//! puts back what it removed; a set's is undone whole. For `AppState::undo_days`;
 //! then `expire` erases what was kept to undo it.
 
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -12,6 +12,7 @@ use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::PgConnection;
 use store::audit::Action;
 use store::undo::Entry;
@@ -27,6 +28,7 @@ use crate::auth::Principal;
 use crate::common::{Actors, Who, audit, write_error};
 use crate::opening_balances::{self as openings, OpeningBalance};
 use crate::problem::{Path, Problem, Query};
+use crate::staging::changes as staged;
 use crate::transactions::history as transactions;
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -94,11 +96,11 @@ pub struct Operation {
     at: OffsetDateTime,
     #[serde(flatten)]
     who: Who,
-    /// For a committed import: who uploaded the file.
+    /// For a committed set: who started it.
     #[serde(skip_serializing_if = "Option::is_none")]
     uploaded: Option<Who>,
-    /// In the order they were made. For a committed import, only the
-    /// `staged_import`: `after` has its import batch, which has what it added.
+    /// In the order they were made. A committed set's has the `staged_import`:
+    /// `after` has its file's import batch, which has what the file added.
     changes: Vec<Change>,
     /// Whether `undo` can put it back now.
     undoable: bool,
@@ -144,10 +146,11 @@ fn action(a: &str) -> Result<ChangeAction, Problem> {
     }
 }
 
-/// Every entry of these operations, its transactions in the form the API
+/// Every entry of these operations (without `rows`, not what a committed
+/// set's file added), its transactions in the form the API
 /// has now.
-async fn entries(db: &mut PgConnection, xacts: &[i64]) -> Result<Vec<Entry>, Problem> {
-    let mut entries = store::undo::entries(&mut *db, xacts).await?;
+async fn entries(db: &mut PgConnection, xacts: &[i64], rows: bool) -> Result<Vec<Entry>, Problem> {
+    let mut entries = store::undo::entries(&mut *db, xacts, rows).await?;
     let stored = Stored::load(db).await?;
     for e in entries.iter_mut().filter(|e| e.entity == "transaction") {
         for t in [&mut e.before, &mut e.after].into_iter().flatten() {
@@ -157,9 +160,14 @@ async fn entries(db: &mut PgConnection, xacts: &[i64]) -> Result<Vec<Entry>, Pro
     Ok(entries)
 }
 
-/// Whether this is an import being committed.
-fn commits_import(e: &Entry) -> bool {
+/// Whether this is a staged set being committed.
+fn commits_set(e: &Entry) -> bool {
     e.entity == "staged_import" && e.before.as_ref().is_some_and(|b| b["committed"] == true)
+}
+
+/// Whether this is a committed set being undone.
+fn undoes_set(e: &Entry) -> bool {
+    e.entity == "staged_import" && e.after.as_ref().is_some_and(|a| a["undone"] == true)
 }
 
 /// Whether an operation deleted a balance check and nothing but its
@@ -192,8 +200,10 @@ fn blocker(entries: &[Entry], deleted: &[&str]) -> Option<String> {
                 .flatten()
                 .any(|t| t["adjustment"].is_object())
     };
-    if entries.iter().any(commits_import) {
-        Some("it committed an import: delete its import batch instead".to_owned())
+    if entries.iter().any(commits_set) {
+        None
+    } else if entries.iter().any(undoes_set) {
+        Some("it undid a whole set".to_owned())
     } else if entries.iter().any(adjusts) && !deletes_check(entries) {
         Some("it changed an adjustment: reconcile or undo the balance check instead".to_owned())
     } else if entries.iter().all(fine) {
@@ -224,7 +234,7 @@ fn since(state: &AppState) -> OffsetDateTime {
 // ------------------------------------------------------------ Handlers ----
 
 /// The history: recent operations that deleted something, edited a
-/// transaction or an opening balance, or committed an import, newest first,
+/// transaction or an opening balance, or committed a staged set, newest first,
 /// each with who did it, everything it changed and whether it can be undone.
 /// Operations older than the undo window aren't listed.
 #[utoipa::path(get, path = "/history", tag = "history", security(("bearer" = [])),
@@ -247,12 +257,12 @@ async fn list(
     let more = ops.len() > usize::try_from(limit).unwrap_or(usize::MAX);
     ops.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     let xacts: Vec<i64> = ops.iter().map(|(x, _)| *x).collect();
-    let entries = entries(&mut db, &xacts).await?;
+    let entries = entries(&mut db, &xacts, false).await?;
     let deleted = store::undo::deleted_tables(&mut *db, &xacts).await?;
     let undone = store::undo::undone(&mut *db, &xacts).await?;
     let commits: Vec<Uuid> = entries
         .iter()
-        .filter(|e| commits_import(e))
+        .filter(|e| commits_set(e))
         .map(|e| e.entity_id)
         .collect();
     let uploaders = store::imports::uploaders(&mut *db, &commits).await?;
@@ -281,7 +291,7 @@ async fn list(
                 id: xact,
                 at: first.at,
                 who: actors.who(first.token_id),
-                uploaded: mine.iter().find(|e| commits_import(e)).map(|e| {
+                uploaded: mine.iter().find(|e| commits_set(e)).map(|e| {
                     let found = uploaders.iter().find(|(i, _)| *i == e.entity_id);
                     actors.who(found.and_then(|(_, t)| *t))
                 }),
@@ -320,7 +330,8 @@ async fn list(
 
 /// Undo an operation: put back everything it deleted (with what went with
 /// it, such as a transaction's splits and bank rows) and every transaction
-/// or opening balance it edited, as they were. All or nothing; refused if
+/// or opening balance it edited, as they were. A committed set is undone
+/// whole, what it created and its bank file included. All or nothing; refused if
 /// something changed since in a way that would be lost, or if what it put
 /// back now breaks a rule (a closed month, something it refers to deleted
 /// since). The undo is recorded like any change.
@@ -336,7 +347,7 @@ async fn undo(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, Problem> {
     let mut tx = state.pool.begin().await?;
-    let entries = entries(&mut tx, &[id]).await?;
+    let entries = entries(&mut tx, &[id], true).await?;
     let first = entries.first().ok_or_else(Problem::not_found)?;
     if first.at < since(&state) {
         return Err(Problem::not_found());
@@ -349,6 +360,11 @@ async fn undo(
     let token = principal.actor().map(|t| *t.as_uuid());
     if !store::undo::mark_undone(&mut *tx, id, token).await? {
         return Err(Problem::conflict("already undone"));
+    }
+    if let Some(set) = entries.iter().find(|e| commits_set(e)) {
+        undo_set(&mut tx, &state, principal, set, &entries).await?;
+        tx.commit().await?;
+        return Ok(StatusCode::NO_CONTENT);
     }
 
     // Transactions it created or edited, newest change first.
@@ -396,25 +412,8 @@ async fn undo(
     }
 
     // What it deleted.
-    let rows = store::undo::restore_rows(&mut tx, id)
-        .await
-        .map_err(|e| {
-            write_error(e, || {
-                "something with the same name or number was added since".to_owned()
-            })
-        })
-        .map_err(|p| match p.status {
-            422 => Problem::invalid("something it refers to was deleted since: undo that first"),
-            _ => p,
-        })?;
-    for (table, row) in &rows {
-        if table == "transaction" {
-            let id = serde_json::from_str::<serde_json::Value>(row)
-                .ok()
-                .and_then(|r| r["id"].as_str().and_then(|s| Uuid::try_parse(s).ok()))
-                .ok_or_else(Problem::internal)?;
-            transactions::restored(&mut tx, principal, id).await?;
-        }
+    for t in restore(&mut tx, id).await? {
+        transactions::restored(&mut tx, principal, t).await?;
     }
     for (account, kind, before) in &reopened {
         openings::set(&mut tx, principal, *account, kind, before).await?;
@@ -451,6 +450,85 @@ async fn undo(
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Puts back every row an operation deleted, and returns the transactions
+/// among them.
+async fn restore(db: &mut PgConnection, xact: i64) -> Result<Vec<Uuid>, Problem> {
+    let rows = store::undo::restore_rows(db, xact)
+        .await
+        .map_err(|e| {
+            write_error(e, || {
+                "something with the same name or number was added since".to_owned()
+            })
+        })
+        .map_err(|p| match p.status {
+            422 => Problem::invalid("something it refers to was deleted since: undo that first"),
+            _ => p,
+        })?;
+    rows.iter()
+        .filter(|(table, _)| table == "transaction")
+        .map(|(_, row)| {
+            serde_json::from_str::<serde_json::Value>(row)
+                .ok()
+                .and_then(|r| r["id"].as_str().and_then(|s| Uuid::try_parse(s).ok()))
+                .ok_or_else(Problem::internal)
+        })
+        .collect()
+}
+
+/// Undoes a committed set: what it made and edited, last first, what it
+/// deleted, and what it recorded of its bank file.
+async fn undo_set(
+    db: &mut PgConnection,
+    state: &AppState,
+    principal: Principal,
+    set: &Entry,
+    entries: &[Entry],
+) -> Result<(), Problem> {
+    let made: Vec<&Entry> = entries
+        .iter()
+        .rev()
+        .filter(|e| e.action != "delete")
+        .collect();
+    for e in &made {
+        staged::unchanged(db, e).await?;
+    }
+    let back = restore(db, set.xact).await?;
+    for e in &made {
+        staged::undo(db, principal, e, state.today()).await?;
+    }
+    store::imports::forget_recorded(db, set.xact).await?;
+    let batch = set
+        .after
+        .as_ref()
+        .and_then(|a| a["import_batch_id"].as_str());
+    if let Some(batch) = batch.and_then(|b| Uuid::try_parse(b).ok()) {
+        store::import_batches::delete(&mut *db, batch).await?;
+    }
+    for t in back {
+        transactions::restored(db, principal, t).await?;
+    }
+    for e in entries.iter().filter(|e| e.action == "delete") {
+        if !matches!(e.entity.as_str(), "transaction" | "staged_import") {
+            let (id, was) = (e.entity_id, e.before.as_ref());
+            audit(db, principal, Action::Create, &e.entity, id, None, was).await?;
+        }
+    }
+    let was = set.before.as_ref().ok_or_else(Problem::internal)?;
+    let undone = json!({ "title": was["title"], "file_name": was["file_name"], "undone": true });
+    let (action, id) = (Action::Update, set.entity_id);
+    audit(
+        db,
+        principal,
+        action,
+        "staged_import",
+        id,
+        None,
+        Some(&undone),
+    )
+    .await?;
+    crate::staging::refresh_others(db, state, principal, id).await
 }
 
 /// Refuses to undo a change to a transaction that has changed since: the

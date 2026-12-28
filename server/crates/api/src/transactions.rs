@@ -24,7 +24,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::adjustments::{Adjustment, Stored};
 use crate::auth::Principal;
-use crate::common::{audit, delete_error, write_error};
+use crate::common::{Snapshot, audit, delete_error, write_error};
 use crate::conventions::{IfMatch, etag};
 use crate::filter::{TransactionFilter, matching};
 use crate::ledger_from_store::book_for;
@@ -706,13 +706,9 @@ async fn create(
     Extension(principal): Extension<Principal>,
     Json(req): Json<NewTransaction>,
 ) -> Result<Response, Problem> {
-    let req = normalize(req)?;
     let mut tx = state.pool.begin().await?;
-    check_open(&mut tx, &[req.date]).await?;
-    classify(&mut tx, &req.splits).await?;
-    let batch = batch_for(&mut tx, principal, req.import_batch_id).await?;
-    let created = create_in(&mut tx, principal, req, batch).await?;
-    let id = created.id;
+    let id = Uuid::now_v7();
+    let created = create_as(&mut tx, principal, id, req).await?;
     tx.commit().await?;
     let mut res = respond(StatusCode::CREATED, &created);
     if let Ok(loc) = format!("/api/v1/transactions/{id}").parse() {
@@ -738,50 +734,8 @@ async fn replace(
     IfMatch(version): IfMatch,
     Json(req): Json<NewTransaction>,
 ) -> Result<Response, Problem> {
-    let req = normalize(req)?;
     let mut tx = state.pool.begin().await?;
-    let before = store::transactions::get(&mut tx, id, true)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if before.transaction.version != version {
-        return Err(Problem::stale());
-    }
-    let batch = before.transaction.import_batch_id;
-    if req.import_batch_id.is_some_and(|b| b != batch) {
-        return Err(Problem::invalid(
-            "import_batch_id never changes: omit it or send the current one",
-        ));
-    }
-    check_open(&mut tx, &[before.transaction.date, req.date]).await?;
-    let mut full = to_full(id, batch, &req);
-    let kept = before.splits.clone();
-    let before = from_one(&mut tx, before).await?;
-    if before.adjustment.is_some() {
-        // Its words can change; what it does to the account can't.
-        if !req.splits.is_empty() || req.date != before.date {
-            return Err(Problem::invalid(format!("it's an adjustment: {ELSEWHERE}")));
-        }
-        full.splits = kept;
-    } else {
-        no_adjustments(&classify(&mut tx, &req.splits).await?)?;
-    }
-    store::transactions::upsert(&mut tx, &full)
-        .await
-        .map_err(|e| write_error(e, duplicate_ref))?;
-    let after = store::transactions::get(&mut tx, id, false)
-        .await?
-        .ok_or_else(Problem::internal)?;
-    let after = from_one(&mut tx, after).await?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Update,
-        "transaction",
-        id,
-        Some(&before),
-        Some(&after),
-    )
-    .await?;
+    let after = update_in(&mut tx, principal, id, version, req).await?;
     tx.commit().await?;
     Ok(respond(StatusCode::OK, &after))
 }
@@ -800,21 +754,111 @@ async fn delete(
     IfMatch(version): IfMatch,
 ) -> Result<StatusCode, Problem> {
     let mut tx = state.pool.begin().await?;
-    let current = store::transactions::get(&mut tx, id, true)
+    delete_in(&mut tx, principal, id, version).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// As the API shows it now, and its version; `None` if there's none.
+pub(crate) async fn snapshot(db: &mut PgConnection, id: Uuid) -> Result<Option<Snapshot>, Problem> {
+    let Some(full) = store::transactions::get(&mut *db, id, false).await? else {
+        return Ok(None);
+    };
+    let item = from_one(db, full).await?;
+    Snapshot::of(&item, item.version).map(Some)
+}
+
+/// Creates a transaction as `id`, in a batch of its own or the migration
+/// batch it names, with every check a `POST` makes, and records it.
+pub(crate) async fn create_as(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    req: NewTransaction,
+) -> Result<Transaction, Problem> {
+    let req = normalize(req)?;
+    check_open(&mut *db, &[req.date]).await?;
+    no_adjustments(&classify(&mut *db, &req.splits).await?)?;
+    let batch = batch_for(&mut *db, principal, req.import_batch_id).await?;
+    book_as(db, principal, id, req, batch).await
+}
+
+/// Changes `id` from this version, with every check a `PUT` makes, and
+/// records it.
+pub(crate) async fn update_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    version: i64,
+    req: NewTransaction,
+) -> Result<Transaction, Problem> {
+    let req = normalize(req)?;
+    let before = store::transactions::get(&mut *db, id, true)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    if before.transaction.version != version {
+        return Err(Problem::stale());
+    }
+    let batch = before.transaction.import_batch_id;
+    if req.import_batch_id.is_some_and(|b| b != batch) {
+        return Err(Problem::invalid(
+            "import_batch_id never changes: omit it or send the current one",
+        ));
+    }
+    check_open(&mut *db, &[before.transaction.date, req.date]).await?;
+    let mut full = to_full(id, batch, &req);
+    let kept = before.splits.clone();
+    let before = from_one(&mut *db, before).await?;
+    if before.adjustment.is_some() {
+        // Its words can change; what it does to the account can't.
+        if !req.splits.is_empty() || req.date != before.date {
+            return Err(Problem::invalid(format!("it's an adjustment: {ELSEWHERE}")));
+        }
+        full.splits = kept;
+    } else {
+        no_adjustments(&classify(&mut *db, &req.splits).await?)?;
+    }
+    store::transactions::upsert(&mut *db, &full)
+        .await
+        .map_err(|e| write_error(e, duplicate_ref))?;
+    let after = store::transactions::get(&mut *db, id, false)
+        .await?
+        .ok_or_else(Problem::internal)?;
+    let after = from_one(&mut *db, after).await?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Update,
+        "transaction",
+        id,
+        Some(&before),
+        Some(&after),
+    )
+    .await?;
+    Ok(after)
+}
+
+/// Deletes `id` at this version, with every check a `DELETE` makes, and
+/// records it.
+pub(crate) async fn delete_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    version: i64,
+) -> Result<(), Problem> {
+    let current = store::transactions::get(&mut *db, id, true)
         .await?
         .ok_or_else(Problem::not_found)?;
     if current.transaction.version != version {
         return Err(Problem::stale());
     }
-    let current = from_one(&mut tx, current).await?;
+    let current = from_one(&mut *db, current).await?;
     if current.adjustment.is_some() {
         return Err(Problem::conflict(format!(
             "it's an adjustment: {ELSEWHERE}"
         )));
     }
-    delete_one(&mut tx, principal, id).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    delete_one(db, principal, id).await
 }
 
 /// Deletes a transaction, if its month is open, and records it.
@@ -860,6 +904,17 @@ impl Leg {
 }
 
 impl NewSplit {
+    /// What it does to accounts: (account, commodity, signed quantity).
+    pub(crate) fn moves(&self) -> impl Iterator<Item = (Uuid, Uuid, Amount)> + use<> {
+        let of = |leg: &Leg, quantity| leg.account_id.map(|a| (a, leg.commodity_id, quantity));
+        [
+            of(&self.from, -self.from.quantity),
+            of(&self.to, self.to.quantity),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
     pub(crate) const fn new(
         from: Leg,
         to: Leg,
@@ -965,8 +1020,17 @@ pub(crate) async fn book(
     req: NewTransaction,
     batch: Uuid,
 ) -> Result<Transaction, Problem> {
+    book_as(db, principal, Uuid::now_v7(), req, batch).await
+}
+
+async fn book_as(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    req: NewTransaction,
+    batch: Uuid,
+) -> Result<Transaction, Problem> {
     let req = normalize(req)?;
-    let id = Uuid::now_v7();
     check_open(&mut *db, &[req.date]).await?;
     let classified = classify(&mut *db, &req.splits).await?;
     let version = store::transactions::upsert(&mut *db, &to_full(id, batch, &req))

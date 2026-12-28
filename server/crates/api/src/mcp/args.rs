@@ -5,12 +5,12 @@
 )]
 
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::api::Params;
-use crate::imports::{Decision, RowField};
 use crate::query::{BucketName, GroupBy, KindName};
+use crate::staging::Decision;
 
 const DEFAULT_PAGE: u32 = 50;
 const MAX_PAGE: u32 = 200;
@@ -136,10 +136,10 @@ pub struct SettlementOf {
 }
 
 #[derive(Deserialize, JsonSchema)]
-pub struct Imports {
-    /// One import, by ID: with its rows.
+pub struct Sets {
+    /// One set, by ID: with what it changes.
     pub id: Option<Uuid>,
-    /// With `id`: every row, not only those needing attention.
+    /// With `id`: every row of its file, not only those needing attention.
     #[serde(default)]
     pub all_rows: bool,
     #[serde(flatten)]
@@ -147,9 +147,17 @@ pub struct Imports {
 }
 
 #[derive(Deserialize, JsonSchema)]
-pub struct NewImport {
-    /// The file's name, which the import goes by.
-    pub file_name: String,
+pub struct NewSet {
+    /// What the set is for, in a few words. Needed without a file.
+    pub title: Option<String>,
+    /// A bank file to put in it.
+    pub file: Option<BankFile>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BankFile {
+    pub name: String,
     /// The file's text, unchanged. For a CSV you write: one account's
     /// transactions in USD, under a header row `Date,Description,Amount`,
     /// with dates as `YYYY-MM-DD` and negative amounts for money leaving the
@@ -161,38 +169,275 @@ pub struct NewImport {
     pub account: Option<String>,
 }
 
+/// What to change in a set. If one thing can't be changed, nothing is. What's
+/// created can be named by everything else here.
 #[derive(Deserialize, JsonSchema)]
-pub struct EditRows {
-    /// The import's ID.
+pub struct EditSet {
+    /// The set's ID.
     pub id: Uuid,
-    /// Up to 500 rows. If one can't be changed, none are.
+    /// A new title.
+    pub title: Option<String>,
+    #[serde(default)]
+    pub parties: Vec<PartyChange>,
+    #[serde(default)]
+    pub commodities: Vec<CommodityChange>,
+    #[serde(default)]
+    pub accounts: Vec<AccountChange>,
+    #[serde(default)]
+    pub categories: Vec<NameChange>,
+    #[serde(default)]
+    pub counterparties: Vec<NameChange>,
+    #[serde(default)]
+    pub tags: Vec<NameChange>,
+    #[serde(default)]
+    pub transactions: Vec<TransactionChange>,
+    #[serde(default)]
+    pub prices: Vec<PriceChange>,
+    #[serde(default)]
+    pub balance_checks: Vec<CheckChange>,
+    /// Months' stipends and who funds each business.
+    #[serde(default)]
+    pub settlements: Vec<SettlementChange>,
+    /// The accounts of the file's statements.
+    #[serde(default)]
+    pub statements: Vec<StatementAccount>,
+    /// Rows of the file: up to 500.
+    #[serde(default)]
     pub rows: Vec<EditRow>,
 }
 
-/// A row, and what to change on it: what's left out stays as it is.
+/// `create`, `update` and `delete` are what committing the set will do.
+/// `discard` takes what the set does to it back out of the set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Do {
+    Create,
+    Update,
+    Delete,
+    Discard,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NameChange {
+    pub action: Do,
+    pub name: String,
+    /// With `update`.
+    pub new_name: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PartyChange {
+    pub action: Do,
+    pub name: String,
+    /// With `update`.
+    pub new_name: Option<String>,
+    /// With `create`: `person`, `business` or `household`.
+    pub kind: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CommodityChange {
+    pub action: Do,
+    pub code: String,
+    /// With `update`.
+    pub new_code: Option<String>,
+    /// `fiat`, `security`, `fund`, `crypto` or `other`.
+    pub kind: Option<String>,
+    /// Decimals its amounts can have. Can only increase.
+    pub precision: Option<u32>,
+}
+
+/// An account. What's left out of an update stays.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AccountChange {
+    pub action: Do,
+    /// `Owner · Name`, or the name alone if only one has it. With `create`,
+    /// the new one's name alone.
+    pub account: String,
+    /// With `create`: the party it belongs to.
+    pub owner: Option<String>,
+    /// With `update`.
+    pub new_name: Option<String>,
+    /// `checking`, `savings`, `credit_card`, `brokerage`, `mortgage` or
+    /// `other`.
+    pub kind: Option<String>,
+    pub liquid: Option<bool>,
+    /// Hidden from everyday views.
+    pub archived: Option<bool>,
+    /// Only for a credit card.
+    pub credit_limit: Option<Limit>,
+    /// What it held when tracking it started: the whole list, one per
+    /// commodity.
+    pub opening_balances: Option<Vec<Opening>>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Limit {
+    /// A decimal string.
+    pub amount: String,
+    /// Default: USD.
+    pub commodity: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Opening {
+    /// `YYYY-MM-DD`, not later than the account's first transaction.
+    pub date: String,
+    /// As the bank shows it: what's owed on a card or mortgage is positive.
+    pub amount: String,
+    /// Default: USD.
+    pub commodity: Option<String>,
+}
+
+/// A transaction. What's left out of an update stays.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TransactionChange {
+    pub action: Do,
+    /// As the tools show it. Not with `create`: the answer has the new ID.
+    pub id: Option<Uuid>,
+    /// `YYYY-MM-DD`.
+    pub date: Option<String>,
+    pub description: Option<String>,
+    /// Empty to clear them.
+    pub notes: Option<String>,
+    /// The whole list. New ones are created.
+    pub tags: Option<Vec<String>>,
+    /// The whole list.
+    pub splits: Option<Vec<SplitOf>>,
+}
+
+/// Money moved from one side to the other. A side is one of the household's
+/// accounts or an outside counterparty; with neither, it's outside and
+/// unknown. An expense or income needs a category and a purpose; a transfer
+/// has neither.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SplitOf {
+    pub from_account: Option<String>,
+    pub from_counterparty: Option<String>,
+    pub to_account: Option<String>,
+    pub to_counterparty: Option<String>,
+    /// Positive, a decimal string.
+    pub amount: String,
+    /// Default: USD.
+    pub commodity: Option<String>,
+    /// For a conversion: what arrives, if not the same.
+    pub to_amount: Option<String>,
+    pub to_commodity: Option<String>,
+    pub category: Option<String>,
+    /// The party the money was for.
+    pub purpose: Option<String>,
+    pub description: Option<String>,
+    /// For a payment between parties: the month it settles, `YYYY-MM`.
+    pub settles: Option<String>,
+}
+
+/// What one of `base` was worth in `quote` at the end of a day.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PriceChange {
+    pub action: Do,
+    pub base: String,
+    pub quote: String,
+    /// `YYYY-MM-DD`.
+    pub date: String,
+    /// A decimal string.
+    pub rate: Option<String>,
+}
+
+/// A balance the bank showed. One already recorded is reconciled or deleted,
+/// never edited.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CheckChange {
+    pub action: Do,
+    /// As get_balance_checks has it. Not with `create`: the answer has the
+    /// new ID.
+    pub id: Option<Uuid>,
+    pub account: Option<String>,
+    /// Default: USD.
+    pub commodity: Option<String>,
+    /// `YYYY-MM-DD` (default: today).
+    pub date: Option<String>,
+    /// As the bank shows it: what's owed on a card or mortgage is positive.
+    pub amount: Option<String>,
+    /// `true` corrects the account's balance to the bank's, for a difference
+    /// nothing explains; `false` undoes that.
+    pub reconcile: Option<bool>,
+}
+
+/// A month's parameters.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettlementChange {
+    /// `YYYY-MM`.
+    pub month: String,
+    /// The whole list: what the household owes each person for the month.
+    pub stipends: Option<Vec<StipendOf>>,
+    /// The whole list. The household funds the businesses left out.
+    pub funders: Option<Vec<FunderOf>>,
+    /// Takes what the set does to the month back out of the set.
+    #[serde(default)]
+    pub discard: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StipendOf {
+    pub party: String,
+    /// In USD, a decimal string.
+    pub amount: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FunderOf {
+    pub business: String,
+    pub funder: String,
+}
+
+/// Which account a statement of the file is for. Its rows are matched and
+/// given suggestions again.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StatementAccount {
+    /// The statement's position in the file (default 0, the first).
+    #[serde(default)]
+    pub statement: i16,
+    /// `Owner · Name`, or the name alone if only one has it.
+    pub account: String,
+}
+
+/// A row of the file, and what to change on it: what's left out stays as it
+/// is. What the bank says (date, amount, description) can't be changed.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EditRow {
-    /// As get_imports has it.
+    /// As get_staging has it.
+    #[serde(default)]
     pub statement: i16,
-    /// As get_imports has it.
+    /// As get_staging has it.
     pub position: i32,
     /// `add` it, or `omit` it: leave it out. For a transfer pair, `add`
     /// makes one transfer of both rows, and `add_separately` two
     /// transactions.
     pub decision: Option<Decision>,
-    /// The transaction's description, in place of the bank's.
-    pub description: Option<String>,
-    /// The transaction's tags, replacing the row's. New ones are created on
-    /// commit.
+    /// The transaction's tags, replacing the row's. New ones are created.
     pub tags: Option<Vec<String>>,
-    /// Who's on the other side: one that exists, or `none` for someone
-    /// unknown.
+    /// Who's on the other side: one that exists or the set creates, or
+    /// `none` for someone unknown.
     pub counterparty: Option<String>,
     /// The other side when it's one of the household's accounts, instead of
     /// `counterparty`.
     pub transfer_account: Option<String>,
-    /// One that exists.
+    /// One that exists or the set creates.
     pub category: Option<String>,
     /// The party the money was for.
     pub purpose: Option<String>,
@@ -201,7 +446,18 @@ pub struct EditRow {
     pub splits: Option<Vec<Part>>,
     /// Fields to put back as they were before anyone set them.
     #[serde(default)]
-    pub reset: Vec<RowField>,
+    pub reset: Vec<Resettable>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Resettable {
+    Decision,
+    Tags,
+    Counterparty,
+    Category,
+    Purpose,
+    Splits,
 }
 
 /// Part of a row. An expense or income needs a category and a purpose; a
@@ -219,19 +475,8 @@ pub struct Part {
 }
 
 #[derive(Deserialize, JsonSchema)]
-pub struct ImportAccount {
-    /// The import's ID.
-    pub id: Uuid,
-    /// The statement's position in the import (default 0, the first).
-    #[serde(default)]
-    pub statement: i16,
-    /// `Owner · Name`, or the name alone if only one has it.
-    pub account: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-pub struct OneImport {
-    /// The import's ID.
+pub struct OneSet {
+    /// The set's ID.
     pub id: Uuid,
 }
 

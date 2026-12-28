@@ -31,6 +31,7 @@ pub mod parties;
 pub mod prices;
 pub mod settlements;
 pub mod sign_in;
+pub mod staged_changes;
 pub mod tags;
 pub mod tokens;
 pub mod transactions;

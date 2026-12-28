@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO staged_change (import_id, entity, entity_id, position, action, body, base,\n                                    before, after, omitted, problem, agent_id, confirmed)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)\n         ON CONFLICT (import_id, entity, entity_id) DO UPDATE\n         SET action = excluded.action, body = excluded.body, base = excluded.base,\n             before = excluded.before, after = excluded.after, omitted = excluded.omitted,\n             problem = excluded.problem, agent_id = excluded.agent_id,\n             confirmed = excluded.confirmed",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int4",
+        "Text",
+        "Jsonb",
+        "Int8",
+        "Jsonb",
+        "Jsonb",
+        "Bool",
+        "Text",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ad100e01723ec02905189188b5d5bc29ce47c6b0c90a1d32ea375839749f61de"
+}

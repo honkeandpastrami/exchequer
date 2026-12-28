@@ -1,4 +1,4 @@
-// A bank row's form in import review: the row as splits, like
+// A bank row's form in staging: the row as splits, like
 // any transaction's, with the bank account's side fixed. Unsplit, it's one
 // split whose fields are the row's labels: yours, a suggestion's, or not
 // chosen yet. Saving makes everything the form shows yours.
@@ -17,7 +17,7 @@ import {
 	type LegDraft,
 	type SplitDraft
 } from './editor';
-import { labelState } from './imports';
+import { labelState } from './staging';
 
 type Row = Schemas['StagedRow'];
 

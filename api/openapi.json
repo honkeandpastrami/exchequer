@@ -2452,7 +2452,7 @@
         "tags": [
           "history"
         ],
-        "summary": "The history: recent operations that deleted something, edited a\ntransaction or an opening balance, or committed an import, newest first,\neach with who did it, everything it changed and whether it can be undone.\nOperations older than the undo window aren't listed.",
+        "summary": "The history: recent operations that deleted something, edited a\ntransaction or an opening balance, or committed a staged set, newest first,\neach with who did it, everything it changed and whether it can be undone.\nOperations older than the undo window aren't listed.",
         "operationId": "history_list",
         "parameters": [
           {
@@ -2520,7 +2520,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Undo an operation: put back everything it deleted (with what went with\nit, such as a transaction's splits and bank rows) and every transaction\nor opening balance it edited, as they were. All or nothing; refused if\nsomething changed since in a way that would be lost, or if what it put\nback now breaks a rule (a closed month, something it refers to deleted\nsince). The undo is recorded like any change.",
+        "summary": "Undo an operation: put back everything it deleted (with what went with\nit, such as a transaction's splits and bank rows) and every transaction\nor opening balance it edited, as they were. A committed set is undone\nwhole, what it created and its bank file included. All or nothing; refused if\nsomething changed since in a way that would be lost, or if what it put\nback now breaks a rule (a closed month, something it refers to deleted\nsince). The undo is recorded like any change.",
         "operationId": "history_undo",
         "parameters": [
           {
@@ -2833,950 +2833,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ImportFingerprintsAdded"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/imports": {
-      "get": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "List staged imports, newest first.",
-        "operationId": "imports_list",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Items per page (default 100, max 500).",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "`next_cursor` from the previous page. Opaque.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Page_Import"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Upload a bank file (OFX, QFX, QBO or CSV; the format is read from the\ncontent). Its rows are staged, each with what it would become, and\nsuggestions are made: the account of a statement that has none, and every\nrow's labels. Nothing enters the ledger until the import is\ncommitted.",
-        "operationId": "imports_upload",
-        "parameters": [
-          {
-            "name": "account_id",
-            "in": "query",
-            "description": "The account the file is for, if the client knows: used when the file\nnames none (a CSV) or a number no account has. Without it, such a\nstatement waits for its account in review. Refused for a file with\nseveral statements. From an AI agent, it's a suggestion to confirm.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "file_name",
-            "in": "query",
-            "description": "The file's name, to recognize the import by.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "description": "The file, as is (at most 10 MiB)",
-          "content": {
-            "application/octet-stream": {
-              "schema": {
-                "$ref": "#/components/schemas/BankFile"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Location": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Import"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Bigger than 10 MiB"
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/imports/commit-ready": {
-      "post": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Commit the imports you saw as ready, oldest first, each on its own, as\n[`commit`] does. Each is checked again just before: one that's gone, no\nlonger ready (committing another may have changed it), or changed since\nis skipped, as is one commit refuses; the others go ahead.",
-        "operationId": "imports_commit_ready",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommitReady"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReadyCommitted"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/imports/{id}": {
-      "get": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Get one staged import, with its statements and its rows by state.",
-        "operationId": "imports_get",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "If-None-Match",
-            "in": "header",
-            "description": "ETag from your last read: a cheap way to ask whether anything changed",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Import"
-                }
-              }
-            }
-          },
-          "304": {
-            "description": "Nothing changed since"
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Discard a staged import: nothing of it enters the ledger.",
-        "operationId": "imports_discard",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "description": "ETag from your last read",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Precondition Failed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/imports/{id}/commit": {
-      "post": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Commit the import: all or nothing. Every row's label is worked out again\nfirst; if any changed (the ledger moved on since), nothing is committed\nand the import comes back with a 409 to check again. Then each row's\nchoice is carried out: new transactions go into one `file` import\nbatch, a transfer pair added as one becomes one transfer, and every row\nthat's now in the ledger is recorded as imported, so the same row is a\nduplicate next time, and what this file says about it is kept with its\ntransaction (once per file, whatever its name). Each statement's ledger\nbalance becomes a balance check. The staged import is then gone. Unconfirmed\nrows don't stop it; incomplete ones do.",
-        "operationId": "imports_commit",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "description": "ETag from your last read",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Committed"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A statement has no account, a row needs a label, a row's label changed, or a month is closed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Precondition Failed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A row breaks a ledger rule",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/imports/{id}/confirm": {
-      "post": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Confirm rows, or untick them: what a ticked row\ntakes counts as yours, so an import whose rows you ticked is ready to\ncommit. A row that's incomplete or omitted isn't ticked. Each tick\ngoes by itself when its row changes under it.",
-        "operationId": "imports_confirm",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "description": "ETag from your last read",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Confirm"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Import"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Precondition Failed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/imports/{id}/refresh": {
-      "post": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Work an import out again without uploading it again: its rows' labels\nagainst the ledger, the suggestions that aren't confident (the\nstatement's account, then each row's labels; yours and confident ones\nstay) and transfer pairs across every staged import.",
-        "operationId": "imports_refresh",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "description": "ETag from your last read",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Import"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Precondition Failed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/imports/{id}/rows": {
-      "get": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "The import's rows, in file order.",
-        "operationId": "imports_rows",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "statement",
-            "in": "query",
-            "description": "Only this statement's rows.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "description": "Only rows with this label.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/RowStatus"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Items per page (default 100, max 500).",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "`next_cursor` from the previous page. Opaque.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Page_StagedRow"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      },
-      "patch": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Change several rows together, all or none, as [`set_row`] does one.",
-        "operationId": "imports_set_rows",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "description": "The import's ETag from your last read",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RowsUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Import"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Precondition Failed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/imports/{id}/rows/{statement}/{position}": {
-      "patch": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Choose what committing does with a row, and label the transaction it\nwill become.",
-        "operationId": "imports_set_row",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "statement",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "position",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "description": "The import's ETag from your last read",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RowUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "The import's"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StagedRow"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Precondition Failed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/imports/{id}/statements/{position}": {
-      "patch": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Set the account a statement is for, or confirm its suggested\naccount; either remembers the file's account number for the account. Its\nrows' labels are worked out again, and their suggestions made again\n(yours stay).",
-        "operationId": "imports_set_statement",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "position",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "description": "ETag from your last read",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StatementUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Import"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The number belongs to another account",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Precondition Failed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -5620,6 +4676,1068 @@
         ]
       }
     },
+    "/api/v1/staging": {
+      "get": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "List the staged sets, newest first.",
+        "operationId": "staging_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page (default 100, max 500).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` from the previous page. Opaque.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ChangeSet"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "Start a set without a file.",
+        "operationId": "staging_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/staging/commit-ready": {
+      "post": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "Commit the sets you saw as ready, oldest first, each on its own, as\n[`commit`] does. Each is checked again just before: one that's gone, no\nlonger ready (committing another may have changed it), or changed since\nis skipped, as is one commit refuses; the others go ahead.",
+        "operationId": "staging_commit_ready",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitReady"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyCommitted"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/staging/files": {
+      "post": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "Start a set with a bank file (OFX, QFX, QBO or CSV; the format is read\nfrom the content). Its rows are staged, each with what it would become,\nand suggestions are made: the account of a statement that has none, and\nevery row's labels. Nothing enters the ledger until the set is committed.",
+        "operationId": "staging_upload",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "query",
+            "description": "The account the file is for, if the client knows: used when the file\nnames none (a CSV) or a number no account has. Without it, such a\nstatement waits for its account in review. Refused for a file with\nseveral statements. From an AI agent, it's a suggestion to confirm.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name, to recognize the import by.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The file, as is (at most 10 MiB)",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "$ref": "#/components/schemas/BankFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Bigger than 10 MiB"
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/staging/{id}": {
+      "get": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "Get one set, with its file's statements and what it has by state.",
+        "operationId": "staging_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag from your last read: a cheap way to ask whether anything changed",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Nothing changed since"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "Discard a set: nothing of it enters the ledger.",
+        "operationId": "staging_discard",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag from your last read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "Change a set: its title, its changes, its file's accounts and rows; all\nor nothing. What every change will be is worked out again, and one edited\nhere has to work.",
+        "operationId": "staging_edit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag from your last read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A change the API would refuse too",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/staging/{id}/changes": {
+      "get": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "What the set changes besides its file's rows, in the order it was first\nstaged.",
+        "operationId": "staging_staged_changes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StagedChange"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/staging/{id}/commit": {
+      "post": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "Commit the set: all or nothing. Everything in it is worked out again\nfirst; if any of it changed (the ledger moved on since), nothing is\ncommitted and it's a 409, to check again. Then its changes are made, and\neach of its file's rows'\nchoice is carried out: new transactions go into one `file` import\nbatch, a transfer pair added as one becomes one transfer, and every row\nthat's now in the ledger is recorded as imported, so the same row is a\nduplicate next time, and what this file says about it is kept with its\ntransaction (once per file, whatever its name). Each statement's ledger\nbalance becomes a balance check. The set is then gone. What's unconfirmed\ndoesn't stop it; what's incomplete does.",
+        "operationId": "staging_commit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag from your last read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Committed"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Something is incomplete, or changed since, or a month is closed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A row breaks a ledger rule",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/staging/{id}/confirm": {
+      "post": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "Confirm rows and other changes, or untick them: what's ticked counts as\nyours, so a set you ticked all of is ready to commit. What's incomplete\nor omitted isn't ticked. A row's tick goes by itself when the row changes\nunder it, and a change's when an agent edits it.",
+        "operationId": "staging_confirm",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag from your last read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/staging/{id}/refresh": {
+      "post": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "Work a set out again: its other changes, its rows' labels\nagainst the ledger, the suggestions that aren't confident (the\nstatement's account, then each row's labels; yours and confident ones\nstay) and transfer pairs across every staged file.",
+        "operationId": "staging_refresh",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag from your last read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/staging/{id}/rows": {
+      "get": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "The rows of the set's file, in file order.",
+        "operationId": "staging_rows",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "statement",
+            "in": "query",
+            "description": "Only this statement's rows.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only rows with this label.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RowStatus"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page (default 100, max 500).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` from the previous page. Opaque.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_StagedRow"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/staging/{id}/rows/{statement}/{position}": {
+      "patch": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "Choose what committing does with a row, and label the transaction it\nwill become.",
+        "operationId": "staging_set_row",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "statement",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "position",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The import's ETag from your last read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The import's"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagedRow"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/staging/{id}/statements/{position}": {
+      "patch": {
+        "tags": [
+          "staging"
+        ],
+        "summary": "Set the account a statement is for, or confirm its suggested\naccount; either remembers the file's account number for the account. Its\nrows' labels are worked out again, and their suggestions made again\n(yours stay).",
+        "operationId": "staging_set_statement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "position",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag from your last read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The number belongs to another account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/suggesters/backtest": {
       "get": {
         "tags": [
@@ -7423,6 +7541,15 @@
         },
         "additionalProperties": false
       },
+      "Action": {
+        "type": "string",
+        "description": "What a change does.",
+        "enum": [
+          "create",
+          "update",
+          "delete"
+        ]
+      },
       "Adjustment": {
         "type": "object",
         "description": "A balance set or corrected: an operation on one account, not money moved\nbetween two parties.",
@@ -8183,6 +8310,138 @@
           "delete"
         ]
       },
+      "ChangeEdit": {
+        "type": "object",
+        "description": "A change to stage, or to edit in the set.",
+        "required": [
+          "entity",
+          "id"
+        ],
+        "properties": {
+          "action": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditAction",
+                "description": "Absent, only `omitted` or `confirmed` changes."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirmed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` confirms it, `false` unticks it."
+          },
+          "entity": {
+            "$ref": "#/components/schemas/Entity"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "For a create, a new UUID: the set's other changes and rows can refer\nto it."
+          },
+          "omitted": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` leaves it out of the commit."
+          },
+          "set": {
+            "type": "object",
+            "description": "With `create` and `update`: fields of the API's own request to create\nor edit one. Those left out stay as staged, or as in the books. A\nbalance check also takes `reconcile`: `true` reconciles it, `false`\nundoes its reconciliation."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChangeRef": {
+        "type": "object",
+        "description": "A change, by what it changes.",
+        "required": [
+          "entity",
+          "id"
+        ],
+        "properties": {
+          "entity": {
+            "$ref": "#/components/schemas/Entity"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChangeSet": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Who",
+            "description": "Who started it."
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "created_at",
+              "statements",
+              "readiness"
+            ],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The file's identity: its bytes' SHA-256 (hex), whatever it's called.\nAbsent without a file, as is `format`."
+              },
+              "format": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileFormat"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "readiness": {
+                "$ref": "#/components/schemas/Readiness"
+              },
+              "statements": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StagedStatement"
+                }
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What it's called; a set with a file may only have the file's name."
+              }
+            }
+          }
+        ]
+      },
       "CheckStatus": {
         "type": "string",
         "description": "Where a check stands.",
@@ -8261,7 +8520,7 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "The imports you saw as ready."
+            "description": "The sets you saw as ready."
           }
         },
         "additionalProperties": false
@@ -8273,6 +8532,7 @@
           "added",
           "transfers",
           "omitted",
+          "changes",
           "balance_checks"
         ],
         "properties": {
@@ -8288,6 +8548,12 @@
               "$ref": "#/components/schemas/BalanceCheck"
             },
             "description": "One per statement with a ledger balance: the bank's balance against\nthe ledger's."
+          },
+          "changes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its other changes, made.",
+            "minimum": 0
           },
           "import_batch_id": {
             "type": [
@@ -8403,10 +8669,16 @@
         "type": "object",
         "description": "Rows to confirm, or untick.",
         "required": [
-          "rows",
           "confirmed"
         ],
         "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChangeRef"
+            },
+            "description": "The other changes."
+          },
           "confirmed": {
             "type": "boolean",
             "description": "`true` ticks the rows that can be (not those incomplete or\nomitted; they stay as they are); `false` unticks them all."
@@ -8416,7 +8688,7 @@
             "items": {
               "$ref": "#/components/schemas/RowRef"
             },
-            "description": "The rows, as you saw them; at most 500."
+            "description": "The file's rows, as you saw them; at most 500."
           }
         },
         "additionalProperties": false
@@ -8585,6 +8857,32 @@
             "description": "What the parent owes the child as stipends this month."
           }
         }
+      },
+      "EditAction": {
+        "type": "string",
+        "description": "What to do to a change.",
+        "enum": [
+          "create",
+          "update",
+          "delete",
+          "discard"
+        ]
+      },
+      "Entity": {
+        "type": "string",
+        "description": "What a set can change.",
+        "enum": [
+          "party",
+          "commodity",
+          "price",
+          "account",
+          "category",
+          "counterparty",
+          "tag",
+          "transaction",
+          "balance_check",
+          "settlement"
+        ]
       },
       "ExternalRef": {
         "type": "object",
@@ -8823,57 +9121,6 @@
             "description": "What the household owes each person for the month."
           }
         }
-      },
-      "Import": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Who",
-            "description": "Who uploaded it."
-          },
-          {
-            "type": "object",
-            "required": [
-              "id",
-              "file_sha256",
-              "format",
-              "created_at",
-              "statements",
-              "readiness"
-            ],
-            "properties": {
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "file_name": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "file_sha256": {
-                "type": "string",
-                "description": "The file's identity: its bytes' SHA-256 (hex), whatever it's called."
-              },
-              "format": {
-                "$ref": "#/components/schemas/FileFormat"
-              },
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "readiness": {
-                "$ref": "#/components/schemas/Readiness"
-              },
-              "statements": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/StagedStatement"
-                }
-              }
-            }
-          }
-        ]
       },
       "ImportBatch": {
         "type": "object",
@@ -9632,6 +9879,20 @@
         },
         "additionalProperties": false
       },
+      "NewSet": {
+        "type": "object",
+        "description": "A set without a file.",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What it's for, 1-200 characters."
+          }
+        },
+        "additionalProperties": false
+      },
       "NewSplit": {
         "type": "object",
         "required": [
@@ -9849,7 +10110,7 @@
                 "items": {
                   "$ref": "#/components/schemas/Change"
                 },
-                "description": "In the order they were made. For a committed import, only the\n`staged_import`: `after` has its import batch, which has what it added."
+                "description": "In the order they were made. A committed set's has the `staged_import`:\n`after` has its file's import batch, which has what the file added."
               },
               "id": {
                 "type": "integer",
@@ -9890,7 +10151,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/Who",
-                    "description": "For a committed import: who uploaded the file."
+                    "description": "For a committed set: who started it."
                   },
                   {
                     "type": "null"
@@ -10171,6 +10432,91 @@
           }
         }
       },
+      "Page_ChangeSet": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Who",
+                  "description": "Who started it."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "created_at",
+                    "statements",
+                    "readiness"
+                  ],
+                  "properties": {
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "file_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "file_sha256": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The file's identity: its bytes' SHA-256 (hex), whatever it's called.\nAbsent without a file, as is `format`."
+                    },
+                    "format": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/FileFormat"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "readiness": {
+                      "$ref": "#/components/schemas/Readiness"
+                    },
+                    "statements": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StagedStatement"
+                      }
+                    },
+                    "title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "What it's called; a set with a file may only have the file's name."
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` to get the next page; absent on the last page."
+          }
+        }
+      },
       "Page_Commodity": {
         "type": "object",
         "description": "One page of results.",
@@ -10249,76 +10595,6 @@
                   "description": "`cash` for the built-in Cash, known by this, never by name."
                 }
               }
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Pass as `cursor` to get the next page; absent on the last page."
-          }
-        }
-      },
-      "Page_Import": {
-        "type": "object",
-        "description": "One page of results.",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "allOf": [
-                {
-                  "$ref": "#/components/schemas/Who",
-                  "description": "Who uploaded it."
-                },
-                {
-                  "type": "object",
-                  "required": [
-                    "id",
-                    "file_sha256",
-                    "format",
-                    "created_at",
-                    "statements",
-                    "readiness"
-                  ],
-                  "properties": {
-                    "created_at": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "file_name": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "file_sha256": {
-                      "type": "string",
-                      "description": "The file's identity: its bytes' SHA-256 (hex), whatever it's called."
-                    },
-                    "format": {
-                      "$ref": "#/components/schemas/FileFormat"
-                    },
-                    "id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "readiness": {
-                      "$ref": "#/components/schemas/Readiness"
-                    },
-                    "statements": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/StagedStatement"
-                      }
-                    }
-                  }
-                }
-              ]
             }
           },
           "next_cursor": {
@@ -11118,10 +11394,11 @@
       },
       "Readiness": {
         "type": "object",
-        "description": "How close an import is to committing.",
+        "description": "How close a set is to committing.",
         "required": [
           "state",
           "rows",
+          "changes",
           "no_account",
           "accounts_unconfirmed",
           "adds"
@@ -11139,6 +11416,10 @@
             "description": "Transactions a commit would add now: a transfer pair added as one\ntransfer is one.",
             "minimum": 0
           },
+          "changes": {
+            "$ref": "#/components/schemas/StateCounts",
+            "description": "Its other changes by state."
+          },
           "no_account": {
             "type": "integer",
             "format": "int32",
@@ -11151,7 +11432,7 @@
           },
           "state": {
             "$ref": "#/components/schemas/ReviewState",
-            "description": "Incomplete if a statement or a row is; else unconfirmed if one is;\nelse ready. Never omitted."
+            "description": "Incomplete if a statement, a row or a change is, or if the set is\nempty; else unconfirmed if one is; else ready. Never omitted."
           }
         }
       },
@@ -11166,13 +11447,13 @@
             "items": {
               "$ref": "#/components/schemas/ReadyOutcome"
             },
-            "description": "Oldest import first."
+            "description": "Oldest first."
           }
         }
       },
       "ReadyOutcome": {
         "type": "object",
-        "description": "What committing one of the ready imports did.",
+        "description": "What committing one of the ready sets did.",
         "required": [
           "id"
         ],
@@ -11188,12 +11469,6 @@
               }
             ]
           },
-          "file_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -11204,6 +11479,13 @@
               "null"
             ],
             "description": "Why it wasn't committed: gone, no longer ready, changed since it was\nchecked, or refused."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The set's title, else its file's name."
           }
         }
       },
@@ -11506,7 +11788,7 @@
       },
       "RowRef": {
         "type": "object",
-        "description": "A staged row of the import.",
+        "description": "A row of the set's file.",
         "required": [
           "statement",
           "position"
@@ -11697,23 +11979,6 @@
         },
         "additionalProperties": false
       },
-      "RowsUpdate": {
-        "type": "object",
-        "description": "Rows to change together.",
-        "required": [
-          "rows"
-        ],
-        "properties": {
-          "rows": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RowChange"
-            },
-            "description": "At most 500, changed in this order."
-          }
-        },
-        "additionalProperties": false
-      },
       "Score": {
         "type": "object",
         "description": "Guesses against what the ledger says.",
@@ -11888,6 +12153,39 @@
           "agent"
         ]
       },
+      "SetUpdate": {
+        "type": "object",
+        "description": "What to change in a set, all or nothing. What's in one part can refer to\nwhat the parts before it create.",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChangeEdit"
+            },
+            "description": "Changes to anything but the file's rows: at most 500, made in this\norder."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowChange"
+            },
+            "description": "The file's rows: at most 500, changed in this order."
+          },
+          "statements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementChange"
+            }
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "Settlement": {
         "type": "object",
         "description": "A month's parameters and state.",
@@ -12056,6 +12354,81 @@
           "transaction_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "StagedChange": {
+        "type": "object",
+        "description": "One thing the set changes, besides its file's rows.",
+        "required": [
+          "entity",
+          "id",
+          "action",
+          "omitted",
+          "confirmed",
+          "state"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "after": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "As it will be; absent for a delete."
+          },
+          "agent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Suggester",
+                "description": "The AI agent that set it, unless a person has since."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "As it was in the books when this was staged; absent for a create."
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "entity": {
+            "$ref": "#/components/schemas/Entity"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "What it changes; for a create, what the new one's ID will be."
+          },
+          "omitted": {
+            "type": "boolean",
+            "description": "Left out: committing doesn't make it."
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it can't be committed."
+          },
+          "set": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The body of the API request that makes it; absent for a delete."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReviewState",
+            "description": "Its colour. Incomplete: it can't be committed (`problem`).\nUnconfirmed: an AI agent set it."
           }
         }
       },
@@ -12464,6 +12837,24 @@
             "description": "Splits left out because they have no value in USD."
           }
         }
+      },
+      "StatementChange": {
+        "type": "object",
+        "description": "One of the file's statements, and what to change on it.",
+        "required": [
+          "position",
+          "set"
+        ],
+        "properties": {
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "set": {
+            "$ref": "#/components/schemas/StatementUpdate"
+          }
+        },
+        "additionalProperties": false
       },
       "StatementKind": {
         "type": "string",

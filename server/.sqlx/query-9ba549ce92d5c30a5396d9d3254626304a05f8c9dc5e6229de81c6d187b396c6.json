@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM import_fingerprint WHERE xact = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9ba549ce92d5c30a5396d9d3254626304a05f8c9dc5e6229de81c6d187b396c6"
+}

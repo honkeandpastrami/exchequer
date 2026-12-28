@@ -1,5 +1,5 @@
-//! Staged imports: uploaded bank files waiting for review. A
-//! file has statements (one per account), and a statement has rows, each
+//! Staged sets of changes waiting for review, and the bank file one may
+//! have: `staged_changes` has the rest. A file has statements (one per account), and a statement has rows, each
 //! with its label: new, a duplicate of an existing transaction, and so on.
 
 use ledger::AccountNumber;
@@ -12,11 +12,13 @@ use uuid::Uuid;
 #[derive(Debug, Clone)]
 pub struct ImportRow {
     pub id: Uuid,
+    /// What the set is called; one with a file may only have its name.
+    pub title: Option<String>,
     pub file_name: Option<String>,
-    /// The file's bytes' SHA-256, hex.
-    pub file_sha256: String,
-    /// `ofx` or `csv`.
-    pub format: String,
+    /// The file's bytes' SHA-256, hex; `None` without a file.
+    pub file_sha256: Option<String>,
+    /// `ofx` or `csv`; `None` without a file.
+    pub format: Option<String>,
     pub created_at: OffsetDateTime,
     pub version: i64,
     /// Who uploaded it.
@@ -167,6 +169,35 @@ pub async fn insert_statement(
     Ok(())
 }
 
+/// Starts a set without a file.
+pub async fn insert_titled(
+    db: impl PgExecutor<'_>,
+    id: Uuid,
+    title: &str,
+    token_id: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO staged_import (id, title, token_id) VALUES ($1, $2, $3)",
+        id,
+        title,
+        token_id,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn set_title(db: impl PgExecutor<'_>, id: Uuid, title: &str) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE staged_import SET title = $2 WHERE id = $1",
+        id,
+        title
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Inserts rows in one statement.
 pub async fn insert_rows(
     db: impl PgExecutor<'_>,
@@ -206,7 +237,7 @@ pub async fn insert_rows(
 pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<ImportRow>, sqlx::Error> {
     sqlx::query_as!(
         ImportRow,
-        "SELECT id, file_name, file_sha256, format, created_at, version, token_id
+        "SELECT id, title, file_name, file_sha256, format, created_at, version, token_id
          FROM staged_import WHERE id = $1",
         id
     )
@@ -222,7 +253,7 @@ pub async fn list(
 ) -> Result<Vec<ImportRow>, sqlx::Error> {
     sqlx::query_as!(
         ImportRow,
-        "SELECT i.id, i.file_name, i.file_sha256, i.format, i.created_at, i.version, i.token_id
+        "SELECT i.id, i.title, i.file_name, i.file_sha256, i.format, i.created_at, i.version, i.token_id
          FROM staged_import i
          WHERE $1::uuid IS NULL OR (i.created_at, i.id)
                < (SELECT a.created_at, a.id FROM staged_import a WHERE a.id = $1)
@@ -602,7 +633,7 @@ pub async fn transfer_duplicates(
     .await
 }
 
-/// A staged row of any staged import, as transfer matching sees it.
+/// A staged row of any staged file, as transfer matching sees it.
 #[derive(Debug, Clone)]
 pub struct Matchable {
     pub import_id: Uuid,
@@ -610,6 +641,8 @@ pub struct Matchable {
     pub position: i32,
     /// The statement's account: its own, else a confident suggestion.
     pub account_id: Option<Uuid>,
+    /// Whether that's in the books, not only staged.
+    pub in_books: bool,
     pub commodity_id: Uuid,
     pub date: Date,
     pub amount: Decimal,
@@ -632,7 +665,7 @@ pub struct Matchable {
     pub cash: bool,
 }
 
-/// Every staged row, in every staged import.
+/// Every staged row, in every staged file.
 pub async fn matchable(db: impl PgExecutor<'_>) -> Result<Vec<Matchable>, sqlx::Error> {
     sqlx::query_as!(
         Matchable,
@@ -640,6 +673,9 @@ pub async fn matchable(db: impl PgExecutor<'_>) -> Result<Vec<Matchable>, sqlx::
                   coalesce(st.account_id,
                            CASE WHEN st.account_confidence >= $1
                                 THEN st.suggested_account_id END) AS account_id,
+                  EXISTS (SELECT 1 FROM account a
+                          WHERE a.id = coalesce(st.account_id, st.suggested_account_id))
+                      AS "in_books!",
                   st.commodity_id, r.date, r.amount, r.status, r.match_transaction_id,
                   r.decision,
                   'counterparty' = ANY(r.chosen) AS "chose_side!",
@@ -692,7 +728,7 @@ pub struct PairRow {
     pub tags: Vec<String>,
 }
 
-/// These rows, in any staged imports.
+/// These rows, in any staged files.
 pub async fn pair_rows(
     db: impl PgExecutor<'_>,
     keys: &[RowKey],
@@ -702,7 +738,7 @@ pub async fn pair_rows(
     let positions: Vec<i32> = keys.iter().map(|k| k.2).collect();
     sqlx::query_as!(
         PairRow,
-        r#"SELECT r.import_id, r.statement, r.position, i.file_name, i.file_sha256,
+        r#"SELECT r.import_id, r.statement, r.position, i.file_name, i.file_sha256 AS "file_sha256!",
                   coalesce(st.account_id,
                            CASE WHEN st.account_confidence >= $4
                                 THEN st.suggested_account_id END) AS account_id,
@@ -1320,4 +1356,27 @@ pub async fn add_outcomes(db: impl PgExecutor<'_>, items: &[Outcome]) -> Result<
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Deletes what the operation `xact` recorded of bank rows.
+pub async fn forget_recorded(db: &mut sqlx::PgConnection, xact: i64) -> Result<(), sqlx::Error> {
+    sqlx::query!("DELETE FROM imported_row WHERE xact = $1", xact)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query!("DELETE FROM import_fingerprint WHERE xact = $1", xact)
+        .execute(&mut *db)
+        .await?;
+    Ok(())
+}
+
+/// Whether a transaction entered with a bank file.
+pub async fn from_file(db: impl PgExecutor<'_>, transaction: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM transaction t
+                          JOIN import_batch b ON b.id = t.import_batch_id
+                          WHERE t.id = $1 AND b.kind = 'file') AS "yes!""#,
+        transaction
+    )
+    .fetch_one(db)
+    .await
 }

@@ -1,4 +1,4 @@
-//! `/api/v1/imports`: uploading bank files, resolving their accounts, and
+//! `/api/v1/staging`: uploading bank files, resolving their accounts, and
 //! each row's label. Needs `just db-up`.
 
 use crate::common;
@@ -35,7 +35,7 @@ const CSV: &str = "Date,Description,Amount\n\
 13/04/2026,BAD DATE,-1.00\n";
 
 async fn upload(pool: &PgPool, h: &H, query: &str, file: &str) -> Response {
-    call(pool, "POST", format!("/api/v1/imports{query}"))
+    call(pool, "POST", format!("/api/v1/staging/files{query}"))
         .token(&h.t)
         .bytes(file.as_bytes().to_vec())
         .send()
@@ -47,7 +47,7 @@ async fn rows(pool: &PgPool, h: &H, id: &str, query: &str) -> Vec<Value> {
         .send(
             pool,
             "GET",
-            &format!("/api/v1/imports/{id}/rows{query}"),
+            &format!("/api/v1/staging/{id}/rows{query}"),
             None,
         )
         .await;
@@ -87,7 +87,7 @@ async fn files_that_cant_be_staged(pool: PgPool) {
     // The file's number, once known, must agree with the account given.
     // Picking the account remembers the number.
     let id = r.id();
-    let path = format!("/api/v1/imports/{id}/statements/0");
+    let path = format!("/api/v1/staging/{id}/statements/0");
     let r = call(&pool, "PATCH", &path)
         .token(&h.t)
         .if_match(&r.etag())
@@ -153,7 +153,7 @@ async fn an_unknown_number_waits_for_its_account(pool: PgPool) {
     assert_eq!(all[0]["raw"]["FITID"], json!("F1"));
 
     // Setting the account remembers the number for next time.
-    let path = format!("/api/v1/imports/{id}/statements/0");
+    let path = format!("/api/v1/staging/{id}/statements/0");
     let r = call(&pool, "PATCH", &path)
         .token(&h.t)
         .if_match("\"999\"")
@@ -162,7 +162,7 @@ async fn an_unknown_number_waits_for_its_account(pool: PgPool) {
         .await;
     assert_eq!(r.status, StatusCode::PRECONDITION_FAILED);
     let etag = h
-        .send(&pool, "GET", &format!("/api/v1/imports/{id}"), None)
+        .send(&pool, "GET", &format!("/api/v1/staging/{id}"), None)
         .await
         .etag();
     let r = call(&pool, "PATCH", &path)
@@ -190,27 +190,27 @@ async fn an_unknown_number_waits_for_its_account(pool: PgPool) {
     assert_eq!(r.body["statements"][0]["account_id"], json!(h.alex_credit));
 
     // Discarding.
-    let r = call(&pool, "DELETE", format!("/api/v1/imports/{id}"))
+    let r = call(&pool, "DELETE", format!("/api/v1/staging/{id}"))
         .token(&h.t)
         .if_match(&etag)
         .send()
         .await;
     assert_eq!(r.status, StatusCode::PRECONDITION_FAILED);
     let etag = h
-        .send(&pool, "GET", &format!("/api/v1/imports/{id}"), None)
+        .send(&pool, "GET", &format!("/api/v1/staging/{id}"), None)
         .await
         .etag();
-    let r = call(&pool, "DELETE", format!("/api/v1/imports/{id}"))
+    let r = call(&pool, "DELETE", format!("/api/v1/staging/{id}"))
         .token(&h.t)
         .if_match(&etag)
         .send()
         .await;
     assert_eq!(r.status, StatusCode::NO_CONTENT);
     let r = h
-        .send(&pool, "GET", &format!("/api/v1/imports/{id}"), None)
+        .send(&pool, "GET", &format!("/api/v1/staging/{id}"), None)
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
-    let left = h.send(&pool, "GET", "/api/v1/imports", None).await;
+    let left = h.send(&pool, "GET", "/api/v1/staging", None).await;
     assert_eq!(left.body["items"].as_array().unwrap().len(), 1);
 }
 
@@ -226,7 +226,7 @@ async fn a_csv_without_an_account_waits_for_one(pool: PgPool) {
     );
     assert_eq!(s["rows"]["incomplete"], json!(3));
     let id = r.id();
-    let path = format!("/api/v1/imports/{id}/statements/0");
+    let path = format!("/api/v1/staging/{id}/statements/0");
     // No suggested account to tick.
     let bad = call(&pool, "PATCH", &path)
         .token(&h.t)
@@ -367,7 +367,7 @@ async fn rows_already_imported_are_duplicates(pool: PgPool) {
         .send(
             &pool,
             "GET",
-            &format!("/api/v1/imports/{id}/rows?limit=2"),
+            &format!("/api/v1/staging/{id}/rows?limit=2"),
             None,
         )
         .await;

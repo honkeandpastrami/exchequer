@@ -348,14 +348,14 @@ async fn asked_after_imports_and_closed_settlements(pool: PgPool) {
         c.if_match(etag).json(body).send().await
     };
 
-    let r = call(&pool, "POST", "/api/v1/imports?file_name=a.ofx")
+    let r = call(&pool, "POST", "/api/v1/staging/files?file_name=a.ofx")
         .token(&h.t)
         .backups(&m.backups)
         .bytes(OFX)
         .send()
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
-    let path = format!("/api/v1/imports/{}", r.id());
+    let path = format!("/api/v1/staging/{}", r.id());
     let account = json!({ "account_id": h.alex_credit });
     let r = send("PATCH", &format!("{path}/statements/0"), &r.etag(), account).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);

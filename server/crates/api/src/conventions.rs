@@ -128,7 +128,7 @@ impl<T> Page<T> {
 // --------------------------------------------------------- Idempotency ----
 
 /// The largest request a key covers: an imported file.
-const MAX_BODY: usize = crate::imports::MAX_FILE;
+const MAX_BODY: usize = crate::staging::MAX_FILE;
 
 /// How long an identical request waits for the first one to finish before it
 /// gets a 409 and should retry.

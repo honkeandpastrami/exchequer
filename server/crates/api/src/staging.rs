@@ -1,7 +1,7 @@
-//! `/api/v1/imports`: upload a bank file, see what each of its
-//! rows would become, fix what needs fixing, then commit it. The file itself
-//! isn't kept, only its parsed statements and rows, until the import is
-//! committed or discarded.
+//! `/api/v1/staging`: sets of changes, reviewed and then committed whole. A
+//! set may have a bank file, each of its rows with what it would become, and
+//! any other changes ([`changes`]). The file itself isn't kept, only its
+//! parsed statements and rows, until the set is committed or discarded.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -21,7 +21,7 @@ use bank_import::params::{CHANGED, DISAGREES, MATCHER, NEAR_DAYS, SURE};
 use ledger::{AccountNumber, Amount};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use store::audit::Action;
@@ -44,6 +44,10 @@ use crate::problem::{Json, Path, Problem, Query};
 use crate::suggestions;
 use crate::transactions::{Leg, MAX_SPLITS, NewSplit, NewTransaction, create_in};
 
+pub(crate) mod changes;
+
+use changes::{ChangeEdit, ChangeRef, Created, Entity, Part, StagedChange};
+
 /// Bank files bigger than this are refused.
 pub(crate) const MAX_FILE: usize = 10 * 1024 * 1024;
 /// Longest bank ID a row may have (the fingerprint column's limit).
@@ -53,9 +57,11 @@ const MAX_ROWS: usize = 500;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(list, upload))
-        .routes(routes!(get, discard))
-        .routes(routes!(rows, set_rows))
+        .routes(routes!(list, start))
+        .routes(routes!(upload))
+        .routes(routes!(get, edit, discard))
+        .routes(routes!(rows))
+        .routes(routes!(staged_changes))
         .routes(routes!(set_statement))
         .routes(routes!(set_row))
         .routes(routes!(confirm))
@@ -381,16 +387,22 @@ pub struct AccountSuggestion {
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct Import {
+pub struct ChangeSet {
     id: Uuid,
+    /// What it's called; a set with a file may only have the file's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     file_name: Option<String>,
     /// The file's identity: its bytes' SHA-256 (hex), whatever it's called.
-    file_sha256: String,
-    format: FileFormat,
+    /// Absent without a file, as is `format`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    format: Option<FileFormat>,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
-    /// Who uploaded it.
+    /// Who started it.
     #[serde(flatten)]
     who: Who,
     statements: Vec<StagedStatement>,
@@ -399,15 +411,17 @@ pub struct Import {
     version: i64,
 }
 
-/// How close an import is to committing.
+/// How close a set is to committing.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Readiness {
-    /// Incomplete if a statement or a row is; else unconfirmed if one is;
-    /// else ready. Never omitted.
+    /// Incomplete if a statement, a row or a change is, or if the set is
+    /// empty; else unconfirmed if one is; else ready. Never omitted.
     state: ReviewState,
     /// Its rows by state; a statement without an account counts its rows
     /// as needing you.
     rows: StateCounts,
+    /// Its other changes by state.
+    changes: StateCounts,
     /// Statements with no account.
     no_account: u32,
     /// Statements whose account is a suggestion short of certain, not
@@ -771,12 +785,37 @@ impl RowUpdate {
     }
 }
 
-/// Rows to change together.
+/// A set without a file.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RowsUpdate {
-    /// At most 500, changed in this order.
+pub struct NewSet {
+    /// What it's for, 1-200 characters.
+    title: String,
+}
+
+/// What to change in a set, all or nothing. What's in one part can refer to
+/// what the parts before it create.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetUpdate {
+    title: Option<String>,
+    /// Changes to anything but the file's rows: at most 500, made in this
+    /// order.
+    #[serde(default)]
+    changes: Vec<ChangeEdit>,
+    #[serde(default)]
+    statements: Vec<StatementChange>,
+    /// The file's rows: at most 500, changed in this order.
+    #[serde(default)]
     rows: Vec<RowChange>,
+}
+
+/// One of the file's statements, and what to change on it.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StatementChange {
+    position: i16,
+    set: StatementUpdate,
 }
 
 /// One row, and what to change on it.
@@ -792,14 +831,18 @@ pub struct RowChange {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Confirm {
-    /// The rows, as you saw them; at most 500.
+    /// The file's rows, as you saw them; at most 500.
+    #[serde(default)]
     rows: Vec<RowRef>,
+    /// The other changes.
+    #[serde(default)]
+    changes: Vec<ChangeRef>,
     /// `true` ticks the rows that can be (not those incomplete or
     /// omitted; they stay as they are); `false` unticks them all.
     confirmed: bool,
 }
 
-/// A staged row of the import.
+/// A row of the set's file.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RowRef {
@@ -821,6 +864,8 @@ pub struct Committed {
     /// Rows omitted: duplicates recorded as what they matched, and rows
     /// left out.
     omitted: u64,
+    /// Its other changes, made.
+    changes: u64,
     /// One per statement with a ledger balance: the bank's balance against
     /// the ledger's.
     balance_checks: Vec<crate::balance_checks::BalanceCheck>,
@@ -829,16 +874,17 @@ pub struct Committed {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CommitReady {
-    /// The imports you saw as ready.
+    /// The sets you saw as ready.
     ids: Vec<Uuid>,
 }
 
-/// What committing one of the ready imports did.
+/// What committing one of the ready sets did.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ReadyOutcome {
     id: Uuid,
+    /// The set's title, else its file's name.
     #[serde(skip_serializing_if = "Option::is_none")]
-    file_name: Option<String>,
+    title: Option<String>,
     /// Absent if it wasn't committed.
     #[serde(skip_serializing_if = "Option::is_none")]
     committed: Option<Committed>,
@@ -850,7 +896,7 @@ pub struct ReadyOutcome {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ReadyCommitted {
-    /// Oldest import first.
+    /// Oldest first.
     results: Vec<ReadyOutcome>,
 }
 
@@ -940,7 +986,7 @@ fn known(suggesters: &HashMap<Uuid, Suggester>, id: Uuid) -> Result<Suggester, P
 }
 
 /// The imports as the API shows them, with their statements and readiness.
-async fn output(db: &mut PgConnection, imports: Vec<ImportRow>) -> Result<Vec<Import>, Problem> {
+async fn output(db: &mut PgConnection, imports: Vec<ImportRow>) -> Result<Vec<ChangeSet>, Problem> {
     let ids: Vec<Uuid> = imports.iter().map(|i| i.id).collect();
     let statements = store::imports::statements(&mut *db, &ids).await?;
     let by = suggesters(
@@ -951,10 +997,17 @@ async fn output(db: &mut PgConnection, imports: Vec<ImportRow>) -> Result<Vec<Im
     )
     .await?;
     let actors = Actors::load(db, imports.iter().map(|i| i.token_id)).await?;
+    let changes = changes::states(db, &ids).await?;
     let mut out = Vec::with_capacity(imports.len());
     for i in imports {
         let all = store::imports::rows(&mut *db, i.id, None, None, None, i64::MAX).await?;
+        let created = Created::load(db, i.id).await?;
         let rows = shown(db, i.id, all).await?;
+        // An account the set would create, omitted: no account.
+        let account = |s: &StatementRow| {
+            s.effective_account()
+                .filter(|a| !created.omitted.contains(a))
+        };
         let statements = statements
             .iter()
             .filter(|(id, _)| *id == i.id)
@@ -966,10 +1019,13 @@ async fn output(db: &mut PgConnection, imports: Vec<ImportRow>) -> Result<Vec<Im
                 Ok(StagedStatement {
                     position: s.position,
                     number_last4: s.account_number.as_ref().map(|n| n.last4().to_owned()),
-                    account_id: s.effective_account(),
-                    account_suggested: s.account_id.is_none() && s.effective_account().is_some(),
+                    account_id: account(s),
+                    account_suggested: s.account_id.is_none() && account(s).is_some(),
                     confirmed: s.confirmed,
-                    state: statement_state(s),
+                    state: match account(s) {
+                        Some(_) => statement_state(s),
+                        None => ReviewState::Incomplete,
+                    },
                     suggested_account: s
                         .suggestion
                         .as_ref()
@@ -998,12 +1054,15 @@ async fn output(db: &mut PgConnection, imports: Vec<ImportRow>) -> Result<Vec<Im
                 })
             })
             .collect::<Result<Vec<_>, Problem>>()?;
-        let readiness = readiness(i.id, &statements, &rows);
-        out.push(Import {
+        let changes = changes.iter().filter(|(id, _)| *id == i.id);
+        let changes: Vec<ReviewState> = changes.map(|(_, s)| *s).collect();
+        let readiness = readiness(i.id, &statements, &rows, &changes);
+        out.push(ChangeSet {
             id: i.id,
+            title: i.title,
             file_name: i.file_name,
             file_sha256: i.file_sha256,
-            format: format_of(&i.format)?,
+            format: i.format.as_deref().map(format_of).transpose()?,
             created_at: i.created_at,
             who: actors.who(i.token_id),
             statements,
@@ -1014,7 +1073,7 @@ async fn output(db: &mut PgConnection, imports: Vec<ImportRow>) -> Result<Vec<Im
     Ok(out)
 }
 
-async fn one(db: &mut PgConnection, id: Uuid) -> Result<Import, Problem> {
+async fn one(db: &mut PgConnection, id: Uuid) -> Result<ChangeSet, Problem> {
     let row = store::imports::get(&mut *db, id)
         .await?
         .ok_or_else(Problem::not_found)?;
@@ -1024,7 +1083,7 @@ async fn one(db: &mut PgConnection, id: Uuid) -> Result<Import, Problem> {
         .ok_or_else(Problem::internal)
 }
 
-fn respond(status: StatusCode, i: &Import) -> Response {
+fn respond(status: StatusCode, i: &ChangeSet) -> Response {
     (status, etag(i.version), axum::Json(i)).into_response()
 }
 
@@ -1051,7 +1110,14 @@ fn near(candidates: Vec<NearCandidate>) -> Vec<Near<i32>> {
 /// same commodity and signed amount within [`NEAR_DAYS`] days; else `new`.
 /// Each match is one-to-one. A transfer pair stays one until transfer
 /// matching says otherwise ([`rematch`]).
-async fn restatus(db: &mut PgConnection, import_id: Uuid, statement: i16) -> Result<(), Problem> {
+/// An account in `fresh` was just created by the set being committed: nothing
+/// in it can be a match.
+async fn restatus(
+    db: &mut PgConnection,
+    import_id: Uuid,
+    statement: i16,
+    fresh: &HashSet<Uuid>,
+) -> Result<(), Problem> {
     let (_, s) = store::imports::statements(&mut *db, &[import_id])
         .await?
         .into_iter()
@@ -1064,7 +1130,7 @@ async fn restatus(db: &mut PgConnection, import_id: Uuid, statement: i16) -> Res
     // amount, how alike.
     let mut found: HashMap<(i32, Uuid), (i32, Option<i32>)> = HashMap::new();
     let account = s.effective_account();
-    if let Some(account) = account {
+    if let Some(account) = account.filter(|a| !fresh.contains(a)) {
         let fps: Vec<String> = rows.iter().map(|r| r.fingerprint.clone()).collect();
         let known = store::imports::known_fingerprints(&mut *db, account, &fps).await?;
         for r in &rows {
@@ -1192,14 +1258,16 @@ fn conflict_of(r: &Matchable) -> Option<RowKey> {
     ))
 }
 
-/// Works out transfer pairs among the rows of every staged import: two new rows
+/// Works out transfer pairs among the rows of every staged file: two new rows
 /// in two of your accounts, with opposite amounts a few days apart, unless your
 /// choice of either's other side says otherwise ([`bank_import::matching`]). A
 /// row you chose as a transfer to one account that fits a row in another is a
 /// transfer pair too, a conflicting one: your choice stays its default
 /// ([`guess`]). A row's choice doesn't change whether it's paired, so choosing
-/// never changes its label. Touches and returns the imports whose rows changed.
-async fn rematch(db: &mut PgConnection) -> Result<HashSet<Uuid>, Problem> {
+/// never changes its label. A row in an account that's only staged, or `fresh`,
+/// just created by the set being committed, isn't paired. Touches and returns
+/// the imports whose rows changed.
+async fn rematch(db: &mut PgConnection, fresh: &HashSet<Uuid>) -> Result<HashSet<Uuid>, Problem> {
     let rows = store::imports::matchable(&mut *db).await?;
     let open = |r: &Matchable| {
         matches!(
@@ -1212,7 +1280,7 @@ async fn rematch(db: &mut PgConnection) -> Result<HashSet<Uuid>, Problem> {
         .filter_map(|r| {
             Some(Staged {
                 key: key(r),
-                account: r.account_id?,
+                account: r.account_id.filter(|a| r.in_books && !fresh.contains(a))?,
                 commodity: r.commodity_id,
                 date: r.date,
                 amount: r.amount,
@@ -1306,26 +1374,33 @@ async fn resuggest(
     Ok(changed)
 }
 
-/// After the ledger changed: works out the rows of every other staged
-/// import again, suggests their open labels again, and touches those whose
-/// rows changed.
-async fn refresh_others(
+/// After the ledger changed: works out every other set again, its rows,
+/// their open labels' suggestions and its other changes, and touches those
+/// where something changed.
+pub(crate) async fn refresh_others(
     db: &mut PgConnection,
-    levels: &[Arc<dyn suggest::Suggester>],
+    state: &AppState,
+    principal: Principal,
     except: Uuid,
 ) -> Result<(), Problem> {
+    let levels = &state.suggestions.levels(db).await?;
     let before = matched(db).await?;
     let statements = staged_statements(db, Some(except)).await?;
     for (import, statement) in &statements {
-        restatus(db, *import, *statement).await?;
+        restatus(db, *import, *statement, &HashSet::new()).await?;
     }
     let mut touched = resuggest(db, levels, &statements).await?;
-    touched.extend(rematch(db).await?);
+    touched.extend(rematch(db, &HashSet::new()).await?);
     let after = matched(db).await?;
     for (k, v) in &after {
         if before.get(k) != Some(v) && !touched.contains(&k.0) {
             store::imports::touch(&mut *db, k.0).await?;
             touched.insert(k.0);
+        }
+    }
+    for set in store::staged_changes::sets(&mut *db, except).await? {
+        if changes::check(db, principal, set, state.today(), &HashSet::new()).await? {
+            store::imports::touch(&mut *db, set).await?;
         }
     }
     Ok(())
@@ -1445,6 +1520,8 @@ struct Context<'a> {
     pair_account: Option<Uuid>,
     /// The row's parts, if it's split: their labels are all yours.
     splits: &'a [StagedSplit],
+    /// What the set would create, omitted: a label naming one is missing.
+    omitted: &'a HashSet<Uuid>,
 }
 
 /// `suggestions` may hold other rows' too.
@@ -1458,11 +1535,39 @@ fn labels(r: &RowRow, suggestions: &[SuggestionRow], cx: &Context) -> Labels {
         not_applicable: Vec::new(),
         suggested_by: Vec::new(),
     };
+    let omitted = |id: Option<Uuid>| id.is_some_and(|i| cx.omitted.contains(&i));
     // A split row's labels are its parts', all yours.
     if !cx.splits.is_empty() {
+        for (label, gone) in [
+            (
+                Label::Counterparty,
+                cx.splits
+                    .iter()
+                    .any(|p| omitted(p.counterparty_id) || omitted(p.transfer_account_id)),
+            ),
+            (
+                Label::Category,
+                cx.splits.iter().any(|p| omitted(p.category_id)),
+            ),
+            (
+                Label::Purpose,
+                cx.splits.iter().any(|p| omitted(p.purpose_id)),
+            ),
+        ] {
+            if gone {
+                out.missing.push(label);
+            }
+        }
         return out;
     }
-    let chosen = |label: Label| r.chosen.iter().any(|c| c == label.as_str());
+    let chosen = |label: Label| {
+        r.chosen.iter().any(|c| c == label.as_str())
+            && !match label {
+                Label::Counterparty => omitted(r.counterparty_id) || omitted(r.transfer_account_id),
+                Label::Category => omitted(r.category_id),
+                Label::Purpose => omitted(r.purpose_id),
+            }
+    };
     let suggested = |label: Label| {
         suggestions.iter().find(|s| {
             (s.statement, s.position) == (r.statement, r.position) && s.label == label.as_str()
@@ -1665,13 +1770,19 @@ fn statement_state(s: &StatementRow) -> ReviewState {
     }
 }
 
-/// How close an import is to committing ([`Readiness`]), from its
-/// statements and all its rows.
-fn readiness(import_id: Uuid, statements: &[StagedStatement], rows: &[StagedRow]) -> Readiness {
+/// How close a set is to committing ([`Readiness`]), from its statements,
+/// all its rows and its other changes' states.
+fn readiness(
+    import_id: Uuid,
+    statements: &[StagedStatement],
+    rows: &[StagedRow],
+    changes: &[ReviewState],
+) -> Readiness {
     let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     let mut out = Readiness {
         state: ReviewState::Ready,
         rows: StateCounts::default(),
+        changes: StateCounts::default(),
         no_account: count(
             statements
                 .iter()
@@ -1701,9 +1812,13 @@ fn readiness(import_id: Uuid, statements: &[StagedStatement], rows: &[StagedRow]
             out.adds += 1;
         }
     }
-    out.state = if out.no_account + out.rows.incomplete > 0 {
+    for s in changes {
+        out.changes.add(*s);
+    }
+    let empty = statements.is_empty() && changes.is_empty();
+    out.state = if empty || out.no_account + out.rows.incomplete + out.changes.incomplete > 0 {
         ReviewState::Incomplete
-    } else if out.accounts_unconfirmed + out.rows.unconfirmed > 0 {
+    } else if out.accounts_unconfirmed + out.rows.unconfirmed + out.changes.unconfirmed > 0 {
         ReviewState::Unconfirmed
     } else {
         ReviewState::Ready
@@ -1726,7 +1841,8 @@ async fn shown(
         .into_iter()
         .map(|(_, s)| (s.position, s.effective_account()))
         .collect();
-    let accounts = suggestions::accounts(db).await?;
+    let created = Created::load(db, import_id).await?;
+    let accounts = created.accounts(db).await?;
     let pairs = pairs(db, &rows).await?;
     let matcher = matcher(db).await?;
     let splits = split_rows(db, import_id).await?;
@@ -1740,7 +1856,14 @@ async fn shown(
             let pair = partner(&r).and_then(|k| pairs.get(&k)).cloned();
             let account = statements.get(&r.statement).copied().flatten();
             let parts = parts(&splits, &r);
-            staged_row(r, &mine, &by, &matcher, &accounts, account, pair, parts)
+            let cx = Context {
+                accounts: &accounts,
+                account,
+                pair_account: None,
+                splits: parts,
+                omitted: &created.omitted,
+            };
+            staged_row(r, &mine, &by, &matcher, cx, pair)
         })
         .collect()
 }
@@ -1810,31 +1933,27 @@ async fn pairs(
         .collect())
 }
 
-#[expect(clippy::too_many_arguments, reason = "a row and what it depends on")]
 fn staged_row(
     r: RowRow,
     suggestions: &[SuggestionRow],
     by: &HashMap<Uuid, Suggester>,
     matcher: &Suggester,
-    accounts: &[suggest::Account],
-    account: Option<Uuid>,
+    cx: Context,
     pair: Option<TransferPair>,
-    splits: &[StagedSplit],
 ) -> Result<StagedRow, Problem> {
     let status = RowStatus::parse(&r.status)?;
     let g = guess(&r, pair.as_ref().map(|m| m.date))?;
     let chosen = r.decision.as_deref().map(Decision::parse).transpose()?;
     let decision = decision_of(&r)?;
     let pair = pair.filter(|_| status == RowStatus::TransferPair);
+    let splits = cx.splits;
     let cx = Context {
-        accounts,
-        account,
         // Added as one transfer, the other side is the other row's account.
         pair_account: pair
             .as_ref()
             .filter(|_| decision == Some(Decision::Add))
             .map(|p| p.account_id),
-        splits,
+        ..cx
     };
     let l = labels(&r, suggestions, &cx);
     let seen = Seen::now(&r, &l, by);
@@ -1994,11 +2113,12 @@ fn another_account(number: Option<&AccountNumber>) -> Problem {
 async fn agents_word(
     db: &mut PgConnection,
     principal: Principal,
+    created: &Created,
     account: Uuid,
 ) -> Result<store::imports::AccountSuggestion, Problem> {
-    store::accounts::get(&mut *db, account, false)
-        .await?
-        .ok_or_else(|| Problem::invalid("account_id: no such account"))?;
+    created
+        .require(db, Entity::Account, Some(account), "account_id")
+        .await?;
     Ok(store::imports::AccountSuggestion {
         account_id: account,
         suggester_id: agent(db, principal).await?.ok_or_else(Problem::internal)?,
@@ -2022,14 +2142,14 @@ async fn agent(db: &mut PgConnection, principal: Principal) -> Result<Option<Uui
 
 // ------------------------------------------------------------ Handlers ----
 
-/// List staged imports, newest first.
-#[utoipa::path(get, path = "/imports", tag = "imports", security(("bearer" = [])),
+/// List the staged sets, newest first.
+#[utoipa::path(get, path = "/staging", tag = "staging", security(("bearer" = [])),
     params(PageParams),
-    responses((status = OK, body = Page<Import>)))]
+    responses((status = OK, body = Page<ChangeSet>)))]
 async fn list(
     State(state): State<AppState>,
     Query(page): Query<PageParams>,
-) -> Result<axum::Json<Page<Import>>, Problem> {
+) -> Result<axum::Json<Page<ChangeSet>>, Problem> {
     let after = crate::common::id_cursor(page.cursor.as_deref())?;
     let mut db = state.pool.acquire().await?;
     let rows = store::imports::list(&mut *db, after, page.limit() + 1).await?;
@@ -2039,11 +2159,11 @@ async fn list(
     })))
 }
 
-/// Get one staged import, with its statements and its rows by state.
-#[utoipa::path(get, path = "/imports/{id}", tag = "imports", security(("bearer" = [])),
+/// Get one set, with its file's statements and what it has by state.
+#[utoipa::path(get, path = "/staging/{id}", tag = "staging", security(("bearer" = [])),
     params(("id" = Uuid, Path),
            ("If-None-Match" = Option<String>, Header, description = "ETag from your last read: a cheap way to ask whether anything changed")),
-    responses((status = OK, body = Import, headers(("ETag" = String))),
+    responses((status = OK, body = ChangeSet, headers(("ETag" = String))),
               (status = NOT_MODIFIED, description = "Nothing changed since"),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json")))]
 async fn get(
@@ -2064,16 +2184,61 @@ async fn get(
     Ok(respond(StatusCode::OK, &one(&mut db, id).await?))
 }
 
-/// Upload a bank file (OFX, QFX, QBO or CSV; the format is read from the
-/// content). Its rows are staged, each with what it would become, and
-/// suggestions are made: the account of a statement that has none, and every
-/// row's labels. Nothing enters the ledger until the import is
-/// committed.
-#[utoipa::path(post, path = "/imports", tag = "imports", security(("bearer" = [])),
+/// Start a set without a file.
+#[utoipa::path(post, path = "/staging", tag = "staging", security(("bearer" = [])),
+    request_body = NewSet,
+    responses((status = CREATED, body = ChangeSet, headers(("ETag" = String), ("Location" = String))),
+              (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
+async fn start(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Json(req): Json<NewSet>,
+) -> Result<Response, Problem> {
+    let title = valid_title(&req.title)?;
+    let id = Uuid::now_v7();
+    let mut tx = state.pool.begin().await?;
+    let token = principal.actor().map(|t| *t.as_uuid());
+    store::imports::insert_titled(&mut *tx, id, title, token).await?;
+    let created = one(&mut tx, id).await?;
+    audit(
+        &mut tx,
+        principal,
+        Action::Create,
+        "staged_import",
+        id,
+        None,
+        Some(&json!({ "title": title })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(respond_created(&created))
+}
+
+fn valid_title(title: &str) -> Result<&str, Problem> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 200 {
+        return Err(Problem::invalid("title must be 1-200 characters"));
+    }
+    Ok(title)
+}
+
+fn respond_created(set: &ChangeSet) -> Response {
+    let mut res = respond(StatusCode::CREATED, set);
+    if let Ok(loc) = format!("/api/v1/staging/{}", set.id).parse() {
+        res.headers_mut().insert(header::LOCATION, loc);
+    }
+    res
+}
+
+/// Start a set with a bank file (OFX, QFX, QBO or CSV; the format is read
+/// from the content). Its rows are staged, each with what it would become,
+/// and suggestions are made: the account of a statement that has none, and
+/// every row's labels. Nothing enters the ledger until the set is committed.
+#[utoipa::path(post, path = "/staging/files", tag = "staging", security(("bearer" = [])),
     params(UploadParams),
     request_body(content = BankFile, content_type = "application/octet-stream",
                  description = "The file, as is (at most 10 MiB)"),
-    responses((status = CREATED, body = Import, headers(("ETag" = String), ("Location" = String))),
+    responses((status = CREATED, body = ChangeSet, headers(("ETag" = String), ("Location" = String))),
               (status = PAYLOAD_TOO_LARGE, description = "Bigger than 10 MiB"),
               (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
 async fn upload(
@@ -2190,7 +2355,7 @@ async fn upload(
             (Some(own), Some(a)) if own != a => {
                 return Err(another_account(s.account.as_ref()));
             }
-            (None, Some(a)) => Some(agents_word(&mut tx, principal, a).await?),
+            (None, Some(a)) => Some(agents_word(&mut tx, principal, &Created::default(), a).await?),
             _ => None,
         };
         let statement = StatementRow {
@@ -2221,7 +2386,7 @@ async fn upload(
                     .await?;
             }
         }
-        restatus(&mut tx, id, position).await?;
+        restatus(&mut tx, id, position, &HashSet::new()).await?;
         positions.push(position);
     }
     // Labels once every statement is in: each sees the others' rows as
@@ -2229,11 +2394,11 @@ async fn upload(
     for position in positions {
         suggestions::labels(&mut tx, &levels, id, position, false).await?;
     }
-    // The other staged imports' rows now see this one's as potential
+    // The other staged files' rows now see this one's as potential
     // transfer pairs.
     let others = staged_statements(&mut tx, Some(id)).await?;
     resuggest(&mut tx, &levels, &others).await?;
-    rematch(&mut tx).await?;
+    rematch(&mut tx, &HashSet::new()).await?;
     let created = one(&mut tx, id).await?;
     audit(
         &mut tx,
@@ -2246,15 +2411,29 @@ async fn upload(
     )
     .await?;
     tx.commit().await?;
-    let mut res = respond(StatusCode::CREATED, &created);
-    if let Ok(loc) = format!("/api/v1/imports/{id}").parse() {
-        res.headers_mut().insert(header::LOCATION, loc);
-    }
-    Ok(res)
+    Ok(respond_created(&created))
 }
 
-/// The import's rows, in file order.
-#[utoipa::path(get, path = "/imports/{id}/rows", tag = "imports", security(("bearer" = [])),
+/// What the set changes besides its file's rows, in the order it was first
+/// staged.
+#[utoipa::path(get, path = "/staging/{id}/changes", tag = "staging", security(("bearer" = [])),
+    params(("id" = Uuid, Path)),
+    responses((status = OK, body = Vec<StagedChange>),
+              (status = NOT_FOUND, body = Problem, content_type = "application/problem+json")))]
+async fn staged_changes(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<Vec<StagedChange>>, Problem> {
+    let mut db = state.pool.acquire().await?;
+    store::imports::get(&mut *db, id)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    let rows = changes::list(&mut db, id).await?;
+    Ok(axum::Json(changes::shown(&mut db, rows).await?))
+}
+
+/// The rows of the set's file, in file order.
+#[utoipa::path(get, path = "/staging/{id}/rows", tag = "staging", security(("bearer" = [])),
     params(("id" = Uuid, Path), RowParams),
     responses((status = OK, body = Page<StagedRow>),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json")))]
@@ -2296,11 +2475,11 @@ async fn rows(
 /// account; either remembers the file's account number for the account. Its
 /// rows' labels are worked out again, and their suggestions made again
 /// (yours stay).
-#[utoipa::path(patch, path = "/imports/{id}/statements/{position}", tag = "imports", security(("bearer" = [])),
+#[utoipa::path(patch, path = "/staging/{id}/statements/{position}", tag = "staging", security(("bearer" = [])),
     params(("id" = Uuid, Path), ("position" = i16, Path),
            ("If-Match" = String, Header, description = "ETag from your last read")),
     request_body = StatementUpdate,
-    responses((status = OK, body = Import, headers(("ETag" = String))),
+    responses((status = OK, body = ChangeSet, headers(("ETag" = String))),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
               (status = CONFLICT, description = "The number belongs to another account", body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json"),
@@ -2313,13 +2492,48 @@ async fn set_statement(
     Json(req): Json<StatementUpdate>,
 ) -> Result<Response, Problem> {
     let mut tx = state.pool.begin().await?;
-    let current = store::imports::lock(&mut *tx, id)
+    lock(&mut tx, id, version).await?;
+    let set = edit_statement(&mut tx, &state, principal, id, position, req).await?;
+    rematch(&mut tx, &HashSet::new()).await?;
+    store::imports::touch(&mut *tx, id).await?;
+    let after = one(&mut tx, id).await?;
+    audit(
+        &mut tx,
+        principal,
+        Action::Update,
+        "staged_import",
+        id,
+        None,
+        Some(&set),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(respond(StatusCode::OK, &after))
+}
+
+/// Locks a set, if it's still as the client read it.
+async fn lock(db: &mut PgConnection, id: Uuid, version: i64) -> Result<(), Problem> {
+    let current = store::imports::lock(&mut *db, id)
         .await?
         .ok_or_else(Problem::not_found)?;
-    if current != version {
-        return Err(Problem::stale());
+    if current == version {
+        Ok(())
+    } else {
+        Err(Problem::stale())
     }
-    let (_, statement) = store::imports::statements(&mut *tx, &[id])
+}
+
+/// Sets a statement's account in a locked set, and works its rows out again,
+/// all but their transfer pairs. Returns what it set, for the audit log.
+async fn edit_statement(
+    db: &mut PgConnection,
+    state: &AppState,
+    principal: Principal,
+    id: Uuid,
+    position: i16,
+    req: StatementUpdate,
+) -> Result<Value, Problem> {
+    let (_, statement) = store::imports::statements(&mut *db, &[id])
         .await?
         .into_iter()
         .find(|(_, s)| s.position == position)
@@ -2351,63 +2565,49 @@ async fn set_statement(
     if principal.door == Access::Mcp && (confirmed || account.is_none()) {
         return Err(Problem::invalid("account_id: an agent gives one"));
     }
-    if let Some(a) = account {
-        store::accounts::get(&mut *tx, a, true)
-            .await?
-            .ok_or_else(|| Problem::invalid("account_id: no such account"))?;
-    }
+    let created = Created::load(db, id).await?;
+    created
+        .require(db, Entity::Account, account, "account_id")
+        .await?;
     // Picked or confirmed: the account's next files resolve by themselves.
     if let (Some(number), Some(a)) = (&statement.account_number, account) {
-        match store::account_numbers::find(&mut *tx, number).await? {
+        match store::account_numbers::find(&mut *db, number).await? {
             Some(n) if n.account_id == a => {}
             Some(_) => {
                 return Err(Problem::conflict(format!(
                     "{number} belongs to another account: change it on the account first"
                 )));
             }
-            None if principal.door == Access::Mcp => {}
-            None => remember(&mut tx, a, number).await?,
+            // One the set creates gets it on commit.
+            None if principal.door == Access::Mcp || created.creates(Entity::Account, a) => {}
+            None => remember(db, a, number).await?,
         }
     }
     match account {
         // An agent's word is a suggestion, unless it agrees with a person's.
         Some(a) if principal.door == Access::Mcp => {
             if statement.account_id != account {
-                let word = agents_word(&mut tx, principal, a).await?;
-                store::imports::set_account_suggestion(&mut *tx, id, position, Some(&word)).await?;
-                store::imports::set_account(&mut *tx, id, position, None, false).await?;
+                let word = agents_word(db, principal, &created, a).await?;
+                store::imports::set_account_suggestion(&mut *db, id, position, Some(&word)).await?;
+                store::imports::set_account(&mut *db, id, position, None, false).await?;
             }
         }
-        _ => store::imports::set_account(&mut *tx, id, position, account, confirmed).await?,
+        _ => store::imports::set_account(&mut *db, id, position, account, confirmed).await?,
     }
-    restatus(&mut tx, id, position).await?;
+    restatus(db, id, position, &HashSet::new()).await?;
     // The account is context for the rows' labels.
-    let levels = state.suggestions.levels(&mut tx).await?;
-    suggestions::labels(&mut tx, &levels, id, position, false).await?;
-    rematch(&mut tx).await?;
-    store::imports::touch(&mut *tx, id).await?;
-    let after = one(&mut tx, id).await?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Update,
-        "staged_import",
-        id,
-        None,
-        Some(&json!({ "statement": position, "account_id": account, "confirmed": confirmed })),
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(respond(StatusCode::OK, &after))
+    let levels = state.suggestions.levels(db).await?;
+    suggestions::labels(db, &levels, id, position, false).await?;
+    Ok(json!({ "statement": position, "account_id": account, "confirmed": confirmed }))
 }
 
-/// Work an import out again without uploading it again: its rows' labels
+/// Work a set out again: its other changes, its rows' labels
 /// against the ledger, the suggestions that aren't confident (the
 /// statement's account, then each row's labels; yours and confident ones
-/// stay) and transfer pairs across every staged import.
-#[utoipa::path(post, path = "/imports/{id}/refresh", tag = "imports", security(("bearer" = [])),
+/// stay) and transfer pairs across every staged file.
+#[utoipa::path(post, path = "/staging/{id}/refresh", tag = "staging", security(("bearer" = [])),
     params(("id" = Uuid, Path), ("If-Match" = String, Header, description = "ETag from your last read")),
-    responses((status = OK, body = Import, headers(("ETag" = String))),
+    responses((status = OK, body = ChangeSet, headers(("ETag" = String))),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json")))]
 async fn refresh(
@@ -2417,12 +2617,7 @@ async fn refresh(
     IfMatch(version): IfMatch,
 ) -> Result<Response, Problem> {
     let mut tx = state.pool.begin().await?;
-    let current = store::imports::lock(&mut *tx, id)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if current != version {
-        return Err(Problem::stale());
-    }
+    lock(&mut tx, id, version).await?;
     let import = store::imports::get(&mut *tx, id)
         .await?
         .ok_or_else(Problem::not_found)?;
@@ -2435,11 +2630,12 @@ async fn refresh(
         {
             suggestions::account(&mut tx, &levels, id, import.file_name.as_deref(), s).await?;
         }
-        restatus(&mut tx, id, s.position).await?;
+        restatus(&mut tx, id, s.position, &HashSet::new()).await?;
     }
     let positions: Vec<(Uuid, i16)> = statements.iter().map(|(_, s)| (id, s.position)).collect();
     resuggest(&mut tx, &levels, &positions).await?;
-    rematch(&mut tx).await?;
+    rematch(&mut tx, &HashSet::new()).await?;
+    changes::check(&mut tx, principal, id, state.today(), &HashSet::new()).await?;
     store::imports::touch(&mut *tx, id).await?;
     let after = one(&mut tx, id).await?;
     audit(
@@ -2456,8 +2652,8 @@ async fn refresh(
     Ok(respond(StatusCode::OK, &after))
 }
 
-/// Discard a staged import: nothing of it enters the ledger.
-#[utoipa::path(delete, path = "/imports/{id}", tag = "imports", security(("bearer" = [])),
+/// Discard a set: nothing of it enters the ledger.
+#[utoipa::path(delete, path = "/staging/{id}", tag = "staging", security(("bearer" = [])),
     params(("id" = Uuid, Path), ("If-Match" = String, Header, description = "ETag from your last read")),
     responses((status = NO_CONTENT),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
@@ -2469,15 +2665,10 @@ async fn discard(
     IfMatch(version): IfMatch,
 ) -> Result<StatusCode, Problem> {
     let mut tx = state.pool.begin().await?;
-    let current = store::imports::lock(&mut *tx, id)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if current != version {
-        return Err(Problem::stale());
-    }
+    lock(&mut tx, id, version).await?;
     store::imports::delete(&mut *tx, id).await?;
     // Its rows' transfer pairs in other imports are gone.
-    rematch(&mut tx).await?;
+    rematch(&mut tx, &HashSet::new()).await?;
     audit::<serde_json::Value>(
         &mut tx,
         principal,
@@ -2494,7 +2685,7 @@ async fn discard(
 
 /// Choose what committing does with a row, and label the transaction it
 /// will become.
-#[utoipa::path(patch, path = "/imports/{id}/rows/{statement}/{position}", tag = "imports", security(("bearer" = [])),
+#[utoipa::path(patch, path = "/staging/{id}/rows/{statement}/{position}", tag = "staging", security(("bearer" = [])),
     params(("id" = Uuid, Path), ("statement" = i16, Path), ("position" = i32, Path),
            ("If-Match" = String, Header, description = "The import's ETag from your last read")),
     request_body = RowUpdate,
@@ -2510,12 +2701,7 @@ async fn set_row(
     Json(req): Json<RowUpdate>,
 ) -> Result<Response, Problem> {
     let mut tx = state.pool.begin().await?;
-    let current = store::imports::lock(&mut *tx, id)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if current != version {
-        return Err(Problem::stale());
-    }
+    lock(&mut tx, id, version).await?;
     let agent = agent(&mut tx, principal).await?;
     edit_row(&mut tx, id, (statement, position), req, agent).await?;
     store::imports::touch(&mut *tx, id).await?;
@@ -2541,48 +2727,80 @@ async fn set_row(
     Ok((StatusCode::OK, etag(version), axum::Json(row)).into_response())
 }
 
-/// Change several rows together, all or none, as [`set_row`] does one.
-#[utoipa::path(patch, path = "/imports/{id}/rows", tag = "imports", security(("bearer" = [])),
+/// Change a set: its title, its changes, its file's accounts and rows; all
+/// or nothing. What every change will be is worked out again, and one edited
+/// here has to work.
+#[utoipa::path(patch, path = "/staging/{id}", tag = "staging", security(("bearer" = [])),
     params(("id" = Uuid, Path),
-           ("If-Match" = String, Header, description = "The import's ETag from your last read")),
-    request_body = RowsUpdate,
-    responses((status = OK, body = Import, headers(("ETag" = String))),
+           ("If-Match" = String, Header, description = "ETag from your last read")),
+    request_body = SetUpdate,
+    responses((status = OK, body = ChangeSet, headers(("ETag" = String))),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
+              (status = CONFLICT, description = "A change the API would refuse too", body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json"),
               (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
-async fn set_rows(
+async fn edit(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
     Path(id): Path<Uuid>,
     IfMatch(version): IfMatch,
-    Json(req): Json<RowsUpdate>,
+    Json(req): Json<SetUpdate>,
 ) -> Result<Response, Problem> {
     if req.rows.len() > MAX_ROWS {
         return Err(Problem::invalid(format!("rows: at most {MAX_ROWS}")));
     }
-    let mut tx = state.pool.begin().await?;
-    let current = store::imports::lock(&mut *tx, id)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if current != version {
-        return Err(Problem::stale());
+    if req.changes.len() > changes::MAX_CHANGES {
+        return Err(Problem::invalid(format!(
+            "changes: at most {}",
+            changes::MAX_CHANGES
+        )));
     }
+    let mut tx = state.pool.begin().await?;
+    lock(&mut tx, id, version).await?;
     let agent = agent(&mut tx, principal).await?;
-    let changed: HashSet<(i16, i32)> = req.rows.iter().map(|r| (r.statement, r.position)).collect();
-    for r in req.rows {
-        let at = (r.statement, r.position);
-        edit_row(&mut tx, id, at, r.set, agent)
-            .await
-            .map_err(at_row(at))?;
+    let mut done = serde_json::Map::new();
+    if let Some(title) = &req.title {
+        let title = valid_title(title)?;
+        store::imports::set_title(&mut *tx, id, title).await?;
+        done.insert("title".to_owned(), title.into());
+    }
+    if !req.changes.is_empty() {
+        let touched = req.changes.iter().map(ChangeEdit::key).collect();
+        let about = req.changes.iter().map(ChangeEdit::about).collect();
+        done.insert("changes".to_owned(), Value::Array(about));
+        for e in req.changes {
+            changes::edit(&mut tx, id, e, agent).await?;
+        }
+        changes::check(&mut tx, principal, id, state.today(), &touched).await?;
+    }
+    if !req.statements.is_empty() {
+        let mut set = Vec::new();
+        for s in req.statements {
+            let one = edit_statement(&mut tx, &state, principal, id, s.position, s.set).await?;
+            set.push(one);
+        }
+        rematch(&mut tx, &HashSet::new()).await?;
+        done.insert("statements".to_owned(), set.into());
+    }
+    if !req.rows.is_empty() {
+        let changed: HashSet<(i16, i32)> =
+            req.rows.iter().map(|r| (r.statement, r.position)).collect();
+        for r in req.rows {
+            let at = (r.statement, r.position);
+            edit_row(&mut tx, id, at, r.set, agent)
+                .await
+                .map_err(at_row(at))?;
+        }
+        let rows = store::imports::rows(&mut *tx, id, None, None, None, i64::MAX)
+            .await?
+            .into_iter()
+            .filter(|r| changed.contains(&(r.statement, r.position)))
+            .collect();
+        let rows = shown(&mut tx, id, rows).await?;
+        done.insert("rows".to_owned(), json!(rows));
     }
     store::imports::touch(&mut *tx, id).await?;
     let after = one(&mut tx, id).await?;
-    let rows = store::imports::rows(&mut *tx, id, None, None, None, i64::MAX)
-        .await?
-        .into_iter()
-        .filter(|r| changed.contains(&(r.statement, r.position)))
-        .collect();
-    let rows = shown(&mut tx, id, rows).await?;
     audit(
         &mut tx,
         principal,
@@ -2590,7 +2808,7 @@ async fn set_rows(
         "staged_import",
         id,
         None,
-        Some(&json!({ "rows": rows })),
+        Some(&Value::Object(done)),
     )
     .await?;
     tx.commit().await?;
@@ -2625,6 +2843,24 @@ async fn edit_row(
 ) -> Result<(), Problem> {
     if agent.is_some() && req.confirmed.is_some() {
         return Err(Problem::invalid("confirmed: only a person confirms"));
+    }
+    if agent.is_some() && req.set_description.is_some() {
+        return Err(Problem::invalid(
+            "set_description: what the bank file says can't be changed",
+        ));
+    }
+    let created = Created::load(tx, id).await?;
+    for (entity, id, what) in [
+        (Entity::Counterparty, req.counterparty_id, "counterparty_id"),
+        (
+            Entity::Account,
+            req.transfer_account_id,
+            "transfer_account_id",
+        ),
+        (Entity::Category, req.category_id, "category_id"),
+        (Entity::Party, req.purpose_id, "purpose_id"),
+    ] {
+        created.require(tx, entity, id.flatten(), what).await?;
     }
     let fields: Vec<&str> = req.fields().into_iter().map(RowField::as_str).collect();
     let mut row = row_at(tx, id, statement, position).await?;
@@ -2672,9 +2908,6 @@ async fn edit_row(
         }
         (Some(c), _) => Some((c, None)),
         (None, Some(Some(a))) => {
-            store::accounts::get(&mut *tx, a, false)
-                .await?
-                .ok_or_else(|| Problem::invalid("transfer_account_id: no such account"))?;
             let (_, s) = store::imports::statements(&mut *tx, &[id])
                 .await?
                 .into_iter()
@@ -2745,7 +2978,7 @@ async fn edit_row(
     // Split or not, checked against the row as it is now.
     let was_split = !parts(&split_rows(tx, id).await?, &row).is_empty();
     let parts = match req.splits {
-        Some(Some(v)) if !v.is_empty() => Some(split_parts(tx, id, &row, v).await?),
+        Some(Some(v)) if !v.is_empty() => Some(split_parts(tx, id, &created, &row, v).await?),
         Some(_) => Some(Vec::new()),
         None => None,
     };
@@ -2817,7 +3050,7 @@ async fn edit_row(
         .iter()
         .any(|f| matches!(*f, "decision" | "counterparty" | "splits"))
     {
-        rematch(tx).await?;
+        rematch(tx, &HashSet::new()).await?;
     }
     if merge && let Some(k) = other {
         // Paired now, which starts the pair over at its default: added as
@@ -2838,15 +3071,15 @@ async fn edit_row(
     Ok(())
 }
 
-/// Confirm rows, or untick them: what a ticked row
-/// takes counts as yours, so an import whose rows you ticked is ready to
-/// commit. A row that's incomplete or omitted isn't ticked. Each tick
-/// goes by itself when its row changes under it.
-#[utoipa::path(post, path = "/imports/{id}/confirm", tag = "imports", security(("bearer" = [])),
+/// Confirm rows and other changes, or untick them: what's ticked counts as
+/// yours, so a set you ticked all of is ready to commit. What's incomplete
+/// or omitted isn't ticked. A row's tick goes by itself when the row changes
+/// under it, and a change's when an agent edits it.
+#[utoipa::path(post, path = "/staging/{id}/confirm", tag = "staging", security(("bearer" = [])),
     params(("id" = Uuid, Path),
            ("If-Match" = String, Header, description = "ETag from your last read")),
     request_body = Confirm,
-    responses((status = OK, body = Import, headers(("ETag" = String))),
+    responses((status = OK, body = ChangeSet, headers(("ETag" = String))),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json"),
               (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
@@ -2861,12 +3094,7 @@ async fn confirm(
         return Err(Problem::invalid(format!("rows: at most {MAX_ROWS}")));
     }
     let mut tx = state.pool.begin().await?;
-    let current = store::imports::lock(&mut *tx, id)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if current != version {
-        return Err(Problem::stale());
-    }
+    lock(&mut tx, id, version).await?;
     let wanted: HashSet<(i16, i32)> = req.rows.iter().map(|r| (r.statement, r.position)).collect();
     let rows: Vec<RowRow> = store::imports::rows(&mut *tx, id, None, None, None, i64::MAX)
         .await?
@@ -2887,6 +3115,21 @@ async fn confirm(
     }
     store::imports::set_confirmed(&mut *tx, id, &ticks).await?;
     store::imports::touch(&mut *tx, id).await?;
+    let staged = changes::list(&mut tx, id).await?;
+    for r in &req.changes {
+        let c = staged
+            .iter()
+            .find(|c| c.entity == r.entity.as_str() && c.entity_id == r.id)
+            .ok_or_else(|| Problem::invalid("changes: not all of them are this set's"))?;
+        if req.confirmed && (c.omitted || c.problem.is_some()) {
+            continue;
+        }
+        let c = store::staged_changes::ChangeRow {
+            confirmed: req.confirmed,
+            ..c.clone()
+        };
+        store::staged_changes::put(&mut *tx, id, &c).await?;
+    }
     let after = one(&mut tx, id).await?;
     let rows: Vec<(i16, i32)> = ticks.iter().map(|(at, _)| *at).collect();
     audit(
@@ -2896,7 +3139,7 @@ async fn confirm(
         "staged_import",
         id,
         None,
-        Some(&json!({ "rows": rows, "confirmed": req.confirmed })),
+        Some(&json!({ "rows": rows, "changes": req.changes, "confirmed": req.confirmed })),
     )
     .await?;
     tx.commit().await?;
@@ -2910,6 +3153,7 @@ async fn confirm(
 async fn split_parts(
     tx: &mut PgConnection,
     id: Uuid,
+    created: &Created,
     row: &RowRow,
     splits: Vec<RowSplit>,
 ) -> Result<Vec<StagedSplit>, Problem> {
@@ -2927,9 +3171,22 @@ async fn split_parts(
         .find(|(_, s)| s.position == row.statement)
         .and_then(|(_, s)| s.effective_account())
         .ok_or_else(|| Problem::invalid("splits: pick the statement's account first"))?;
-    let accounts = suggestions::accounts(tx).await?;
+    let accounts = created.accounts(tx).await?;
     let mut out = Vec::new();
     for (i, p) in (1..).zip(splits) {
+        for (entity, id, what) in [
+            (Entity::Counterparty, p.counterparty_id, "counterparty_id"),
+            (
+                Entity::Account,
+                p.transfer_account_id,
+                "transfer_account_id",
+            ),
+            (Entity::Category, p.category_id, "category_id"),
+            (Entity::Party, p.purpose_id, "purpose_id"),
+        ] {
+            let what = format!("split {i}: {what}");
+            created.require(tx, entity, id, &what).await?;
+        }
         let amount = p.amount.as_decimal();
         if amount <= Decimal::ZERO {
             return Err(Problem::invalid(format!(
@@ -2947,11 +3204,6 @@ async fn split_parts(
                     "split {i}: transfer_account_id is the statement's own account"
                 )));
             }
-            store::accounts::get(&mut *tx, a, false)
-                .await?
-                .ok_or_else(|| {
-                    Problem::invalid(format!("split {i}: transfer_account_id: no such account"))
-                })?;
             if (p.category_id.is_some() || p.purpose_id.is_some())
                 && !suggest::labeled(
                     &accounts,
@@ -3019,21 +3271,22 @@ async fn split_parts(
     Ok(out)
 }
 
-/// Commit the import: all or nothing. Every row's label is worked out again
-/// first; if any changed (the ledger moved on since), nothing is committed
-/// and the import comes back with a 409 to check again. Then each row's
+/// Commit the set: all or nothing. Everything in it is worked out again
+/// first; if any of it changed (the ledger moved on since), nothing is
+/// committed and it's a 409, to check again. Then its changes are made, and
+/// each of its file's rows'
 /// choice is carried out: new transactions go into one `file` import
 /// batch, a transfer pair added as one becomes one transfer, and every row
 /// that's now in the ledger is recorded as imported, so the same row is a
 /// duplicate next time, and what this file says about it is kept with its
 /// transaction (once per file, whatever its name). Each statement's ledger
-/// balance becomes a balance check. The staged import is then gone. Unconfirmed
-/// rows don't stop it; incomplete ones do.
-#[utoipa::path(post, path = "/imports/{id}/commit", tag = "imports", security(("bearer" = [])),
+/// balance becomes a balance check. The set is then gone. What's unconfirmed
+/// doesn't stop it; what's incomplete does.
+#[utoipa::path(post, path = "/staging/{id}/commit", tag = "staging", security(("bearer" = [])),
     params(("id" = Uuid, Path), ("If-Match" = String, Header, description = "ETag from your last read")),
     responses((status = OK, body = Committed),
               (status = NOT_FOUND, body = Problem, content_type = "application/problem+json"),
-              (status = CONFLICT, description = "A statement has no account, a row needs a label, a row's label changed, or a month is closed", body = Problem, content_type = "application/problem+json"),
+              (status = CONFLICT, description = "Something is incomplete, or changed since, or a month is closed", body = Problem, content_type = "application/problem+json"),
               (status = PRECONDITION_FAILED, body = Problem, content_type = "application/problem+json"),
               (status = UNPROCESSABLE_ENTITY, description = "A row breaks a ledger rule", body = Problem, content_type = "application/problem+json")))]
 async fn commit(
@@ -3043,24 +3296,19 @@ async fn commit(
     IfMatch(version): IfMatch,
 ) -> Result<axum::Json<Committed>, Problem> {
     let mut tx = state.pool.begin().await?;
-    let current = store::imports::lock(&mut *tx, id)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if current != version {
-        return Err(Problem::stale());
-    }
+    lock(&mut tx, id, version).await?;
     let committed = carry_out(&mut tx, &state, principal, id).await?;
     tx.commit().await?;
     if committed.is_some() {
         state.backups.ask(Reason::Import);
     }
     committed.map(axum::Json).ok_or_else(|| {
-        Problem::conflict("the ledger changed since the rows were checked: review them again")
+        Problem::conflict("the ledger changed since the set was checked: review it again")
     })
 }
 
-/// Commits a locked import ([`commit`]); `None`, with nothing committed but
-/// its rows worked out again, if any of them changed.
+/// Commits a locked set ([`commit`]); `None`, with nothing committed but it
+/// worked out again, if any of it changed.
 async fn carry_out(
     tx: &mut PgConnection,
     state: &AppState,
@@ -3075,20 +3323,35 @@ async fn carry_out(
         .into_iter()
         .map(|(_, s)| s)
         .collect();
-    if let Some(s) = statements.iter().find(|s| s.effective_account().is_none()) {
+    let staged = changes::list(tx, id).await?;
+    if statements.is_empty() && staged.is_empty() {
+        return Err(Problem::conflict("there's nothing to commit"));
+    }
+    if changes::check(tx, principal, id, state.today(), &HashSet::new()).await? {
+        return worked_out(tx, principal, id).await;
+    }
+    let staged = changes::list(tx, id).await?;
+    if let Some(p) = changes::blocker(&staged) {
+        return Err(p);
+    }
+    let omitted = Created::load(tx, id).await?.omitted;
+    if let Some(s) = statements
+        .iter()
+        .find(|s| s.effective_account().is_none_or(|a| omitted.contains(&a)))
+    {
         return Err(Problem::conflict(format!(
             "statement {} has no account yet",
             s.position
         )));
     }
 
-    // The ledger, or other staged imports, may have moved on since the rows
-    // were checked.
+    // The ledger, or other sets, may have moved on since the rows were
+    // checked. An account this set creates changes nothing for them.
     let seen = store::imports::rows(&mut *tx, id, None, None, None, i64::MAX).await?;
     for s in &statements {
-        restatus(tx, id, s.position).await?;
+        restatus(tx, id, s.position, &HashSet::new()).await?;
     }
-    rematch(tx).await?;
+    rematch(tx, &HashSet::new()).await?;
     let rows = store::imports::rows(&mut *tx, id, None, None, None, i64::MAX).await?;
     let changed = rows.iter().zip(&seen).any(|(now, before)| {
         now.status != before.status
@@ -3097,18 +3360,16 @@ async fn carry_out(
             || conflict_key(now) != conflict_key(before)
     });
     if changed {
-        store::imports::touch(&mut *tx, id).await?;
-        audit(
-            tx,
-            principal,
-            Action::Update,
-            "staged_import",
-            id,
-            None,
-            Some(&json!({ "refresh": true })),
-        )
-        .await?;
-        return Ok(None);
+        return worked_out(tx, principal, id).await;
+    }
+
+    let fresh = changes::carry_out(tx, principal, id, state.today(), Part::Before).await?;
+    for s in &statements {
+        if let (Some(number), Some(a)) = (&s.account_number, s.account_id)
+            && fresh.contains(&a)
+        {
+            remember(tx, a, number).await?;
+        }
     }
 
     // Every row that's added needs each label from you or a suggestion: exactly
@@ -3165,6 +3426,7 @@ async fn carry_out(
                 .and_then(|k| pairs.get(&k))
                 .and_then(|p| p.account_id),
             splits: parts(&splits, r),
+            omitted: &omitted,
         })
     };
     let matcher = matcher_id(tx).await?;
@@ -3193,6 +3455,7 @@ async fn carry_out(
         added: 0,
         transfers: 0,
         omitted: 0,
+        changes: u64::try_from(staged.iter().filter(|c| !c.omitted).count()).unwrap_or(u64::MAX),
         balance_checks: Vec::new(),
     };
     let mut imported = Vec::new();
@@ -3392,7 +3655,7 @@ async fn carry_out(
         seen_in_file.push(ImportedRow {
             account_id: account,
             fingerprint,
-            file_sha256: import.file_sha256.clone(),
+            file_sha256: import.file_sha256.clone().ok_or_else(Problem::internal)?,
             raw: r.raw.clone(),
         });
     }
@@ -3440,32 +3703,53 @@ async fn carry_out(
             );
         }
     }
+    changes::carry_out(tx, principal, id, state.today(), Part::After).await?;
     store::imports::delete(&mut *tx, id).await?;
-    // The ledger changed: other staged imports' rows may now be duplicates,
-    // and their transfer pairs with this one's rows are gone.
-    let levels = state.suggestions.levels(tx).await?;
-    refresh_others(tx, &levels, id).await?;
+    // The ledger changed: other sets' rows may now be duplicates, and their
+    // transfer pairs with this one's rows are gone.
+    refresh_others(tx, state, principal, id).await?;
     audit(
         tx,
         principal,
         Action::Delete,
         "staged_import",
         id,
-        Some(&json!({ "file_name": import.file_name, "committed": true })),
+        Some(&json!({ "title": import.title, "file_name": import.file_name, "committed": true })),
         Some(
             &json!({ "import_batch_id": out.import_batch_id, "added": out.added,
-                      "transfers": out.transfers, "omitted": out.omitted }),
+                      "transfers": out.transfers, "omitted": out.omitted,
+                      "changes": out.changes }),
         ),
     )
     .await?;
     Ok(Some(out))
 }
 
-/// Commit the imports you saw as ready, oldest first, each on its own, as
+/// Records that a set was worked out again and changed, so isn't committed.
+async fn worked_out(
+    tx: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+) -> Result<Option<Committed>, Problem> {
+    store::imports::touch(&mut *tx, id).await?;
+    audit(
+        tx,
+        principal,
+        Action::Update,
+        "staged_import",
+        id,
+        None,
+        Some(&json!({ "refresh": true })),
+    )
+    .await?;
+    Ok(None)
+}
+
+/// Commit the sets you saw as ready, oldest first, each on its own, as
 /// [`commit`] does. Each is checked again just before: one that's gone, no
 /// longer ready (committing another may have changed it), or changed since
 /// is skipped, as is one commit refuses; the others go ahead.
-#[utoipa::path(post, path = "/imports/commit-ready", tag = "imports", security(("bearer" = [])),
+#[utoipa::path(post, path = "/staging/commit-ready", tag = "staging", security(("bearer" = [])),
     request_body = CommitReady,
     responses((status = OK, body = ReadyCommitted)))]
 async fn commit_ready(
@@ -3490,7 +3774,7 @@ async fn commit_ready(
         .filter(|id| !imports.iter().any(|i| i.id == **id))
         .map(|id| ReadyOutcome {
             id: *id,
-            file_name: None,
+            title: None,
             committed: None,
             skipped: Some("it's gone".to_owned()),
         })
@@ -3498,7 +3782,7 @@ async fn commit_ready(
     for i in imports {
         let outcome = |committed: Option<Committed>, skipped: Option<String>| ReadyOutcome {
             id: i.id,
-            file_name: i.file_name.clone(),
+            title: i.title.clone().or_else(|| i.file_name.clone()),
             committed,
             skipped,
         };
@@ -3521,7 +3805,7 @@ async fn commit_ready(
                 tx.commit().await?;
                 results.push(outcome(
                     None,
-                    Some("the ledger changed since its rows were checked".to_owned()),
+                    Some("the ledger changed since it was checked".to_owned()),
                 ));
             }
             Err(p) => {

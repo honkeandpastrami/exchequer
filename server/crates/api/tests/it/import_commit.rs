@@ -1,4 +1,4 @@
-//! Committing staged imports: choices, new transactions, transfers,
+//! Committing staged files: choices, new transactions, transfers,
 //! recorded rows, balance checks, and refusals. Needs `just db-up`.
 
 use crate::common;
@@ -33,7 +33,7 @@ const CSV: &str = "Date,Description,Amount\n\
 03/03/2026,PAYROLL,\"1,500.00\"\n";
 
 async fn upload(pool: &PgPool, h: &H, query: &str, file: &str) -> Response {
-    let r = call(pool, "POST", format!("/api/v1/imports{query}"))
+    let r = call(pool, "POST", format!("/api/v1/staging/files{query}"))
         .token(&h.t)
         .bytes(file.as_bytes().to_vec())
         .send()
@@ -43,12 +43,12 @@ async fn upload(pool: &PgPool, h: &H, query: &str, file: &str) -> Response {
 }
 
 async fn read(pool: &PgPool, h: &H, id: &str) -> Response {
-    h.send(pool, "GET", &format!("/api/v1/imports/{id}"), None)
+    h.send(pool, "GET", &format!("/api/v1/staging/{id}"), None)
         .await
 }
 
 async fn commit(pool: &PgPool, h: &H, id: &str, etag: &str) -> Response {
-    call(pool, "POST", format!("/api/v1/imports/{id}/commit"))
+    call(pool, "POST", format!("/api/v1/staging/{id}/commit"))
         .token(&h.t)
         .if_match(etag)
         .send()
@@ -57,7 +57,7 @@ async fn commit(pool: &PgPool, h: &H, id: &str, etag: &str) -> Response {
 
 async fn rows(pool: &PgPool, h: &H, id: &str) -> Vec<Value> {
     let r = h
-        .send(pool, "GET", &format!("/api/v1/imports/{id}/rows"), None)
+        .send(pool, "GET", &format!("/api/v1/staging/{id}/rows"), None)
         .await;
     r.body["items"].as_array().unwrap().clone()
 }
@@ -67,7 +67,7 @@ async fn set_row(pool: &PgPool, h: &H, id: &str, position: i32, body: Value) -> 
     call(
         pool,
         "PATCH",
-        format!("/api/v1/imports/{id}/rows/0/{position}"),
+        format!("/api/v1/staging/{id}/rows/0/{position}"),
     )
     .token(&h.t)
     .if_match(&etag)
@@ -118,7 +118,7 @@ async fn a_card_statement_becomes_transactions_and_a_balance_check(pool: PgPool)
     assert!(r.body["detail"].as_str().unwrap().contains("no account"));
 
     let etag = read(&pool, &h, &id).await.etag();
-    call(&pool, "PATCH", format!("/api/v1/imports/{id}/statements/0"))
+    call(&pool, "PATCH", format!("/api/v1/staging/{id}/statements/0"))
         .token(&h.t)
         .if_match(&etag)
         .json(json!({ "account_id": h.alex_credit }))
@@ -651,7 +651,7 @@ async fn commit_ready(pool: &PgPool, h: &H, ids: &[&str]) -> Vec<Value> {
         .send(
             pool,
             "POST",
-            "/api/v1/imports/commit-ready",
+            "/api/v1/staging/commit-ready",
             Some(json!({ "ids": ids })),
         )
         .await;
@@ -668,12 +668,13 @@ async fn ready_imports_are_committed_together(pool: PgPool) {
     assert_eq!(
         ready(&card),
         json!({ "state": "incomplete", "no_account": 1, "accounts_unconfirmed": 0, "adds": 0,
-                "rows": { "incomplete": 2, "unconfirmed": 0, "ready": 0, "omitted": 0 } })
+                "rows": { "incomplete": 2, "unconfirmed": 0, "ready": 0, "omitted": 0 },
+                "changes": { "incomplete": 0, "unconfirmed": 0, "ready": 0, "omitted": 0 } })
     );
     let r = call(
         &pool,
         "PATCH",
-        format!("/api/v1/imports/{card_id}/statements/0"),
+        format!("/api/v1/staging/{card_id}/statements/0"),
     )
     .token(&h.t)
     .if_match(&card.etag())
@@ -708,10 +709,7 @@ async fn ready_imports_are_committed_together(pool: PgPool) {
     assert_eq!(of(gone)["skipped"], json!("it's gone"));
     assert_eq!(of(&cash_id)["skipped"], json!("it isn't ready"));
     assert_eq!(
-        (
-            &of(&card_id)["committed"]["added"],
-            &of(&card_id)["file_name"]
-        ),
+        (&of(&card_id)["committed"]["added"], &of(&card_id)["title"]),
         (&json!(2), &json!("march.ofx"))
     );
     assert_eq!(
@@ -743,7 +741,7 @@ async fn a_split_row_becomes_one_transaction_of_its_parts(pool: PgPool) {
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
 
     let etag = read(&pool, &h, &id).await.etag();
-    call(&pool, "PATCH", format!("/api/v1/imports/{id}/statements/0"))
+    call(&pool, "PATCH", format!("/api/v1/staging/{id}/statements/0"))
         .token(&h.t)
         .if_match(&etag)
         .json(json!({ "account_id": h.alex_credit }))
@@ -878,7 +876,7 @@ async fn a_split_row_becomes_one_transaction_of_its_parts(pool: PgPool) {
     call(
         &pool,
         "PATCH",
-        format!("/api/v1/imports/{again}/statements/0"),
+        format!("/api/v1/staging/{again}/statements/0"),
     )
     .token(&h.t)
     .if_match(&etag)

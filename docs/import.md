@@ -23,7 +23,8 @@ what ends up in the ledger. Suggestions are in [`ai.md`](ai.md).
 
 | Term | Meaning |
 |---|---|
-| **Staged import** | One uploaded file on the server, waiting for commit: one or more statements |
+| **Set** | Changes staged on the server, waiting for commit: a file's statements, any other changes, or both |
+| **Change** | One thing a set creates, edits or deletes besides its file's rows: a transaction, an account, a category… |
 | **Statement** | The rows of one account in a file, with that account (or none yet) |
 | **Row** | One bank line, as the file had it, plus what matching and suggestions found |
 | **Label** (of a row) | What matching found: `new`, `duplicate`, `possible_duplicate`, `transfer_pair`, `no_account` |
@@ -32,8 +33,8 @@ what ends up in the ledger. Suggestions are in [`ai.md`](ai.md).
 | **Other side** | A row's counterparty, or one of your accounts when it's a transfer |
 | **State** | A row's colour: `incomplete`, `unconfirmed`, `ready`, `omitted` |
 | **Confirmed** | Your tick on a row: you read what it shows and agree |
-| **Readiness** | How close a staged import is to committing |
-| **Import batch** | The transactions one commit made; undone as one |
+| **Readiness** | How close a set is to committing |
+| **Import batch** | The transactions a committed file made |
 
 ## 6.3 Duplicates
 
@@ -59,7 +60,7 @@ Job: a bank row already in the ledger is never added twice.
 Job: money moving between two of your accounts is one transfer, never an expense plus an
 income.
 
-- A row's **potential transfer matches** are the rows of every staged import in another of
+- A row's **potential transfer matches** are the rows of every staged file in another of
   your accounts, with the opposite amount in the same commodity, within
   [`TRANSFER_DAYS`](../server/crates/suggest/src/params.rs). Every suggestion level sees
   them.
@@ -73,7 +74,7 @@ income.
   certain.
 - A pair added as one transfer settles each row's other side as the other row's account.
 - A row's choice never changes whether it's paired; pairs are worked out again across all
-  staged imports whenever one changes (upload, a statement's account, a row, discard,
+  staged files whenever one changes (upload, a statement's account, a row, discard,
   commit, refresh).
 - When the transfer is already in the ledger (a one-split transfer between this account and
   another of yours, same amount, same way, within `TRANSFER_DAYS`, holding no bank row of
@@ -110,9 +111,12 @@ with.
   ticked. Ticks can be taken back until commit.
 - What an AI agent sets, a statement's account included, is `unconfirmed` until you tick it or
   set it yourself, even on a row it omits or one you had ticked.
-- **Readiness** of a staged import: `incomplete` if a statement or a row is, else
-  `unconfirmed` if one is, else `ready`; with its rows by state and the transactions a commit
-  would add.
+- A change is `omitted` when you omit it, `incomplete` when the books' rules refuse it,
+  `unconfirmed` while an AI agent set it and you haven't ticked it, else `ready`.
+- An AI agent can't change what the bank says of a row (date, amount, description), staged
+  or committed. It can't commit.
+- **Readiness** of a set: `incomplete` if it's empty or anything in it is, else
+  `unconfirmed` if anything is, else `ready`.
 
 ## 6.7 Commit
 
@@ -120,10 +124,11 @@ Job: what review shows becomes ledger transactions, all at once or not at all.
 
 - Commit takes what's on screen: your choices and labels, and defaults and suggestions where
   you made none.
-- Commit is refused while anything is `incomplete`: a statement without an account, or an
-  added row missing a label. With `unconfirmed` left, clients ask once first.
-- Before committing, every label and pair is worked out again; if one changed, nothing is
-  committed and the client reviews again.
+- A set is committed whole: what it creates, then its file's rows, then its edits and
+  deletions. Commit is refused while anything in it is `incomplete`. With `unconfirmed`
+  left, clients ask once first.
+- Before committing, every label, pair and change is worked out again; if one changed,
+  nothing is committed and the client reviews again.
 - Added rows become transactions in one import batch, one split each, or one per part for a
   row split into parts (parts add up to the row's amount, and a split row isn't matched as
   a transfer).
@@ -136,10 +141,10 @@ Job: what review shows becomes ledger transactions, all at once or not at all.
   kept.
 - A closed month or a broken ledger rule refuses the whole commit, naming the
   row.
-- After a commit, every other staged import is worked out again, since the ledger changed.
-- Undoing a batch deletes its transactions and their recorded bank rows. Every transaction
+- After a commit, every other set is worked out again, since the ledger changed.
+- A committed set is undone whole, with its file's recorded bank rows. Every transaction
   has a batch, edits never change it, and one entered by hand is a batch of its own.
-- **Committing several:** each import listed as `ready` is committed on its own, oldest
+- **Committing several:** each set listed as `ready` is committed on its own, oldest
   first, checked again just before its turn; each comes back committed, or skipped with the
   reason (gone, not ready, changed since, refused).
 - An OFX ledger balance is recorded as a balance check on commit.

@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::Principal;
-use crate::common::{audit, delete_error, id_cursor, nullable, valid_name, write_error};
+use crate::common::{Snapshot, audit, delete_error, id_cursor, nullable, valid_name, write_error};
 use crate::conventions::{IfMatch, Page, PageParams, etag};
 use crate::opening_balances::{self, OpeningBalance};
 use crate::problem::{Json, Path, Problem, Query};
@@ -226,6 +226,149 @@ fn respond(status: StatusCode, item: &Account) -> Response {
     (status, etag(item.version), axum::Json(item)).into_response()
 }
 
+/// As the API shows it now, and its version; `None` if there's none.
+pub(crate) async fn snapshot(db: &mut PgConnection, id: Uuid) -> Result<Option<Snapshot>, Problem> {
+    let Some(row) = store::accounts::get(&mut *db, id, false).await? else {
+        return Ok(None);
+    };
+    let item = load(db, row).await?;
+    Snapshot::of(&item, item.version).map(Some)
+}
+
+/// Creates one as `id`, with every check a `POST` makes, and records it.
+pub(crate) async fn create_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    req: NewAccount,
+) -> Result<Account, Problem> {
+    let new = Account {
+        id,
+        name: valid_name(&req.name)?.to_owned(),
+        kind: req.kind,
+        owner_id: req.owner_id,
+        liquid: liquidity(req.kind, req.liquid, req.kind != AccountKind::Brokerage)?,
+        archived: req.archived,
+        credit_limit: req.credit_limit,
+        numbers: Vec::new(),
+        opening_balances: Vec::new(),
+        version: 0,
+    };
+    check_credit_limit(&mut *db, new.kind, new.credit_limit.as_ref()).await?;
+    let saved = store::accounts::upsert(&mut *db, &new.row())
+        .await
+        .map_err(|e| {
+            write_error(e, || {
+                format!("the owner already has an account named {:?}", new.name)
+            })
+        })?;
+    let kind = new.kind.as_str();
+    opening_balances::set(&mut *db, principal, new.id, kind, &req.opening_balances).await?;
+    let item = load(&mut *db, saved).await?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Create,
+        "account",
+        item.id,
+        None,
+        Some(&item),
+    )
+    .await?;
+    Ok(item)
+}
+
+/// Changes `id` from this version, with every check a `PATCH` makes, and
+/// records it.
+pub(crate) async fn update_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    version: i64,
+    req: AccountUpdate,
+) -> Result<Account, Problem> {
+    let before = store::accounts::get(&mut *db, id, true)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    if before.version != version {
+        return Err(Problem::stale());
+    }
+    let before = load(&mut *db, before).await?;
+    let changed = Account {
+        id,
+        numbers: before.numbers.clone(),
+        opening_balances: before.opening_balances.clone(),
+        owner_id: before.owner_id,
+        version: before.version,
+        name: match &req.name {
+            Some(n) => valid_name(n)?.to_owned(),
+            None => before.name.clone(),
+        },
+        kind: req.kind.unwrap_or(before.kind),
+        liquid: liquidity(req.kind.unwrap_or(before.kind), req.liquid, before.liquid)?,
+        archived: req.archived.unwrap_or(before.archived),
+        credit_limit: match req.credit_limit {
+            Some(new) => new,
+            None => before.credit_limit.clone(),
+        },
+    };
+    check_credit_limit(&mut *db, changed.kind, changed.credit_limit.as_ref()).await?;
+    let saved = store::accounts::upsert(&mut *db, &changed.row())
+        .await
+        .map_err(|e| {
+            write_error(e, || {
+                format!("the owner already has an account named {:?}", changed.name)
+            })
+        })?;
+    if let Some(wanted) = &req.opening_balances {
+        opening_balances::set(&mut *db, principal, id, changed.kind.as_str(), wanted).await?;
+    }
+    let after = load(&mut *db, saved).await?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Update,
+        "account",
+        id,
+        Some(&before),
+        Some(&after),
+    )
+    .await?;
+    Ok(after)
+}
+
+/// Deletes `id` at this version, with every check a `DELETE` makes, and
+/// records it.
+pub(crate) async fn delete_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    version: i64,
+) -> Result<(), Problem> {
+    let before = store::accounts::get(&mut *db, id, true)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    if before.version != version {
+        return Err(Problem::stale());
+    }
+    let before = load(&mut *db, before).await?;
+    opening_balances::clear(&mut *db, id).await?;
+    store::accounts::delete(&mut *db, id)
+        .await
+        .map_err(delete_error)?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Delete,
+        "account",
+        id,
+        Some(&before),
+        None,
+    )
+    .await?;
+    Ok(())
+}
+
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewAccount {
@@ -321,40 +464,8 @@ async fn create(
     Extension(principal): Extension<Principal>,
     Json(req): Json<NewAccount>,
 ) -> Result<Response, Problem> {
-    let new = Account {
-        id: Uuid::now_v7(),
-        name: valid_name(&req.name)?.to_owned(),
-        kind: req.kind,
-        owner_id: req.owner_id,
-        liquid: liquidity(req.kind, req.liquid, req.kind != AccountKind::Brokerage)?,
-        archived: req.archived,
-        credit_limit: req.credit_limit,
-        numbers: Vec::new(),
-        opening_balances: Vec::new(),
-        version: 0,
-    };
     let mut tx = state.pool.begin().await?;
-    check_credit_limit(&mut tx, new.kind, new.credit_limit.as_ref()).await?;
-    let saved = store::accounts::upsert(&mut *tx, &new.row())
-        .await
-        .map_err(|e| {
-            write_error(e, || {
-                format!("the owner already has an account named {:?}", new.name)
-            })
-        })?;
-    let kind = new.kind.as_str();
-    opening_balances::set(&mut tx, principal, new.id, kind, &req.opening_balances).await?;
-    let item = load(&mut tx, saved).await?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Create,
-        "account",
-        item.id,
-        None,
-        Some(&item),
-    )
-    .await?;
+    let item = create_in(&mut tx, principal, Uuid::now_v7(), req).await?;
     tx.commit().await?;
     let mut res = respond(StatusCode::CREATED, &item);
     if let Ok(loc) = format!("/api/v1/accounts/{}", item.id).parse() {
@@ -380,53 +491,7 @@ async fn update(
     Json(req): Json<AccountUpdate>,
 ) -> Result<Response, Problem> {
     let mut tx = state.pool.begin().await?;
-    let before = store::accounts::get(&mut *tx, id, true)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if before.version != version {
-        return Err(Problem::stale());
-    }
-    let before = load(&mut tx, before).await?;
-    let changed = Account {
-        id,
-        numbers: before.numbers.clone(),
-        opening_balances: before.opening_balances.clone(),
-        owner_id: before.owner_id,
-        version: before.version,
-        name: match &req.name {
-            Some(n) => valid_name(n)?.to_owned(),
-            None => before.name.clone(),
-        },
-        kind: req.kind.unwrap_or(before.kind),
-        liquid: liquidity(req.kind.unwrap_or(before.kind), req.liquid, before.liquid)?,
-        archived: req.archived.unwrap_or(before.archived),
-        credit_limit: match req.credit_limit {
-            Some(new) => new,
-            None => before.credit_limit.clone(),
-        },
-    };
-    check_credit_limit(&mut tx, changed.kind, changed.credit_limit.as_ref()).await?;
-    let saved = store::accounts::upsert(&mut *tx, &changed.row())
-        .await
-        .map_err(|e| {
-            write_error(e, || {
-                format!("the owner already has an account named {:?}", changed.name)
-            })
-        })?;
-    if let Some(wanted) = &req.opening_balances {
-        opening_balances::set(&mut tx, principal, id, changed.kind.as_str(), wanted).await?;
-    }
-    let after = load(&mut tx, saved).await?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Update,
-        "account",
-        id,
-        Some(&before),
-        Some(&after),
-    )
-    .await?;
+    let after = update_in(&mut tx, principal, id, version, req).await?;
     tx.commit().await?;
     Ok(respond(StatusCode::OK, &after))
 }
@@ -445,27 +510,7 @@ async fn delete(
     IfMatch(version): IfMatch,
 ) -> Result<StatusCode, Problem> {
     let mut tx = state.pool.begin().await?;
-    let before = store::accounts::get(&mut *tx, id, true)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if before.version != version {
-        return Err(Problem::stale());
-    }
-    let before = load(&mut tx, before).await?;
-    opening_balances::clear(&mut tx, id).await?;
-    store::accounts::delete(&mut *tx, id)
-        .await
-        .map_err(delete_error)?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Delete,
-        "account",
-        id,
-        Some(&before),
-        None,
-    )
-    .await?;
+    delete_in(&mut tx, principal, id, version).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

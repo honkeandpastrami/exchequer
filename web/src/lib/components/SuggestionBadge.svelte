@@ -2,7 +2,7 @@
 	import { tick } from 'svelte';
 	import type { Schemas } from '../api/client';
 	import { pixels, rootFont } from '../layout';
-	import { percent, sourceNames, suggesterName } from '../views/imports';
+	import { percent, sourceNames, suggesterName } from '../views/staging';
 
 	// A suggested value's mark: the source's hue, solid when
 	// confident, outlined when not. Its why shows in a bubble next to it, on

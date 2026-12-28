@@ -4,7 +4,7 @@
 	// is also the filter that shows those rows. One row of equal cells, or a
 	// list, by the section's look.
 	import type { Schemas } from '../api/client';
-	import { allRows, stateOrder, states } from '../views/imports';
+	import { allRows, stateOrder, states } from '../views/staging';
 	import Mark from './Mark.svelte';
 	import { look } from './Section.svelte';
 

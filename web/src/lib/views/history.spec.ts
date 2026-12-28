@@ -181,7 +181,7 @@ group('history', () => {
 		expect(rowOf(op([check]), ref)).toMatchObject({ title: 'Sam · Card', amount: [] });
 	});
 
-	it('shows a committed import and what sent it', () => {
+	it('shows a committed set and who started it', () => {
 		const file = change(
 			'delete',
 			'staged_import',
@@ -192,7 +192,7 @@ group('history', () => {
 		const row = rowOf(op([file], { by: 'Sam', uploaded }), ref);
 		expect(row).toMatchObject({
 			title: 'march.csv',
-			noun: 'Import',
+			noun: 'Staging',
 			words: 'Committed',
 			values: [
 				{ name: 'Uploaded by', value: 'Claude Code for Ana', who: uploaded },
@@ -201,6 +201,30 @@ group('history', () => {
 			batch: 'b'
 		});
 		expect(actsText(row)).toMatch(/^by Sam, /);
+	});
+
+	it("lists a committed set's other changes", () => {
+		const set = change(
+			'delete',
+			'staged_import',
+			{ title: 'Camping', committed: true },
+			{ added: 0, changes: 1 }
+		);
+		const tag = change('create', 'tag', undefined, { name: 'camping' });
+		expect(rowOf(op([tag, set], { uploaded: { by: 'Ana' } }), ref)).toMatchObject({
+			title: 'Camping',
+			values: [
+				{ name: 'Started by', value: 'Ana' },
+				{ name: 'Added', value: 'Tag camping' }
+			],
+			batch: undefined
+		});
+		const undid = change('update', 'staged_import', undefined, { title: 'Camping', undone: true });
+		expect(rowOf(op([change('delete', 'tag', { name: 'camping' }), undid]), ref)).toMatchObject({
+			title: 'Camping',
+			words: 'Undone',
+			values: []
+		});
 	});
 
 	it('shows a removed import batch with its transactions', () => {

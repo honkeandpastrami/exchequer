@@ -458,7 +458,7 @@ export interface paths {
 		};
 		/**
 		 * The history: recent operations that deleted something, edited a
-		 *     transaction or an opening balance, or committed an import, newest first,
+		 *     transaction or an opening balance, or committed a staged set, newest first,
 		 *     each with who did it, everything it changed and whether it can be undone.
 		 *     Operations older than the undo window aren't listed.
 		 */
@@ -483,7 +483,8 @@ export interface paths {
 		/**
 		 * Undo an operation: put back everything it deleted (with what went with
 		 *     it, such as a transaction's splits and bank rows) and every transaction
-		 *     or opening balance it edited, as they were. All or nothing; refused if
+		 *     or opening balance it edited, as they were. A committed set is undone
+		 *     whole, what it created and its bank file included. All or nothing; refused if
 		 *     something changed since in a way that would be lost, or if what it put
 		 *     back now breaks a rule (a closed month, something it refers to deleted
 		 *     since). The undo is recorded like any change.
@@ -556,202 +557,6 @@ export interface paths {
 		options?: never;
 		head?: never;
 		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/imports': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** List staged imports, newest first. */
-		get: operations['imports_list'];
-		put?: never;
-		/**
-		 * Upload a bank file (OFX, QFX, QBO or CSV; the format is read from the
-		 *     content). Its rows are staged, each with what it would become, and
-		 *     suggestions are made: the account of a statement that has none, and every
-		 *     row's labels. Nothing enters the ledger until the import is
-		 *     committed.
-		 */
-		post: operations['imports_upload'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/imports/commit-ready': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Commit the imports you saw as ready, oldest first, each on its own, as
-		 *     [`commit`] does. Each is checked again just before: one that's gone, no
-		 *     longer ready (committing another may have changed it), or changed since
-		 *     is skipped, as is one commit refuses; the others go ahead.
-		 */
-		post: operations['imports_commit_ready'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/imports/{id}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Get one staged import, with its statements and its rows by state. */
-		get: operations['imports_get'];
-		put?: never;
-		post?: never;
-		/** Discard a staged import: nothing of it enters the ledger. */
-		delete: operations['imports_discard'];
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/imports/{id}/commit': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Commit the import: all or nothing. Every row's label is worked out again
-		 *     first; if any changed (the ledger moved on since), nothing is committed
-		 *     and the import comes back with a 409 to check again. Then each row's
-		 *     choice is carried out: new transactions go into one `file` import
-		 *     batch, a transfer pair added as one becomes one transfer, and every row
-		 *     that's now in the ledger is recorded as imported, so the same row is a
-		 *     duplicate next time, and what this file says about it is kept with its
-		 *     transaction (once per file, whatever its name). Each statement's ledger
-		 *     balance becomes a balance check. The staged import is then gone. Unconfirmed
-		 *     rows don't stop it; incomplete ones do.
-		 */
-		post: operations['imports_commit'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/imports/{id}/confirm': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Confirm rows, or untick them: what a ticked row
-		 *     takes counts as yours, so an import whose rows you ticked is ready to
-		 *     commit. A row that's incomplete or omitted isn't ticked. Each tick
-		 *     goes by itself when its row changes under it.
-		 */
-		post: operations['imports_confirm'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/imports/{id}/refresh': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Work an import out again without uploading it again: its rows' labels
-		 *     against the ledger, the suggestions that aren't confident (the
-		 *     statement's account, then each row's labels; yours and confident ones
-		 *     stay) and transfer pairs across every staged import.
-		 */
-		post: operations['imports_refresh'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/v1/imports/{id}/rows': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** The import's rows, in file order. */
-		get: operations['imports_rows'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		/** Change several rows together, all or none, as [`set_row`] does one. */
-		patch: operations['imports_set_rows'];
-		trace?: never;
-	};
-	'/api/v1/imports/{id}/rows/{statement}/{position}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		/**
-		 * Choose what committing does with a row, and label the transaction it
-		 *     will become.
-		 */
-		patch: operations['imports_set_row'];
-		trace?: never;
-	};
-	'/api/v1/imports/{id}/statements/{position}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		/**
-		 * Set the account a statement is for, or confirm its suggested
-		 *     account; either remembers the file's account number for the account. Its
-		 *     rows' labels are worked out again, and their suggestions made again
-		 *     (yours stay).
-		 */
-		patch: operations['imports_set_statement'];
 		trace?: never;
 	};
 	'/api/v1/invites': {
@@ -1190,6 +995,243 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/staging': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List the staged sets, newest first. */
+		get: operations['staging_list'];
+		put?: never;
+		/** Start a set without a file. */
+		post: operations['staging_start'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/staging/commit-ready': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Commit the sets you saw as ready, oldest first, each on its own, as
+		 *     [`commit`] does. Each is checked again just before: one that's gone, no
+		 *     longer ready (committing another may have changed it), or changed since
+		 *     is skipped, as is one commit refuses; the others go ahead.
+		 */
+		post: operations['staging_commit_ready'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/staging/files': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Start a set with a bank file (OFX, QFX, QBO or CSV; the format is read
+		 *     from the content). Its rows are staged, each with what it would become,
+		 *     and suggestions are made: the account of a statement that has none, and
+		 *     every row's labels. Nothing enters the ledger until the set is committed.
+		 */
+		post: operations['staging_upload'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/staging/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get one set, with its file's statements and what it has by state. */
+		get: operations['staging_get'];
+		put?: never;
+		post?: never;
+		/** Discard a set: nothing of it enters the ledger. */
+		delete: operations['staging_discard'];
+		options?: never;
+		head?: never;
+		/**
+		 * Change a set: its title, its changes, its file's accounts and rows; all
+		 *     or nothing. What every change will be is worked out again, and one edited
+		 *     here has to work.
+		 */
+		patch: operations['staging_edit'];
+		trace?: never;
+	};
+	'/api/v1/staging/{id}/changes': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * What the set changes besides its file's rows, in the order it was first
+		 *     staged.
+		 */
+		get: operations['staging_staged_changes'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/staging/{id}/commit': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Commit the set: all or nothing. Everything in it is worked out again
+		 *     first; if any of it changed (the ledger moved on since), nothing is
+		 *     committed and it's a 409, to check again. Then its changes are made, and
+		 *     each of its file's rows'
+		 *     choice is carried out: new transactions go into one `file` import
+		 *     batch, a transfer pair added as one becomes one transfer, and every row
+		 *     that's now in the ledger is recorded as imported, so the same row is a
+		 *     duplicate next time, and what this file says about it is kept with its
+		 *     transaction (once per file, whatever its name). Each statement's ledger
+		 *     balance becomes a balance check. The set is then gone. What's unconfirmed
+		 *     doesn't stop it; what's incomplete does.
+		 */
+		post: operations['staging_commit'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/staging/{id}/confirm': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Confirm rows and other changes, or untick them: what's ticked counts as
+		 *     yours, so a set you ticked all of is ready to commit. What's incomplete
+		 *     or omitted isn't ticked. A row's tick goes by itself when the row changes
+		 *     under it, and a change's when an agent edits it.
+		 */
+		post: operations['staging_confirm'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/staging/{id}/refresh': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Work a set out again: its other changes, its rows' labels
+		 *     against the ledger, the suggestions that aren't confident (the
+		 *     statement's account, then each row's labels; yours and confident ones
+		 *     stay) and transfer pairs across every staged file.
+		 */
+		post: operations['staging_refresh'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/staging/{id}/rows': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The rows of the set's file, in file order. */
+		get: operations['staging_rows'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/staging/{id}/rows/{statement}/{position}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/**
+		 * Choose what committing does with a row, and label the transaction it
+		 *     will become.
+		 */
+		patch: operations['staging_set_row'];
+		trace?: never;
+	};
+	'/api/v1/staging/{id}/statements/{position}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/**
+		 * Set the account a statement is for, or confirm its suggested
+		 *     account; either remembers the file's account number for the account. Its
+		 *     rows' labels are worked out again, and their suggestions made again
+		 *     (yours stay).
+		 */
+		patch: operations['staging_set_statement'];
+		trace?: never;
+	};
 	'/api/v1/suggesters/backtest': {
 		parameters: {
 			query?: never;
@@ -1547,6 +1589,11 @@ export interface components {
 			opening_balances?: components['schemas']['OpeningBalance'][] | null;
 		};
 		/**
+		 * @description What a change does.
+		 * @enum {string}
+		 */
+		Action: 'create' | 'update' | 'delete';
+		/**
 		 * @description A balance set or corrected: an operation on one account, not money moved
 		 *     between two parties.
 		 */
@@ -1855,6 +1902,51 @@ export interface components {
 		};
 		/** @enum {string} */
 		ChangeAction: 'create' | 'update' | 'delete';
+		/** @description A change to stage, or to edit in the set. */
+		ChangeEdit: {
+			action?: components['schemas']['EditAction'] | null;
+			/** @description `true` confirms it, `false` unticks it. */
+			confirmed?: boolean | null;
+			entity: components['schemas']['Entity'];
+			/**
+			 * Format: uuid
+			 * @description For a create, a new UUID: the set's other changes and rows can refer
+			 *     to it.
+			 */
+			id: string;
+			/** @description `true` leaves it out of the commit. */
+			omitted?: boolean | null;
+			/**
+			 * @description With `create` and `update`: fields of the API's own request to create
+			 *     or edit one. Those left out stay as staged, or as in the books. A
+			 *     balance check also takes `reconcile`: `true` reconciles it, `false`
+			 *     undoes its reconciliation.
+			 */
+			set?: Record<string, never>;
+		};
+		/** @description A change, by what it changes. */
+		ChangeRef: {
+			entity: components['schemas']['Entity'];
+			/** Format: uuid */
+			id: string;
+		};
+		ChangeSet: components['schemas']['Who'] & {
+			/** Format: date-time */
+			created_at: string;
+			file_name?: string | null;
+			/**
+			 * @description The file's identity: its bytes' SHA-256 (hex), whatever it's called.
+			 *     Absent without a file, as is `format`.
+			 */
+			file_sha256?: string | null;
+			format?: components['schemas']['FileFormat'] | null;
+			/** Format: uuid */
+			id: string;
+			readiness: components['schemas']['Readiness'];
+			statements: components['schemas']['StagedStatement'][];
+			/** @description What it's called; a set with a file may only have the file's name. */
+			title?: string | null;
+		};
 		/**
 		 * @description Where a check stands.
 		 * @enum {string}
@@ -1879,7 +1971,7 @@ export interface components {
 			waiting_since?: string | null;
 		};
 		CommitReady: {
-			/** @description The imports you saw as ready. */
+			/** @description The sets you saw as ready. */
 			ids: string[];
 		};
 		/** @description What a commit did. */
@@ -1894,6 +1986,11 @@ export interface components {
 			 *     the ledger's.
 			 */
 			balance_checks: components['schemas']['BalanceCheck'][];
+			/**
+			 * Format: int64
+			 * @description Its other changes, made.
+			 */
+			changes: number;
 			/**
 			 * Format: uuid
 			 * @description The batch the new transactions are in; absent if there were none.
@@ -1945,13 +2042,15 @@ export interface components {
 		};
 		/** @description Rows to confirm, or untick. */
 		Confirm: {
+			/** @description The other changes. */
+			changes?: components['schemas']['ChangeRef'][];
 			/**
 			 * @description `true` ticks the rows that can be (not those incomplete or
 			 *     omitted; they stay as they are); `false` unticks them all.
 			 */
 			confirmed: boolean;
-			/** @description The rows, as you saw them; at most 500. */
-			rows: components['schemas']['RowRef'][];
+			/** @description The file's rows, as you saw them; at most 500. */
+			rows?: components['schemas']['RowRef'][];
 		};
 		Counterparty: {
 			/** Format: uuid */
@@ -2027,6 +2126,26 @@ export interface components {
 			/** @description What the parent owes the child as stipends this month. */
 			stipend: string;
 		};
+		/**
+		 * @description What to do to a change.
+		 * @enum {string}
+		 */
+		EditAction: 'create' | 'update' | 'delete' | 'discard';
+		/**
+		 * @description What a set can change.
+		 * @enum {string}
+		 */
+		Entity:
+			| 'party'
+			| 'commodity'
+			| 'price'
+			| 'account'
+			| 'category'
+			| 'counterparty'
+			| 'tag'
+			| 'transaction'
+			| 'balance_check'
+			| 'settlement';
 		/**
 		 * @description Where a transaction came from outside Exchequer, such as its ID in the
 		 *     system it was migrated from. Unique per `source`.
@@ -2138,18 +2257,6 @@ export interface components {
 			shared_savings_change: string;
 			/** @description What the household owes each person for the month. */
 			stipends: components['schemas']['PartyAmount'][];
-		};
-		Import: components['schemas']['Who'] & {
-			/** Format: date-time */
-			created_at: string;
-			file_name?: string | null;
-			/** @description The file's identity: its bytes' SHA-256 (hex), whatever it's called. */
-			file_sha256: string;
-			format: components['schemas']['FileFormat'];
-			/** Format: uuid */
-			id: string;
-			readiness: components['schemas']['Readiness'];
-			statements: components['schemas']['StagedStatement'][];
 		};
 		ImportBatch: {
 			/** Format: date-time */
@@ -2449,6 +2556,11 @@ export interface components {
 			/** @example 1.0842 */
 			rate: string;
 		};
+		/** @description A set without a file. */
+		NewSet: {
+			/** @description What it's for, 1-200 characters. */
+			title: string;
+		};
 		NewSplit: {
 			/**
 			 * Format: uuid
@@ -2543,8 +2655,8 @@ export interface components {
 			/** Format: date-time */
 			at: string;
 			/**
-			 * @description In the order they were made. For a committed import, only the
-			 *     `staged_import`: `after` has its import batch, which has what it added.
+			 * @description In the order they were made. A committed set's has the `staged_import`:
+			 *     `after` has its file's import batch, which has what the file added.
 			 */
 			changes: components['schemas']['Change'][];
 			/**
@@ -2671,6 +2783,28 @@ export interface components {
 			next_cursor?: string | null;
 		};
 		/** @description One page of results. */
+		Page_ChangeSet: {
+			items: (components['schemas']['Who'] & {
+				/** Format: date-time */
+				created_at: string;
+				file_name?: string | null;
+				/**
+				 * @description The file's identity: its bytes' SHA-256 (hex), whatever it's called.
+				 *     Absent without a file, as is `format`.
+				 */
+				file_sha256?: string | null;
+				format?: components['schemas']['FileFormat'] | null;
+				/** Format: uuid */
+				id: string;
+				readiness: components['schemas']['Readiness'];
+				statements: components['schemas']['StagedStatement'][];
+				/** @description What it's called; a set with a file may only have the file's name. */
+				title?: string | null;
+			})[];
+			/** @description Pass as `cursor` to get the next page; absent on the last page. */
+			next_cursor?: string | null;
+		};
+		/** @description One page of results. */
 		Page_Commodity: {
 			items: {
 				/** @description `USD`, `EUR`, `VTI`, `BRK.B`… */
@@ -2696,23 +2830,6 @@ export interface components {
 				/** @description `cash` for the built-in Cash, known by this, never by name. */
 				system?: string | null;
 			}[];
-			/** @description Pass as `cursor` to get the next page; absent on the last page. */
-			next_cursor?: string | null;
-		};
-		/** @description One page of results. */
-		Page_Import: {
-			items: (components['schemas']['Who'] & {
-				/** Format: date-time */
-				created_at: string;
-				file_name?: string | null;
-				/** @description The file's identity: its bytes' SHA-256 (hex), whatever it's called. */
-				file_sha256: string;
-				format: components['schemas']['FileFormat'];
-				/** Format: uuid */
-				id: string;
-				readiness: components['schemas']['Readiness'];
-				statements: components['schemas']['StagedStatement'][];
-			})[];
 			/** @description Pass as `cursor` to get the next page; absent on the last page. */
 			next_cursor?: string | null;
 		};
@@ -3003,7 +3120,7 @@ export interface components {
 		QueryResult: {
 			rows: components['schemas']['Row'][];
 		};
-		/** @description How close an import is to committing. */
+		/** @description How close a set is to committing. */
 		Readiness: {
 			/**
 			 * Format: int32
@@ -3017,6 +3134,8 @@ export interface components {
 			 *     transfer is one.
 			 */
 			adds: number;
+			/** @description Its other changes by state. */
+			changes: components['schemas']['StateCounts'];
 			/**
 			 * Format: int32
 			 * @description Statements with no account.
@@ -3028,19 +3147,18 @@ export interface components {
 			 */
 			rows: components['schemas']['StateCounts'];
 			/**
-			 * @description Incomplete if a statement or a row is; else unconfirmed if one is;
-			 *     else ready. Never omitted.
+			 * @description Incomplete if a statement, a row or a change is, or if the set is
+			 *     empty; else unconfirmed if one is; else ready. Never omitted.
 			 */
 			state: components['schemas']['ReviewState'];
 		};
 		ReadyCommitted: {
-			/** @description Oldest import first. */
+			/** @description Oldest first. */
 			results: components['schemas']['ReadyOutcome'][];
 		};
-		/** @description What committing one of the ready imports did. */
+		/** @description What committing one of the ready sets did. */
 		ReadyOutcome: {
 			committed?: components['schemas']['Committed'] | null;
-			file_name?: string | null;
 			/** Format: uuid */
 			id: string;
 			/**
@@ -3048,6 +3166,8 @@ export interface components {
 			 *     checked, or refused.
 			 */
 			skipped?: string | null;
+			/** @description The set's title, else its file's name. */
+			title?: string | null;
 		};
 		/**
 		 * @description The difference the user saw, so a ledger that moved since isn't
@@ -3174,7 +3294,7 @@ export interface components {
 		 */
 		RowField:
 			'decision' | 'description' | 'tags' | 'counterparty' | 'category' | 'purpose' | 'splits';
-		/** @description A staged row of the import. */
+		/** @description A row of the set's file. */
 		RowRef: {
 			/** Format: int32 */
 			position: number;
@@ -3273,11 +3393,6 @@ export interface components {
 			 */
 			transfer_account_id?: string | null;
 		};
-		/** @description Rows to change together. */
-		RowsUpdate: {
-			/** @description At most 500, changed in this order. */
-			rows: components['schemas']['RowChange'][];
-		};
 		/** @description Guesses against what the ledger says. */
 		Score: {
 			/** @description Over all guesses. */
@@ -3373,6 +3488,21 @@ export interface components {
 		 * @enum {string}
 		 */
 		SessionKind: 'browser' | 'cli' | 'script' | 'agent';
+		/**
+		 * @description What to change in a set, all or nothing. What's in one part can refer to
+		 *     what the parts before it create.
+		 */
+		SetUpdate: {
+			/**
+			 * @description Changes to anything but the file's rows: at most 500, made in this
+			 *     order.
+			 */
+			changes?: components['schemas']['ChangeEdit'][];
+			/** @description The file's rows: at most 500, changed in this order. */
+			rows?: components['schemas']['RowChange'][];
+			statements?: components['schemas']['StatementChange'][];
+			title?: string | null;
+		};
 		/** @description A month's parameters and state. */
 		Settlement: {
 			closed: boolean;
@@ -3431,6 +3561,33 @@ export interface components {
 			position: number;
 			/** Format: uuid */
 			transaction_id: string;
+		};
+		/** @description One thing the set changes, besides its file's rows. */
+		StagedChange: {
+			action: components['schemas']['Action'];
+			/** @description As it will be; absent for a delete. */
+			after?: Record<string, never> | null;
+			agent?: components['schemas']['Suggester'] | null;
+			/** @description As it was in the books when this was staged; absent for a create. */
+			before?: Record<string, never> | null;
+			confirmed: boolean;
+			entity: components['schemas']['Entity'];
+			/**
+			 * Format: uuid
+			 * @description What it changes; for a create, what the new one's ID will be.
+			 */
+			id: string;
+			/** @description Left out: committing doesn't make it. */
+			omitted: boolean;
+			/** @description Why it can't be committed. */
+			problem?: string | null;
+			/** @description The body of the API request that makes it; absent for a delete. */
+			set?: Record<string, never> | null;
+			/**
+			 * @description Its colour. Incomplete: it can't be committed (`problem`).
+			 *     Unconfirmed: an AI agent set it.
+			 */
+			state: components['schemas']['ReviewState'];
 		};
 		StagedRow: {
 			agent_edits?: components['schemas']['AgentEdits'] | null;
@@ -3588,6 +3745,12 @@ export interface components {
 			params_from?: string | null;
 			/** @description Splits left out because they have no value in USD. */
 			unpriced: components['schemas']['Unpriced'][];
+		};
+		/** @description One of the file's statements, and what to change on it. */
+		StatementChange: {
+			/** Format: int32 */
+			position: number;
+			set: components['schemas']['StatementUpdate'];
 		};
 		/** @enum {string} */
 		StatementKind: 'bank' | 'credit_card';
@@ -5808,577 +5971,6 @@ export interface operations {
 			};
 		};
 	};
-	imports_list: {
-		parameters: {
-			query?: {
-				/** @description Items per page (default 100, max 500). */
-				limit?: number;
-				/** @description `next_cursor` from the previous page. Opaque. */
-				cursor?: string;
-			};
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Page_Import'];
-				};
-			};
-		};
-	};
-	imports_upload: {
-		parameters: {
-			query?: {
-				/**
-				 * @description The account the file is for, if the client knows: used when the file
-				 *     names none (a CSV) or a number no account has. Without it, such a
-				 *     statement waits for its account in review. Refused for a file with
-				 *     several statements. From an AI agent, it's a suggestion to confirm.
-				 */
-				account_id?: string;
-				/** @description The file's name, to recognize the import by. */
-				file_name?: string;
-			};
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** @description The file, as is (at most 10 MiB) */
-		requestBody: {
-			content: {
-				'application/octet-stream': components['schemas']['BankFile'];
-			};
-		};
-		responses: {
-			/** @description Created */
-			201: {
-				headers: {
-					ETag?: string;
-					Location?: string;
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Import'];
-				};
-			};
-			/** @description Bigger than 10 MiB */
-			413: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description Unprocessable Entity */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	imports_commit_ready: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['CommitReady'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ReadyCommitted'];
-				};
-			};
-		};
-	};
-	imports_get: {
-		parameters: {
-			query?: never;
-			header?: {
-				/** @description ETag from your last read: a cheap way to ask whether anything changed */
-				'If-None-Match'?: string | null;
-			};
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					ETag?: string;
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Import'];
-				};
-			};
-			/** @description Nothing changed since */
-			304: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	imports_discard: {
-		parameters: {
-			query?: never;
-			header: {
-				/** @description ETag from your last read */
-				'If-Match': string;
-			};
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description No Content */
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Precondition Failed */
-			412: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	imports_commit: {
-		parameters: {
-			query?: never;
-			header: {
-				/** @description ETag from your last read */
-				'If-Match': string;
-			};
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Committed'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description A statement has no account, a row needs a label, a row's label changed, or a month is closed */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Precondition Failed */
-			412: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description A row breaks a ledger rule */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	imports_confirm: {
-		parameters: {
-			query?: never;
-			header: {
-				/** @description ETag from your last read */
-				'If-Match': string;
-			};
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['Confirm'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					ETag?: string;
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Import'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Precondition Failed */
-			412: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Unprocessable Entity */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	imports_refresh: {
-		parameters: {
-			query?: never;
-			header: {
-				/** @description ETag from your last read */
-				'If-Match': string;
-			};
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					ETag?: string;
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Import'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Precondition Failed */
-			412: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	imports_rows: {
-		parameters: {
-			query?: {
-				/** @description Only this statement's rows. */
-				statement?: number;
-				/** @description Only rows with this label. */
-				status?: components['schemas']['RowStatus'];
-				/** @description Items per page (default 100, max 500). */
-				limit?: number;
-				/** @description `next_cursor` from the previous page. Opaque. */
-				cursor?: string;
-			};
-			header?: never;
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Page_StagedRow'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	imports_set_rows: {
-		parameters: {
-			query?: never;
-			header: {
-				/** @description The import's ETag from your last read */
-				'If-Match': string;
-			};
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['RowsUpdate'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					ETag?: string;
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Import'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Precondition Failed */
-			412: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Unprocessable Entity */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	imports_set_row: {
-		parameters: {
-			query?: never;
-			header: {
-				/** @description The import's ETag from your last read */
-				'If-Match': string;
-			};
-			path: {
-				id: string;
-				statement: number;
-				position: number;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['RowUpdate'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					/** @description The import's */
-					ETag?: string;
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['StagedRow'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Precondition Failed */
-			412: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Unprocessable Entity */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
-	imports_set_statement: {
-		parameters: {
-			query?: never;
-			header: {
-				/** @description ETag from your last read */
-				'If-Match': string;
-			};
-			path: {
-				id: string;
-				position: number;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['StatementUpdate'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					ETag?: string;
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Import'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description The number belongs to another account */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Precondition Failed */
-			412: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-			/** @description Unprocessable Entity */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
 	users_create_invite: {
 		parameters: {
 			query?: never;
@@ -7583,6 +7175,652 @@ export interface operations {
 			};
 			/** @description No USD commodity yet */
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	staging_list: {
+		parameters: {
+			query?: {
+				/** @description Items per page (default 100, max 500). */
+				limit?: number;
+				/** @description `next_cursor` from the previous page. Opaque. */
+				cursor?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Page_ChangeSet'];
+				};
+			};
+		};
+	};
+	staging_start: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewSet'];
+			};
+		};
+		responses: {
+			/** @description Created */
+			201: {
+				headers: {
+					ETag?: string;
+					Location?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ChangeSet'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	staging_commit_ready: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CommitReady'];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReadyCommitted'];
+				};
+			};
+		};
+	};
+	staging_upload: {
+		parameters: {
+			query?: {
+				/**
+				 * @description The account the file is for, if the client knows: used when the file
+				 *     names none (a CSV) or a number no account has. Without it, such a
+				 *     statement waits for its account in review. Refused for a file with
+				 *     several statements. From an AI agent, it's a suggestion to confirm.
+				 */
+				account_id?: string;
+				/** @description The file's name, to recognize the import by. */
+				file_name?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description The file, as is (at most 10 MiB) */
+		requestBody: {
+			content: {
+				'application/octet-stream': components['schemas']['BankFile'];
+			};
+		};
+		responses: {
+			/** @description Created */
+			201: {
+				headers: {
+					ETag?: string;
+					Location?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ChangeSet'];
+				};
+			};
+			/** @description Bigger than 10 MiB */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	staging_get: {
+		parameters: {
+			query?: never;
+			header?: {
+				/** @description ETag from your last read: a cheap way to ask whether anything changed */
+				'If-None-Match'?: string | null;
+			};
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					ETag?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ChangeSet'];
+				};
+			};
+			/** @description Nothing changed since */
+			304: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	staging_discard: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description ETag from your last read */
+				'If-Match': string;
+			};
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description No Content */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Precondition Failed */
+			412: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	staging_edit: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description ETag from your last read */
+				'If-Match': string;
+			};
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetUpdate'];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					ETag?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ChangeSet'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description A change the API would refuse too */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Precondition Failed */
+			412: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	staging_staged_changes: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StagedChange'][];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	staging_commit: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description ETag from your last read */
+				'If-Match': string;
+			};
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Committed'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Something is incomplete, or changed since, or a month is closed */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Precondition Failed */
+			412: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description A row breaks a ledger rule */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	staging_confirm: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description ETag from your last read */
+				'If-Match': string;
+			};
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Confirm'];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					ETag?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ChangeSet'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Precondition Failed */
+			412: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	staging_refresh: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description ETag from your last read */
+				'If-Match': string;
+			};
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					ETag?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ChangeSet'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Precondition Failed */
+			412: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	staging_rows: {
+		parameters: {
+			query?: {
+				/** @description Only this statement's rows. */
+				statement?: number;
+				/** @description Only rows with this label. */
+				status?: components['schemas']['RowStatus'];
+				/** @description Items per page (default 100, max 500). */
+				limit?: number;
+				/** @description `next_cursor` from the previous page. Opaque. */
+				cursor?: string;
+			};
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Page_StagedRow'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	staging_set_row: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description The import's ETag from your last read */
+				'If-Match': string;
+			};
+			path: {
+				id: string;
+				statement: number;
+				position: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RowUpdate'];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					/** @description The import's */
+					ETag?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StagedRow'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Precondition Failed */
+			412: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	staging_set_statement: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description ETag from your last read */
+				'If-Match': string;
+			};
+			path: {
+				id: string;
+				position: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StatementUpdate'];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					ETag?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ChangeSet'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description The number belongs to another account */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Precondition Failed */
+			412: {
 				headers: {
 					[name: string]: unknown;
 				};

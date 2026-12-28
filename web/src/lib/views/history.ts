@@ -5,7 +5,7 @@
 
 import type { Schemas } from '../api/client';
 import type { Tone } from '../components/Mark.svelte';
-import { dayName, localDate } from '../dates';
+import { dayName, localDate, monthName } from '../dates';
 import { adjustments } from '../labels';
 import { formatAmount, negate, sum } from '../money';
 import type { Reference } from '../reference';
@@ -16,7 +16,7 @@ type Operation = Schemas['Operation'];
 type Change = Schemas['Change'];
 type Who = Schemas['Who'];
 /** An entity as the API showed it. */
-type Snapshot = Record<string, unknown>;
+export type Snapshot = Record<string, unknown>;
 type Split = Schemas['Split'];
 
 /** One value of a row: `from` → `to` for what an edit changed; or who. */
@@ -54,7 +54,8 @@ const nouns: Record<string, string> = {
 	commodity: 'Commodity',
 	price: 'Price',
 	balance_check: 'Balance check',
-	import_batch: 'Import batch'
+	import_batch: 'Import batch',
+	settlement: 'Settlement'
 };
 export const noun = (entity: string) => nouns[entity] ?? entity.replaceAll('_', ' ');
 
@@ -104,6 +105,8 @@ export function entityLabel(entity: string, s: Snapshot, ref: Reference): string
 			const owner = a ? ref.parties.get(a.owner_id)?.name : undefined;
 			return a ? `${owner ?? '?'} · ${a.name}` : 'Unknown account';
 		}
+		case 'settlement':
+			return monthName(str(s.month));
 		case 'import_batch':
 			return batchName(s as unknown as Schemas['ImportBatch']);
 		default:
@@ -112,7 +115,7 @@ export function entityLabel(entity: string, s: Snapshot, ref: Reference): string
 }
 
 /** A transaction's values as its row shows them: From, To, Category. */
-function facts(t: Snapshot, ref: Reference): Value[] {
+export function facts(t: Snapshot, ref: Reference): Value[] {
 	const a = adjustmentOf(t);
 	if (a) return [{ name: adjustments[a.type], value: legName(a, ref) }];
 	const splits = splitsOf(t);
@@ -183,6 +186,23 @@ function openingChanges(before: Snapshot, after: Snapshot, ref: Reference): Valu
 /** `Mar 2, 2026 – Mar 30, 2026`, or one day. */
 const span = (a: string, b: string) => (a === b ? dayName(a) : `${dayName(a)} – ${dayName(b)}`);
 
+const setTitle = (s: Snapshot) => str(s.title) || str(s.file_name) || 'A file';
+
+/** A committed set's changes named, besides its file's. */
+const LISTED = 10;
+
+const verbs = { create: 'Added', update: 'Edited', delete: 'Deleted' };
+
+/** A change in one line: "Added", "Tag food". */
+function said(x: Change, ref: Reference): Value {
+	const s = snap(x.after ?? x.before);
+	const what = x.entity === 'transaction' ? str(s.description) : entityLabel(x.entity, s, ref);
+	return {
+		name: verbs[x.action],
+		value: `${x.entity === 'transaction' ? 'Transaction' : noun(x.entity)} ${what}`
+	};
+}
+
 /** An operation as a row. */
 export function rowOf(op: Operation, ref: Reference): Row {
 	const c = op.changes;
@@ -193,22 +213,44 @@ export function rowOf(op: Operation, ref: Reference): Row {
 	const acts = { done: act(op), undone: op.undone ? act(op.undone) : undefined };
 	const date = localDate(op.at);
 	const tone = (t: Tone): Tone => (op.undone ? 'off' : t);
-	const file = op.uploaded && c.find((x) => x.entity === 'staged_import');
-	if (file) {
-		const [before, after] = [snap(file.before), snap(file.after)];
+	const undid = c.find((x) => x.entity === 'staged_import' && snap(x.after).undone);
+	if (undid)
 		return {
 			date,
-			title: str(before.file_name) || 'A file',
-			noun: 'Import',
+			title: setTitle(snap(undid.after)),
+			noun: 'Staging',
+			amount: [],
+			tone: tone('ok'),
+			words: 'Undone',
+			...acts,
+			values: []
+		};
+	const set = op.uploaded && c.find((x) => x.entity === 'staged_import');
+	if (set) {
+		const [before, after] = [snap(set.before), snap(set.after)];
+		const others = c.filter((x) => x !== set && x.entity !== 'import_batch');
+		const batch = str(after.import_batch_id) || undefined;
+		return {
+			date,
+			title: setTitle(before),
+			noun: 'Staging',
 			amount: [],
 			tone: tone('ok'),
 			words: 'Committed',
 			...acts,
 			values: [
-				{ name: 'Uploaded by', value: whoText(op.uploaded!), who: op.uploaded! },
-				{ name: 'Transactions', value: `${after.added ?? 0}` }
+				{
+					name: before.file_name ? 'Uploaded by' : 'Started by',
+					value: whoText(op.uploaded!),
+					who: op.uploaded!
+				},
+				...(batch ? [{ name: 'Transactions', value: `${after.added ?? 0}` }] : []),
+				...others.slice(0, LISTED).map((x) => said(x, ref)),
+				...(others.length > LISTED
+					? [{ name: 'And', value: `${others.length - LISTED} more changes` }]
+					: [])
 			],
-			batch: str(after.import_batch_id) || undefined
+			batch
 		};
 	}
 	const deletes = c.filter((x) => x.action === 'delete');
@@ -322,7 +364,6 @@ export function rowOf(op: Operation, ref: Reference): Row {
 		};
 	}
 	// Several things at once, such as a reconciliation's adjustments.
-	const verbs = { create: 'Added', update: 'Edited', delete: 'Deleted' };
 	return {
 		date,
 		title: `${c.length} changes`,
@@ -330,13 +371,6 @@ export function rowOf(op: Operation, ref: Reference): Row {
 		tone: tone(deletes.length ? 'error' : 'open'),
 		words: `Made`,
 		...acts,
-		values: c.map((x) => {
-			const s = snap(x.after ?? x.before);
-			const what = x.entity === 'transaction' ? str(s.description) : entityLabel(x.entity, s, ref);
-			return {
-				name: verbs[x.action],
-				value: `${x.entity === 'transaction' ? 'Transaction' : noun(x.entity)} ${what}`
-			};
-		})
+		values: c.map((x) => said(x, ref))
 	};
 }

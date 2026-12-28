@@ -602,3 +602,74 @@ async fn the_cli_goes_but_not_its_tokens(pool: PgPool) {
     .unwrap();
     assert_eq!(kept, ("migration".into(), "41".into()));
 }
+
+/// What's staged and what was imported before sets (0042) stay as they were,
+/// and a staged row still lets go of what's deleted from the books.
+#[sqlx::test(migrations = false)]
+async fn staged_imports_become_sets(pool: PgPool) {
+    upgrade_to(&pool, 41).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO party (id, name, kind) VALUES
+             ('00000000-0000-0000-0000-000000000001', 'Alex', 'person');
+         INSERT INTO commodity (id, code, kind, precision) VALUES
+             ('00000000-0000-0000-0000-000000000002', 'USD', 'fiat', 2);
+         INSERT INTO account (id, name, kind, owner_id, liquid) VALUES
+             ('00000000-0000-0000-0000-000000000003', 'Checking', 'checking',
+              '00000000-0000-0000-0000-000000000001', true);
+         INSERT INTO category (id, name) VALUES
+             ('00000000-0000-0000-0000-000000000004', 'Pets');
+         INSERT INTO import_batch (id, kind)
+             VALUES ('00000000-0000-0000-0000-000000000006', 'file');
+         INSERT INTO transaction (id, date, description, import_batch_id)
+             VALUES ('00000000-0000-0000-0000-000000000007', '2026-04-01', 'Shop',
+                     '00000000-0000-0000-0000-000000000006');
+         INSERT INTO import_fingerprint (account_id, fingerprint, transaction_id)
+             VALUES ('00000000-0000-0000-0000-000000000003', 'f1',
+                     '00000000-0000-0000-0000-000000000007');
+         INSERT INTO imported_row (account_id, fingerprint, file_sha256, raw)
+             VALUES ('00000000-0000-0000-0000-000000000003', 'f1', repeat('b', 64), '{}');
+         INSERT INTO staged_import (id, file_name, format, file_sha256)
+             VALUES ('00000000-0000-0000-0000-000000000005', 'may.csv', 'csv', repeat('c', 64));
+         INSERT INTO staged_statement (import_id, position, account_id, commodity_id)
+             VALUES ('00000000-0000-0000-0000-000000000005', 0,
+                     '00000000-0000-0000-0000-000000000003',
+                     '00000000-0000-0000-0000-000000000002');
+         INSERT INTO staged_row (import_id, statement, position, date, amount, description,
+                                 fingerprint, raw, status, category_id, chosen)
+             VALUES ('00000000-0000-0000-0000-000000000005', 0, 0, '2026-05-01', -12, 'VET',
+                     'f2', '{}', 'new', '00000000-0000-0000-0000-000000000004',
+                     '{category}');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let row = "SELECT to_jsonb(r) FROM staged_row r";
+    let before: serde_json::Value = sqlx::query_scalar(row).fetch_one(&pool).await.unwrap();
+
+    upgrade_to(&pool, 42).await.unwrap();
+
+    let after: serde_json::Value = sqlx::query_scalar(row).fetch_one(&pool).await.unwrap();
+    assert_eq!(after, before);
+    let (title, name): (Option<String>, String) =
+        sqlx::query_as("SELECT title, file_name FROM staged_import")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((title, name.as_str()), (None, "may.csv"));
+    // It was recorded by no operation there's a record of.
+    let xact: Option<i64> = sqlx::query_scalar("SELECT xact FROM imported_row")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(xact, None);
+
+    sqlx::raw_sql("DELETE FROM category")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let left: Option<uuid::Uuid> = sqlx::query_scalar("SELECT category_id FROM staged_row")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, None);
+}

@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { all, api, ok, type Schemas } from '#lib/api/client.ts';
-	import CommittedImport from '#lib/components/CommittedImport.svelte';
+	import Committed from '#lib/components/Committed.svelte';
 	import Failure from '#lib/components/Failure.svelte';
 	import Mark from '#lib/components/Mark.svelte';
 	import NoValue from '#lib/components/NoValue.svelte';
@@ -13,29 +13,27 @@
 	import { stampName } from '#lib/dates.ts';
 	import { accountLabel } from '#lib/names.ts';
 	import { reference, type Reference } from '#lib/reference.ts';
-	import { states, unconfirmedQuestion } from '#lib/views/imports.ts';
+	import { allRows, setName, states, unconfirmedQuestion } from '#lib/views/staging.ts';
 
 	let ref: Reference | null = $state(null);
-	let staged: Schemas['Import'][] | null = $state(null);
+	let staged: Schemas['ChangeSet'][] | null = $state(null);
 	let failures: { file: string; error: unknown }[] = $state([]);
 	let failure: unknown = $state(null);
 	let busy = $state(false);
 	let input: HTMLInputElement | undefined = $state();
-	/** What the last commit did, per file. */
+	/** What the last commit did, per set. */
 	let outcomes: { name: string; committed?: Schemas['Committed']; skipped?: string }[] = $state([]);
 	let committing = $state(false);
-	/** The import whose Commit asks about what's unconfirmed. */
+	/** The set whose Commit asks about what's unconfirmed. */
 	let asking: string | null = $state(null);
 
 	const ready = $derived.by(() => staged?.filter((i) => i.readiness.state === 'ready') ?? []);
-	const name = (i: { file_name?: string | null; format?: string }) =>
-		i.file_name ?? (i.format ? `${i.format.toUpperCase()} file` : 'A file');
 
 	async function load() {
 		try {
 			[ref, staged] = await Promise.all([
 				reference(),
-				all((query) => api.GET('/api/v1/imports', { params: { query } }))
+				all((query) => api.GET('/api/v1/staging', { params: { query } }))
 			]);
 		} catch (e) {
 			failure = e;
@@ -52,7 +50,7 @@
 		for (const f of files) {
 			try {
 				const imp = ok(
-					await api.POST('/api/v1/imports', {
+					await api.POST('/api/v1/staging/files', {
 						params: { query: { file_name: f.name } },
 						body: f as unknown as string,
 						bodySerializer: (b) => b,
@@ -68,22 +66,22 @@
 		if (input) input.value = '';
 		// One file: straight to its review.
 		if (added.length === 1 && files.length === 1) {
-			await goto(resolve('/imports/[id]', { id: added[0] }));
+			await goto(resolve('/staging/[id]', { id: added[0] }));
 			return;
 		}
 		await load();
 	}
 
-	/** One import, as it is now; the server refuses it if it's incomplete since. */
-	async function commitOne(imp: Schemas['Import']) {
+	/** One set, as it is now; the server refuses it if it's incomplete since. */
+	async function commitOne(imp: Schemas['ChangeSet']) {
 		committing = true;
 		asking = null;
 		outcomes = [];
 		failure = null;
 		try {
-			const r = await api.GET('/api/v1/imports/{id}', { params: { path: { id: imp.id } } });
+			const r = await api.GET('/api/v1/staging/{id}', { params: { path: { id: imp.id } } });
 			ok(r);
-			const c = await api.POST('/api/v1/imports/{id}/commit', {
+			const c = await api.POST('/api/v1/staging/{id}/commit', {
 				params: {
 					path: { id: imp.id },
 					header: { 'If-Match': r.response.headers.get('etag') ?? '' }
@@ -91,8 +89,8 @@
 			});
 			outcomes = [
 				c.data
-					? { name: name(imp), committed: c.data }
-					: { name: name(imp), skipped: c.error?.detail ?? c.error?.title ?? 'refused' }
+					? { name: setName(imp), committed: c.data }
+					: { name: setName(imp), skipped: c.error?.detail ?? c.error?.title ?? 'refused' }
 			];
 		} catch (e) {
 			failure = e;
@@ -102,7 +100,7 @@
 	}
 
 	/** Commit; with anything unconfirmed left, ask once first. */
-	function tryCommit(imp: Schemas['Import']) {
+	function tryCommit(imp: Schemas['ChangeSet']) {
 		if (unconfirmedQuestion(imp.readiness)) asking = imp.id;
 		else commitOne(imp);
 	}
@@ -114,12 +112,12 @@
 		failure = null;
 		try {
 			const r = ok(
-				await api.POST('/api/v1/imports/commit-ready', {
+				await api.POST('/api/v1/staging/commit-ready', {
 					body: { ids: ready.map((i) => i.id) }
 				})
 			);
 			outcomes = r.results.map((o) => ({
-				name: name(o),
+				name: setName(o),
 				committed: o.committed ?? undefined,
 				skipped: o.skipped ?? undefined
 			}));
@@ -129,11 +127,9 @@
 		committing = false;
 		await load();
 	}
-
-	const several = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 </script>
 
-<h1>Imports</h1>
+<h1>Staging</h1>
 
 <div class="top">
 	<Button choice disabled={busy}>
@@ -148,7 +144,7 @@
 		/>
 	</Button>
 	<Button disabled={committing || busy || ready.length === 0} onclick={commitReady}>
-		Commit {several(ready.length, 'ready import', 'ready imports')}
+		Commit {ready.length} ready
 	</Button>
 </div>
 
@@ -161,7 +157,7 @@
 	{#each outcomes as o, k (k)}
 		<h2 class="file">{o.name}</h2>
 		{#if o.committed}
-			<CommittedImport committed={o.committed} {ref} />
+			<Committed committed={o.committed} {ref} />
 		{:else}
 			<p class="notice" role="status">Not committed: {o.skipped}</p>
 		{/if}
@@ -170,7 +166,7 @@
 
 {#if ref && staged}
 	{@const r = ref}
-	<Section label="Staged imports">
+	<Section label="Staged">
 		{#snippet children(look)}
 			{#each staged as imp (imp.id)}
 				{@const st = imp.readiness.state}
@@ -178,35 +174,42 @@
 					<div class="head">
 						<span class="title">
 							<Mark tone={states[st].tone} label={states[st].label} quiet />
-							{name(imp)}
+							{setName(imp)}
 						</span>
-						<a class="go" href={resolve('/imports/[id]', { id: imp.id })}>Review ▸</a>
+						<a class="go" href={resolve('/staging/[id]', { id: imp.id })}>Review ▸</a>
 					</div>
 					<dl class="facts" class:narrow={look === 'narrow'}>
-						<dt>Uploaded</dt>
+						<dt>{imp.format ? 'Uploaded' : 'Started'}</dt>
 						<dd>{stampName(imp.created_at)} by <Who who={imp} /></dd>
 						<dd class="aside">
 							{#if st !== 'incomplete'}
 								<Button disabled={committing || busy} onclick={() => tryCommit(imp)}>Commit</Button>
 							{/if}
 						</dd>
-						<dt>Account</dt>
-						<dd>
-							{#each imp.statements as s (s.position)}
-								{@const a = s.account_id ? r.accounts.get(s.account_id) : undefined}
-								<div class="statement">
-									<Mark tone={states[s.state].tone} label={states[s.state].label} quiet />
-									{#if s.number_last4}<span class="number">…{s.number_last4}</span>{/if}
-									{#if a}{accountLabel(a, r)}{:else}<NoValue kind="unknown" />{/if}
-								</div>
-							{:else}
-								<NoValue kind="none" />
-							{/each}
-						</dd>
-						<dd class="aside"></dd>
-						<dt>Rows</dt>
-						<dd><StateCounts rows={imp.readiness.rows} /></dd>
-						<dd class="aside"></dd>
+						{#if imp.format}
+							<dt>Account</dt>
+							<dd>
+								{#each imp.statements as s (s.position)}
+									{@const a = s.account_id ? r.accounts.get(s.account_id) : undefined}
+									<div class="statement">
+										<Mark tone={states[s.state].tone} label={states[s.state].label} quiet />
+										{#if s.number_last4}<span class="number">…{s.number_last4}</span>{/if}
+										{#if a}{accountLabel(a, r)}{:else}<NoValue kind="unknown" />{/if}
+									</div>
+								{:else}
+									<NoValue kind="none" />
+								{/each}
+							</dd>
+							<dd class="aside"></dd>
+							<dt>Rows</dt>
+							<dd><StateCounts rows={imp.readiness.rows} /></dd>
+							<dd class="aside"></dd>
+						{/if}
+						{#if !imp.format || allRows(imp.readiness.changes)}
+							<dt>{imp.format ? 'Other changes' : 'Changes'}</dt>
+							<dd><StateCounts rows={imp.readiness.changes} /></dd>
+							<dd class="aside"></dd>
+						{/if}
 					</dl>
 					{#if asking === imp.id}
 						<div class="ask" role="alertdialog" aria-label="Commit with unconfirmed rows">

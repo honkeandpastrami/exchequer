@@ -1,5 +1,5 @@
 <script lang="ts">
-	// What committing an import did: a block for the commit, and
+	// What committing a set did: a block for the commit, and
 	// one per balance check, each with its colour, one item per line.
 	import { dayName } from '../dates';
 	import { resolve } from '$app/paths';
@@ -19,19 +19,26 @@
 <section class="block ok">
 	<div class="head"><Mark tone="ok" label="Ready" quiet /> Committed</div>
 	<dl class="facts">
-		<dt>Added</dt>
-		<dd>{several(c.added, 'transaction', 'transactions')}</dd>
-		<dd class="aside">
-			{#if c.import_batch_id}<a
-					class="go"
-					href={resolve(transactionsPath({ import_batch_id: c.import_batch_id }))}
-				>
-					See them ▸
-				</a>{/if}
-		</dd>
-		<dt>Omitted</dt>
-		<dd>{several(c.omitted, 'row', 'rows')}</dd>
-		<dd class="aside"></dd>
+		{#if c.added || c.omitted || !c.changes}
+			<dt>Added</dt>
+			<dd>{several(c.added, 'transaction', 'transactions')}</dd>
+			<dd class="aside">
+				{#if c.import_batch_id}<a
+						class="go"
+						href={resolve(transactionsPath({ import_batch_id: c.import_batch_id }))}
+					>
+						See them ▸
+					</a>{/if}
+			</dd>
+			<dt>Omitted</dt>
+			<dd>{several(c.omitted, 'row', 'rows')}</dd>
+			<dd class="aside"></dd>
+		{/if}
+		{#if c.changes}
+			<dt>Changes</dt>
+			<dd>{c.changes}</dd>
+			<dd class="aside"><a class="go" href={resolve('/history')}>History ▸</a></dd>
+		{/if}
 	</dl>
 </section>
 {#each c.balance_checks as b (b.id)}

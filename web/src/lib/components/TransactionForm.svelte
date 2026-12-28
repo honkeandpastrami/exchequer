@@ -23,13 +23,16 @@
 		toRequest,
 		type Draft
 	} from '../views/editor';
+	import { newNames, withNames } from '../views/changes';
 
 	type Transaction = Schemas['Transaction'];
+	type NewName = { id: string; name: string };
 
 	let {
 		id,
 		copy,
 		account,
+		staged,
 		onclose,
 		oncopy
 	}: {
@@ -39,12 +42,19 @@
 		copy?: string;
 		/** A new one: from this account. */
 		account?: string;
+		/** A transaction in a set: what the form starts from, and what saves it,
+		 * with the counterparties it adds. */
+		staged?: {
+			tx: Transaction;
+			ref: Reference;
+			save: (body: Schemas['NewTransaction'], fresh: NewName[]) => Promise<void>;
+		};
 		/** Closed: saved as `saved`, deleted, or neither (Cancel). */
 		onclose: (change?: { saved?: Transaction; deleted?: true }) => void;
 		/** Copy as new, asked from an existing transaction. */
 		oncopy?: (id: string) => void;
 	} = $props();
-	let creating = $derived(id === null);
+	let creating = $derived(id === null && !staged);
 	const uid = $props.id();
 
 	let ref: Reference | null = $state(null);
@@ -73,8 +83,11 @@
 		original = null;
 		tried = false;
 		try {
-			const r = await reference();
-			if (id) {
+			const r = staged?.ref ?? (await reference());
+			if (staged) {
+				tx = staged.tx;
+				draft = fromTransaction(tx, r);
+			} else if (id) {
 				const got = await get(id);
 				etag = got.etag;
 				tx = got.tx;
@@ -104,6 +117,11 @@
 		try {
 			let r = ref;
 			const fresh = newCounterparties(draft, r);
+			if (staged) {
+				const names = newNames(fresh);
+				await staged.save(toRequest(draft, withNames(r, names)), names);
+				return;
+			}
 			for (const name of fresh) ok(await api.POST('/api/v1/counterparties', { body: { name } }));
 			if (fresh.length) {
 				forgetReference();
@@ -203,6 +221,8 @@
 		{#snippet facts()}
 			{#if tx}
 				{#each tx.external_refs as e (e.source)}<span>{e.source} {e.ref}</span>{/each}
+			{/if}
+			{#if tx && !staged}
 				<span>id {tx.id}</span>
 				<span>
 					import batch <a href={resolve(transactionsPath({ import_batch_id: tx.import_batch_id }))}>

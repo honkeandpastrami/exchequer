@@ -31,7 +31,7 @@ const ALL: [(Of, &str); 6] = [
 ];
 
 impl Of {
-    const fn word(self) -> &'static str {
+    pub const fn word(self) -> &'static str {
         match self {
             Self::Account => "account",
             Self::Party => "party",
@@ -40,6 +40,11 @@ impl Of {
             Self::Tag => "tag",
             Self::Commodity => "commodity",
         }
+    }
+
+    /// What the API calls a change to.
+    pub fn entity(word: &str) -> Option<Self> {
+        ALL.iter().map(|(of, _)| *of).find(|of| of.word() == word)
     }
 
     /// What a field ending in `_id` refers to.
@@ -92,12 +97,16 @@ pub struct Names {
 }
 
 impl Names {
-    pub async fn load(api: &Api) -> Result<Self, Failed> {
-        let mut names = Self {
+    pub fn empty() -> Self {
+        Self {
             items: HashMap::new(),
             named: HashMap::new(),
             labels: HashMap::new(),
-        };
+        }
+    }
+
+    pub async fn load(api: &Api) -> Result<Self, Failed> {
+        let mut names = Self::empty();
         for (of, path) in ALL {
             names.add(of, api.all(path).await?);
         }
@@ -105,8 +114,27 @@ impl Names {
     }
 
     fn add(&mut self, of: Of, items: Vec<Value>) {
+        let named = self.name(of, &items);
+        self.named.insert(of, named);
+        self.items.insert(of, items);
+    }
+
+    /// Also knows one that's only staged, or by another name there.
+    pub fn stage(&mut self, of: Of, item: Value) {
+        let label = id(&item["id"]).and_then(|i| self.label(i));
+        let mut named = self.name(of, std::slice::from_ref(&item));
+        // One that's in the books is shown as it's called there.
+        if let (Some(id), Some(label)) = (id(&item["id"]), label) {
+            self.labels.insert(id, label);
+        }
+        let known = self.named.entry(of).or_default();
+        known.retain(|k| !named.iter().any(|n| n.id == k.id && n.label == k.label));
+        known.append(&mut named);
+    }
+
+    fn name(&mut self, of: Of, items: &[Value]) -> Vec<Named> {
         let mut named = Vec::new();
-        for i in &items {
+        for i in items {
             let key = if of == Of::Commodity { "code" } else { "name" };
             let (Some(id), Some(name)) = (id(&i["id"]), i[key].as_str()) else {
                 continue;
@@ -123,8 +151,7 @@ impl Names {
                 name: name.to_owned(),
             });
         }
-        self.named.insert(of, named);
-        self.items.insert(of, items);
+        named
     }
 
     /// The ID behind a name (any case), or an ID as is.

@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::Principal;
-use crate::common::{audit, write_error};
+use crate::common::{Snapshot, audit, write_error};
 use crate::conventions::{IfMatch, Page, etag};
 use crate::problem::{Json, Path, Problem, Query};
 use crate::valuation_prices::{Need, Refresh, same, to_ledger};
@@ -262,6 +262,137 @@ fn respond(status: StatusCode, item: &Price) -> Response {
     (status, etag(item.version), axum::Json(item)).into_response()
 }
 
+/// As the API shows it now, and its version; `None` if there's none.
+pub(crate) async fn snapshot(db: &mut PgConnection, id: Uuid) -> Result<Option<Snapshot>, Problem> {
+    let Some(row) = store::prices::get(&mut *db, id, false).await? else {
+        return Ok(None);
+    };
+    let item = Price::try_from(row)?;
+    Snapshot::of(&item, item.version).map(Some)
+}
+
+/// Creates one as `id`, with every check a `POST` makes, and records it.
+pub(crate) async fn create_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    req: NewPrice,
+) -> Result<Price, Problem> {
+    checked(&valuation::Price {
+        base: CommodityId::from_uuid(req.base_id),
+        quote: CommodityId::from_uuid(req.quote_id),
+        date: req.date,
+        rate: req.rate.clone(),
+        source: Source::Manual,
+        provisional: false,
+    })?;
+    let saved = store::prices::insert(
+        &mut *db,
+        &PriceRow {
+            id,
+            base_id: req.base_id,
+            quote_id: req.quote_id,
+            date: req.date,
+            rate: req.rate.to_string(),
+            source: Source::Manual.to_string(),
+            provisional: false,
+            fetched_at: OffsetDateTime::now_utc(),
+            version: 1,
+        },
+    )
+    .await
+    .map_err(|e| {
+        write_error(e, || {
+            format!(
+                "a manual price for that pair on {} exists; change it instead",
+                req.date
+            )
+        })
+    })?;
+    let item = Price::try_from(saved)?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Create,
+        "price",
+        item.id,
+        None,
+        Some(&item),
+    )
+    .await?;
+    Ok(item)
+}
+
+/// Changes `id` from this version, with every check a `PATCH` makes, and
+/// records it.
+pub(crate) async fn update_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    version: i64,
+    req: PriceUpdate,
+) -> Result<Price, Problem> {
+    let before = store::prices::get(&mut *db, id, true)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    if before.version != version {
+        return Err(Problem::stale());
+    }
+    if before.source != Source::Manual.to_string() {
+        return Err(Problem::invalid(
+            "a fetched price can't be changed; enter a manual price for that day instead",
+        ));
+    }
+    let mut ledger_price = to_ledger(&before)?;
+    ledger_price.rate = req.rate.clone();
+    checked(&ledger_price)?;
+    let before = Price::try_from(before)?;
+    let saved = store::prices::set_rate(&mut *db, id, &req.rate.to_string())
+        .await
+        .map_err(|e| write_error(e, String::new))?;
+    let after = Price::try_from(saved)?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Update,
+        "price",
+        id,
+        Some(&before),
+        Some(&after),
+    )
+    .await?;
+    Ok(after)
+}
+
+/// Deletes `id` at this version, with every check a `DELETE` makes, and
+/// records it.
+pub(crate) async fn delete_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    version: i64,
+) -> Result<(), Problem> {
+    let before = store::prices::get(&mut *db, id, true)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    if before.version != version {
+        return Err(Problem::stale());
+    }
+    store::prices::delete(&mut *db, id).await?;
+    let before = Price::try_from(before)?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Delete,
+        "price",
+        id,
+        Some(&before),
+        None,
+    )
+    .await?;
+    Ok(())
+}
+
 fn parse_cursor(c: &str) -> Result<(Date, Uuid), Problem> {
     let bad = || Problem::invalid("invalid cursor");
     let (d, id) = c.split_once('_').ok_or_else(bad)?;
@@ -336,49 +467,8 @@ async fn create(
     Extension(principal): Extension<Principal>,
     Json(req): Json<NewPrice>,
 ) -> Result<Response, Problem> {
-    checked(&valuation::Price {
-        base: CommodityId::from_uuid(req.base_id),
-        quote: CommodityId::from_uuid(req.quote_id),
-        date: req.date,
-        rate: req.rate.clone(),
-        source: Source::Manual,
-        provisional: false,
-    })?;
     let mut tx = state.pool.begin().await?;
-    let saved = store::prices::insert(
-        &mut *tx,
-        &PriceRow {
-            id: Uuid::now_v7(),
-            base_id: req.base_id,
-            quote_id: req.quote_id,
-            date: req.date,
-            rate: req.rate.to_string(),
-            source: Source::Manual.to_string(),
-            provisional: false,
-            fetched_at: OffsetDateTime::now_utc(),
-            version: 1,
-        },
-    )
-    .await
-    .map_err(|e| {
-        write_error(e, || {
-            format!(
-                "a manual price for that pair on {} exists; change it instead",
-                req.date
-            )
-        })
-    })?;
-    let item = Price::try_from(saved)?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Create,
-        "price",
-        item.id,
-        None,
-        Some(&item),
-    )
-    .await?;
+    let item = create_in(&mut tx, principal, Uuid::now_v7(), req).await?;
     tx.commit().await?;
     let mut res = respond(StatusCode::CREATED, &item);
     if let Ok(loc) = format!("/api/v1/prices/{}", item.id).parse() {
@@ -404,35 +494,7 @@ async fn update(
     Json(req): Json<PriceUpdate>,
 ) -> Result<Response, Problem> {
     let mut tx = state.pool.begin().await?;
-    let before = store::prices::get(&mut *tx, id, true)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if before.version != version {
-        return Err(Problem::stale());
-    }
-    if before.source != Source::Manual.to_string() {
-        return Err(Problem::invalid(
-            "a fetched price can't be changed; enter a manual price for that day instead",
-        ));
-    }
-    let mut ledger_price = to_ledger(&before)?;
-    ledger_price.rate = req.rate.clone();
-    checked(&ledger_price)?;
-    let before = Price::try_from(before)?;
-    let saved = store::prices::set_rate(&mut *tx, id, &req.rate.to_string())
-        .await
-        .map_err(|e| write_error(e, String::new))?;
-    let after = Price::try_from(saved)?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Update,
-        "price",
-        id,
-        Some(&before),
-        Some(&after),
-    )
-    .await?;
+    let after = update_in(&mut tx, principal, id, version, req).await?;
     tx.commit().await?;
     Ok(respond(StatusCode::OK, &after))
 }
@@ -450,24 +512,7 @@ async fn delete(
     IfMatch(version): IfMatch,
 ) -> Result<StatusCode, Problem> {
     let mut tx = state.pool.begin().await?;
-    let before = store::prices::get(&mut *tx, id, true)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if before.version != version {
-        return Err(Problem::stale());
-    }
-    store::prices::delete(&mut *tx, id).await?;
-    let before = Price::try_from(before)?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Delete,
-        "price",
-        id,
-        Some(&before),
-        None,
-    )
-    .await?;
+    delete_in(&mut tx, principal, id, version).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM transaction t\n                          JOIN import_batch b ON b.id = t.import_batch_id\n                          WHERE t.id = $1 AND b.kind = 'file') AS \"yes!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "yes!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e3a782aa454f947eae9e0ddc4cf1a6821065417bdf23257777e1fb28cfaf01de"
+}

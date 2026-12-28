@@ -105,7 +105,7 @@ async fn upload_with(
     let r = call(
         pool,
         "POST",
-        format!("/api/v1/imports?account_id={account}"),
+        format!("/api/v1/staging/files?account_id={account}"),
     )
     .token(&h.t)
     .suggestions(suggestions)
@@ -117,13 +117,13 @@ async fn upload_with(
 }
 
 async fn read(pool: &PgPool, h: &H, id: &str) -> Response {
-    h.send(pool, "GET", &format!("/api/v1/imports/{id}"), None)
+    h.send(pool, "GET", &format!("/api/v1/staging/{id}"), None)
         .await
 }
 
 async fn rows(pool: &PgPool, h: &H, id: &str) -> Vec<Value> {
     let r = h
-        .send(pool, "GET", &format!("/api/v1/imports/{id}/rows"), None)
+        .send(pool, "GET", &format!("/api/v1/staging/{id}/rows"), None)
         .await;
     r.body["items"].as_array().unwrap().clone()
 }
@@ -133,7 +133,7 @@ async fn set_row(pool: &PgPool, h: &H, id: &str, position: i32, body: Value) -> 
     call(
         pool,
         "PATCH",
-        format!("/api/v1/imports/{id}/rows/0/{position}"),
+        format!("/api/v1/staging/{id}/rows/0/{position}"),
     )
     .token(&h.t)
     .if_match(&etag)
@@ -144,7 +144,7 @@ async fn set_row(pool: &PgPool, h: &H, id: &str, position: i32, body: Value) -> 
 
 async fn commit(pool: &PgPool, h: &H, id: &str) -> Response {
     let etag = read(pool, h, id).await.etag();
-    call(pool, "POST", format!("/api/v1/imports/{id}/commit"))
+    call(pool, "POST", format!("/api/v1/staging/{id}/commit"))
         .token(&h.t)
         .if_match(&etag)
         .send()
@@ -401,7 +401,7 @@ async fn a_suggestion_settles_a_transfer_from_its_potential_matches(pool: PgPool
     );
     // Discarding one side ends the match.
     let etag = read(&pool, &h, &checking).await.etag();
-    let r = call(&pool, "DELETE", format!("/api/v1/imports/{checking}"))
+    let r = call(&pool, "DELETE", format!("/api/v1/staging/{checking}"))
         .token(&h.t)
         .if_match(&etag)
         .send()
@@ -485,7 +485,7 @@ ENCODING:USASCII\r\nCHARSET:1252\r\nCOMPRESSION:NONE\r\nOLDFILEUID:NONE\r\nNEWFI
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn both_sides_in_one_file(pool: PgPool) {
     let h = H::new(&pool).await;
-    let r = call(&pool, "POST", "/api/v1/imports")
+    let r = call(&pool, "POST", "/api/v1/staging/files")
         .token(&h.t)
         .bytes(BOTH.as_bytes().to_vec())
         .send()
@@ -497,7 +497,7 @@ async fn both_sides_in_one_file(pool: PgPool) {
         let r = call(
             &pool,
             "PATCH",
-            format!("/api/v1/imports/{id}/statements/{position}"),
+            format!("/api/v1/staging/{id}/statements/{position}"),
         )
         .token(&h.t)
         .if_match(&etag)
@@ -604,7 +604,7 @@ async fn refresh_suggests_again_but_keeps_your_labels(pool: PgPool) {
         let pool = pool.clone();
         let (t, card, levels) = (h.t.clone(), card.clone(), from_checking(&h));
         async move {
-            call(&pool, "POST", format!("/api/v1/imports/{card}/refresh"))
+            call(&pool, "POST", format!("/api/v1/staging/{card}/refresh"))
                 .token(&t)
                 .suggestions(levels)
                 .if_match(&etag)

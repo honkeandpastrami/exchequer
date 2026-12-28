@@ -23,7 +23,7 @@ function stub(...outcomes: (number | Error)[]): (string | null)[] {
 describe('keyed', () => {
 	it('keys POSTs that change something', () => {
 		expect(keyed(`${base}/transactions`)).toBe(true);
-		expect(keyed(`${base}/imports/abc/commit`)).toBe(true);
+		expect(keyed(`${base}/staging/abc/commit`)).toBe(true);
 	});
 	it('leaves out reads, secrets and sign-in', () => {
 		expect(keyed(`${base}/query`)).toBe(false);

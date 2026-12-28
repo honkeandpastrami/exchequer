@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id, a.xact, a.at, a.action, a.entity, a.entity_id, a.token_id, a.before, a.after\n         FROM audit_log a\n         WHERE a.xact = ANY($1)\n           AND NOT (a.action = 'create'\n                    AND EXISTS (SELECT 1 FROM audit_log i\n                                WHERE i.xact = a.xact AND i.entity = 'staged_import'\n                                  AND i.before->>'committed' = 'true'))\n         ORDER BY a.id",
+  "query": "SELECT a.id, a.xact, a.at, a.action, a.entity, a.entity_id, a.token_id, a.before, a.after\n         FROM audit_log a\n         WHERE a.xact = ANY($1)\n           AND ($2 OR a.action <> 'create'\n                OR NOT EXISTS (SELECT 1 FROM audit_log i\n                               WHERE i.xact = a.xact AND i.entity = 'staged_import'\n                                 AND i.before->>'committed' = 'true'\n                                 AND (a.after->>'import_batch_id' = i.after->>'import_batch_id'\n                                      OR a.after->>'source' = 'ofx')))\n         ORDER BY a.id",
   "describe": {
     "columns": [
       {
@@ -105,7 +105,8 @@
     ],
     "parameters": {
       "Left": [
-        "Int8Array"
+        "Int8Array",
+        "Bool"
       ]
     },
     "nullable": [
@@ -120,5 +121,5 @@
       true
     ]
   },
-  "hash": "21306e4d1fad270048f43f82e9e393bee577617cad74459749a8b8e7807fffe1"
+  "hash": "38dfcca335310e42d7d971737196a253d822fc95cbf5eb9436931020af426c96"
 }
