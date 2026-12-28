@@ -2,6 +2,7 @@
 	// Categories, counterparties or tags: add, edit, delete. Add
 	// opens a form at the top of the list, Edit one under its row. Each edit
 	// reads the item first, so it carries the ETag of what's stored now.
+	import Button from './Button.svelte';
 	import { resolve } from '$app/paths';
 	import { transactionsPath } from '#lib/filters.ts';
 	import type { Named } from '../api/resources';
@@ -106,9 +107,7 @@
 		</div>
 		{#snippet actions()}
 			{#if i && !i.system}
-				<button type="button" class="quiet danger" onclick={() => remove(i)} disabled={busy}>
-					Delete
-				</button>
+				<Button danger onclick={() => remove(i)} disabled={busy}>Delete</Button>
 			{/if}
 		{/snippet}
 	</RowForm>
@@ -116,8 +115,7 @@
 
 <div class="heading">
 	<h1>{title}</h1>
-	<button
-		type="button"
+	<Button
 		disabled={form?.id === null}
 		onclick={() => {
 			failure = null;
@@ -125,7 +123,7 @@
 		}}
 	>
 		Add {noun}
-	</button>
+	</Button>
 </div>
 <div class="toolbar">
 	{#if items.length > 20}
@@ -147,7 +145,7 @@
 				</td>
 				<td class="actions">
 					<a href={resolve(transactionsPath({ [filter]: [i.id] }))}>Transactions</a>
-					<button class="link" aria-expanded={editing(i)} onclick={() => edit(i)}>Edit</button>
+					<Button aria-expanded={editing(i)} onclick={() => edit(i)}>Edit</Button>
 				</td>
 			</tr>
 			{#if form && editing(i)}
@@ -179,7 +177,6 @@
 	}
 	.count {
 		margin-left: auto;
-		font-size: var(--text-sm);
 	}
 	.list {
 		background: var(--color-surface);
@@ -195,7 +192,7 @@
 		text-align: right;
 		white-space: nowrap;
 	}
-	.actions > * + * {
+	.actions > :global(* + *) {
 		margin-left: var(--space-3);
 	}
 </style>

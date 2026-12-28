@@ -4,7 +4,7 @@
 	// values one per line (`Values`), its actions, and its form, open under it.
 	// The list is one section (`Section`): wide, the actions are a column on the
 	// right; narrow, the row is one block, its actions at the bottom. Actions are
-	// boxes (`.box`) using the column's width; `.tools` puts the ones after the
+	// buttons (`fill`) using the column's width; `.tools` puts the ones after the
 	// choices side by side when narrow.
 	import { dayName } from '../dates';
 	import type { Snippet } from 'svelte';
@@ -154,29 +154,6 @@
 	.form {
 		grid-area: form;
 		min-width: 0;
-	}
-	/* An action: a box filling the column's width, all of it the click area. */
-	.actions :global(.box) {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-		width: 100%;
-		margin: 0;
-		padding: var(--space-1) var(--space-2);
-		border: var(--border-width) solid var(--color-border);
-		border-radius: var(--radius-sm);
-		background: var(--color-surface);
-		color: var(--color-text);
-		text-align: left;
-		cursor: pointer;
-	}
-	.actions :global(.box:hover) {
-		background: var(--color-surface-alt);
-	}
-	.actions :global(.box:has(input:checked)),
-	.actions :global(.box[aria-expanded='true']) {
-		border-color: var(--color-accent);
-		background: var(--color-surface-alt);
 	}
 	.flash {
 		animation: flash 2s ease-out;

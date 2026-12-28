@@ -255,7 +255,6 @@
 	}
 	.block h3 {
 		margin: 0 0 var(--space-2);
-		font-size: var(--text-base);
 	}
 	.block dl {
 		display: grid;

@@ -7,6 +7,7 @@
 	// transaction's form under its row, which holds Copy as new. An
 	// adjustment has no Edit: an opening balance is its account's, and only its
 	// balance check makes and removes a reconciliation.
+	import Button from './Button.svelte';
 	import { resolve } from '$app/paths';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { api, ok, type Schemas } from '../api/client';
@@ -159,7 +160,7 @@
 	{@const running = balance && opening ? runningBalances(items, opening, r) : null}
 	<Section {label} tag="section">
 		<div class="table">
-			<h2 class="heading">
+			<h2 class="heading title-3">
 				<span>{label}</span>
 				{#if totals}
 					<span class="total"><Quantities items={quantities(totals, r)} inline /></span>
@@ -177,7 +178,7 @@
 			{:else if next && filter}
 				{@const f = filter}
 				<p class="foot">
-					<button class="quiet" onclick={() => load(f, next)}>Load more</button>
+					<Button onclick={() => load(f, next)}>Load more</Button>
 				</p>
 			{/if}
 		</div>
@@ -194,8 +195,8 @@
 	{@const categories = categoryNames(tx.splits, r)}
 	{#snippet description()}
 		<div>{tx.description}</div>
-		{#each tx.tags as t (t)}<span class="tag">{t}</span>{/each}
-		{#if tx.notes && tx.notes !== tx.description}<div class="muted notes">{tx.notes}</div>{/if}
+		{#each tx.tags as t (t)}<span class="tag small">{t}</span>{/each}
+		{#if tx.notes && tx.notes !== tx.description}<div class="muted small">{tx.notes}</div>{/if}
 	{/snippet}
 	{#snippet amount()}<Quantities items={quantities(tx.matched, r)} />{/snippet}
 	{#snippet values()}
@@ -230,13 +231,13 @@
 		</Values>
 	{/snippet}
 	{#snippet actions()}
-		<button
-			class="box"
+		<Button
+			fill
 			aria-expanded={!!editing[tx.id]}
 			onclick={() => (editing[tx.id] = !editing[tx.id])}
 		>
 			Edit
-		</button>
+		</Button>
 	{/snippet}
 	{#snippet status()}
 		{@const from = items.find((x) => x.id === added?.from)}
@@ -289,7 +290,6 @@
 		border-bottom: var(--border-width) solid var(--color-border);
 		border-radius: var(--radius-md) var(--radius-md) 0 0;
 		background: var(--color-surface-alt);
-		font-size: var(--text-base);
 	}
 	.total {
 		white-space: nowrap;
@@ -308,9 +308,5 @@
 		border-radius: var(--radius-sm);
 		background: var(--color-surface-alt);
 		color: var(--color-text-muted);
-		font-size: var(--text-xs);
-	}
-	.notes {
-		font-size: var(--text-xs);
 	}
 </style>

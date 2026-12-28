@@ -14,7 +14,6 @@ html {
 	   section's width. */
 	scrollbar-gutter: stable;
 	font-family: var(--font-ui);
-	font-size: var(--text-md);
 	line-height: var(--leading);
 	color: var(--color-text);
 	background: var(--color-bg);
@@ -22,6 +21,8 @@ html {
 
 body {
 	margin: 0;
+	/* Not on html: spacing is in rem. */
+	font-size: var(--text-content);
 	background: var(--color-bg);
 }
 
@@ -33,14 +34,29 @@ h3 {
 	line-height: 1.2;
 	margin: 0 0 var(--space-3);
 }
+/*
+ * Font sizes. Text is content unless it's a heading, or has a class for what
+ * looks like one. Components set none (font-sizes.spec.ts).
+ */
 h1 {
-	font-size: var(--text-xl);
+	font-size: var(--text-title-1);
 }
-h2 {
-	font-size: var(--text-lg);
+h2,
+.title-2 {
+	font-size: var(--text-title-2);
 }
-h3 {
-	font-size: var(--text-md);
+h3,
+h4,
+.title-3 {
+	font-size: var(--text-title-3);
+}
+.small {
+	font-size: var(--text-small);
+}
+/* Browsers shrink these. */
+code,
+small {
+	font-size: inherit;
 }
 
 a {
@@ -57,7 +73,8 @@ a:hover {
 
 button,
 input,
-select {
+select,
+textarea {
 	font: inherit;
 	color: inherit;
 }
@@ -77,21 +94,15 @@ label.choice {
 	cursor: pointer;
 }
 
+/* Buttons are drawn by Button.svelte. This is for the few controls that draw
+   their own: they start bare, their text bold and colored as in a button. */
 button {
-	padding: var(--space-1) var(--space-3);
-	border: var(--border-width) solid var(--color-accent);
-	border-radius: var(--radius-sm);
-	background: var(--color-accent);
-	color: var(--color-on-accent);
+	padding: 0;
+	border: none;
+	background: none;
+	color: var(--color-accent);
+	font-weight: var(--weight-strong);
 	cursor: pointer;
-}
-button:hover {
-	background: var(--color-accent-hover);
-}
-button.quiet {
-	background: transparent;
-	border-color: var(--color-border);
-	color: var(--color-text);
 }
 button:disabled {
 	opacity: 0.6;
@@ -135,7 +146,6 @@ option {
 table {
 	width: 100%;
 	border-collapse: collapse;
-	font-size: var(--text-sm);
 }
 th {
 	text-align: left;
@@ -158,19 +168,6 @@ td.num {
 
 .muted {
 	color: var(--color-text-muted);
-}
-
-/* A button that reads as a link, for row actions. */
-button.link {
-	padding: 0;
-	border: none;
-	background: none;
-	color: var(--color-accent);
-	text-decoration: underline;
-	cursor: pointer;
-}
-button.link.danger {
-	color: var(--color-negative);
 }
 
 /* A label next to a name: "archived". The size of the name. */

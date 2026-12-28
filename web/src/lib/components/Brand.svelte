@@ -1,4 +1,4 @@
-<!-- The logo and the app's name; the caller sets the size with font-size. -->
+<!-- The logo and the app's name; the size is its title’s. -->
 <span class="brand"><img class="logo" src="./logo.png" alt="" />Exchequer</span>
 
 <style>

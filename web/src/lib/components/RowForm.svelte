@@ -3,6 +3,7 @@
 	// fields, what's wrong with them, Save and Cancel, and facts about the item at
 	// the bottom. Its fields are one section (`Section`): all wide or all narrow,
 	// together.
+	import Button from './Button.svelte';
 	import type { Snippet } from 'svelte';
 	import { ApiError } from '../api/client';
 	import Failure from './Failure.svelte';
@@ -61,16 +62,16 @@
 	{#if failure}
 		<Failure error={failure} />
 		{#if onreload && failure instanceof ApiError && failure.status === 412}
-			<button type="button" class="quiet" onclick={onreload}>Reload, discarding my changes</button>
+			<Button onclick={onreload}>Reload, discarding my changes</Button>
 		{/if}
 	{/if}
 
 	<div class="actions">
-		<button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-		<button type="button" class="quiet" onclick={oncancel} disabled={busy}>Cancel</button>
+		<Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
+		<Button onclick={oncancel} disabled={busy}>Cancel</Button>
 		{#if actions}<span class="more">{@render actions()}</span>{/if}
 	</div>
-	{#if facts}<p class="facts muted">{@render facts()}</p>{/if}
+	{#if facts}<p class="facts muted small">{@render facts()}</p>{/if}
 </form>
 
 <style>
@@ -95,7 +96,6 @@
 	}
 	.row-form :global(.field > span:first-child),
 	.row-form :global(.check) {
-		font-size: var(--text-sm);
 		color: var(--color-text-muted);
 	}
 	.row-form :global(.check) {
@@ -107,10 +107,6 @@
 	.row-form :global(.grow) {
 		flex: 1;
 		min-width: 14rem;
-	}
-	.row-form :global(.danger) {
-		color: var(--color-negative);
-		border-color: var(--color-negative);
 	}
 	.status {
 		margin-bottom: var(--space-3);
@@ -140,7 +136,6 @@
 		flex-wrap: wrap;
 		gap: var(--space-1) var(--space-4);
 		margin: var(--space-2) 0 0;
-		font-size: var(--text-xs);
 		font-family: var(--font-mono);
 	}
 </style>

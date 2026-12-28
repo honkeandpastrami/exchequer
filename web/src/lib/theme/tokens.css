@@ -14,11 +14,13 @@
 	/* Amounts line up in columns. */
 	--numeric: tabular-nums;
 
-	--text-xs: 0.75rem;
-	--text-sm: 0.875rem;
-	--text-md: 1rem;
-	--text-lg: 1.25rem;
-	--text-xl: 1.75rem;
+	/* Font sizes, by what the text is; only base.css reads them. Titles are 1rem
+	   or more, content 0.875rem or less. */
+	--text-title-1: 1.75rem;
+	--text-title-2: 1.25rem;
+	--text-title-3: 1rem;
+	--text-content: 0.875rem;
+	--text-small: 0.75rem;
 	--leading: 1.45;
 	--weight-normal: 400;
 	--weight-strong: 600;
@@ -53,6 +55,15 @@
 	--color-accent: #1f5f4a;
 	--color-accent-hover: #174a3a;
 	--color-on-accent: #ffffff;
+	/* Buttons only: a hue no page or card has. */
+	--color-button-text: #17382b;
+	--color-button-bg: #c3d1c7;
+	--color-button-border: #9fb3a6;
+	--color-button-active: #b3c5b9;
+	--color-danger-text: #5c150f;
+	--color-danger-bg: #e2c6c1;
+	--color-danger-border: #c99f98;
+	--color-danger-active: #d8b5af;
 	--color-positive: #1a7f37;
 	--color-negative: #b42318;
 	--color-warning: #9a6700;
@@ -102,6 +113,14 @@
 		--color-accent: #5cb595;
 		--color-accent-hover: #74c7a8;
 		--color-on-accent: #0c1612;
+		--color-button-text: #0f211a;
+		--color-button-bg: #9ab1a4;
+		--color-button-border: #9ab1a4;
+		--color-button-active: #aec2b7;
+		--color-danger-text: #2a0a07;
+		--color-danger-bg: #cba39d;
+		--color-danger-border: #cba39d;
+		--color-danger-active: #d9b8b3;
 		--color-positive: #57c27a;
 		--color-negative: #f08072;
 		--color-warning: #e3b341;
@@ -142,6 +161,14 @@
 	--color-accent: #5cb595;
 	--color-accent-hover: #74c7a8;
 	--color-on-accent: #0c1612;
+	--color-button-text: #0f211a;
+	--color-button-bg: #9ab1a4;
+	--color-button-border: #9ab1a4;
+	--color-button-active: #aec2b7;
+	--color-danger-text: #2a0a07;
+	--color-danger-bg: #cba39d;
+	--color-danger-border: #cba39d;
+	--color-danger-active: #d9b8b3;
 	--color-positive: #57c27a;
 	--color-negative: #f08072;
 	--color-warning: #e3b341;

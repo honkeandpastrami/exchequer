@@ -88,7 +88,6 @@
 		gap: var(--space-1) var(--space-3);
 		align-items: baseline;
 		margin: 0;
-		font-size: var(--text-sm);
 	}
 	dt {
 		color: var(--color-text-muted);

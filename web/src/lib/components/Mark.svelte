@@ -19,7 +19,9 @@
 </script>
 
 <span class="mark {tone}" title={label}>
-	<span aria-hidden="true">{symbols[tone]}</span><span class="label" class:quiet>{label}</span>
+	<span aria-hidden="true">{symbols[tone]}</span><span class="label small" class:quiet>
+		{label}
+	</span>
 </span>
 
 <style>
@@ -28,7 +30,6 @@
 	}
 	.label {
 		margin-left: var(--space-1);
-		font-size: var(--text-xs);
 	}
 	.quiet {
 		position: absolute;

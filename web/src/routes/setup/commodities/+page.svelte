@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from '#lib/components/Button.svelte';
 	import type { Schemas } from '#lib/api/client.ts';
 	import { commodities } from '#lib/api/resources.ts';
 	import Failure from '#lib/components/Failure.svelte';
@@ -100,9 +101,7 @@
 		</div>
 		{#snippet actions()}
 			{#if c}
-				<button type="button" class="quiet danger" onclick={() => remove(c)} disabled={busy}>
-					Delete
-				</button>
+				<Button danger onclick={() => remove(c)} disabled={busy}>Delete</Button>
 			{/if}
 		{/snippet}
 	</RowForm>
@@ -110,8 +109,7 @@
 
 <div class="heading">
 	<h1>Commodities</h1>
-	<button
-		type="button"
+	<Button
 		disabled={!s.ref || form?.id === null}
 		onclick={() => {
 			failure = null;
@@ -119,7 +117,7 @@
 		}}
 	>
 		Add commodity
-	</button>
+	</Button>
 </div>
 
 {#if s.ref}
@@ -138,9 +136,7 @@
 					<td>{kinds[c.kind]}</td>
 					<td class="num">{c.precision}</td>
 					<td class="actions">
-						<button class="link" aria-expanded={form?.id === c.id} onclick={() => edit(c)}>
-							Edit
-						</button>
+						<Button aria-expanded={form?.id === c.id} onclick={() => edit(c)}>Edit</Button>
 					</td>
 				</tr>
 				{#if form && form.id === c.id}

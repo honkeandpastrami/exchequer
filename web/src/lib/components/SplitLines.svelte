@@ -12,6 +12,7 @@
 	// their account's side is fixed, the amount is the bank's until split,
 	// and each field may have a badge and a line saying where its value came
 	// from.
+	import Button from './Button.svelte';
 	import type { Snippet } from 'svelte';
 	import { api, ok } from '../api/client';
 	import { kinds, partyKinds, rank } from '../labels';
@@ -294,17 +295,12 @@
 			{#if (withMore && !split.converted && !split.settles) || splits.length > 1}
 				<div class="tools">
 					{#if withMore && !split.converted && !split.settles}
-						<button
-							type="button"
-							class="quiet"
-							aria-expanded={!!more[i]}
-							onclick={() => (more[i] = !more[i])}
-						>
+						<Button aria-expanded={!!more[i]} onclick={() => (more[i] = !more[i])}>
 							{more[i] ? 'Fewer fields' : 'More fields'}
-						</button>
+						</Button>
 					{/if}
 					{#if splits.length > 1}
-						<button type="button" class="quiet" onclick={() => remove(i)}>Remove split</button>
+						<Button onclick={() => remove(i)}>Remove split</Button>
 					{/if}
 				</div>
 			{/if}
@@ -344,7 +340,6 @@
 	.head {
 		margin: 0 0 var(--space-1);
 		font-family: var(--font-ui);
-		font-size: var(--text-md);
 	}
 	.money {
 		display: flex;

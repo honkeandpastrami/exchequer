@@ -5,7 +5,7 @@
 </script>
 
 <span class="amount" class:negative={sign(value) < 0} class:zero={sign(value) === 0}>
-	{formatAmount(value)}{#if code}<span class="code">{code}</span>{/if}
+	{formatAmount(value)}{#if code}<span class="code small">{code}</span>{/if}
 </span>
 
 <style>
@@ -21,7 +21,6 @@
 	}
 	.code {
 		margin-left: var(--space-1);
-		font-size: var(--text-xs);
 		color: var(--color-text-muted);
 	}
 </style>

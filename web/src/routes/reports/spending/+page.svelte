@@ -230,7 +230,6 @@
 	.block h3 {
 		justify-content: space-between;
 		margin: 0 0 var(--space-2);
-		font-size: var(--text-base);
 	}
 	.block dl {
 		display: grid;

@@ -87,18 +87,25 @@
 		color: var(--color-text-muted);
 	}
 	button.cell {
-		border-color: var(--color-border);
+		border-color: var(--color-button-border);
+		background: var(--color-button-bg);
+	}
+	button.cell,
+	button.cell :global(.mark) {
+		color: var(--color-button-text);
+	}
+	button.cell.zero {
+		opacity: 0.6;
 	}
 	.narrow button.cell {
 		border-color: transparent;
 	}
 	button.cell:hover {
-		background: var(--color-surface-alt);
+		background: var(--color-button-active);
 	}
 	button.cell[aria-pressed='true'] {
-		border-color: var(--color-accent);
-		background: var(--color-surface);
-		font-weight: var(--weight-strong);
+		border-color: var(--color-button-text);
+		background: var(--color-button-active);
 	}
 	.name {
 		flex: 1;

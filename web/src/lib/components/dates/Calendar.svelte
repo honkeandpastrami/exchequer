@@ -3,6 +3,7 @@
 	// years in a grid, zooming out from its header and back in down to the
 	// granularity asked for. It floats under its anchor like the reason
 	// bubble (SuggestionBadge), so nothing under it moves.
+	import Button from '../Button.svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import { current, type Granularity } from '../../dates';
 	import { pixels, rootFont } from '../../layout';
@@ -148,25 +149,17 @@
 	onkeydown={key}
 >
 	<div class="header">
-		<button type="button" class="quiet" aria-label="Earlier" onclick={() => turn(-1)}>‹</button>
-		<button
-			type="button"
-			class="quiet title"
-			disabled={view.level === 'year'}
-			onclick={out}
-			aria-label="{title(view)}: zoom out"
-		>
+		<Button aria-label="Earlier" onclick={() => turn(-1)}>‹</Button>
+		<Button disabled={view.level === 'year'} onclick={out} aria-label="{title(view)}: zoom out">
 			{title(view)}
-		</button>
-		<button
-			type="button"
-			class="quiet"
+		</Button>
+		<Button
 			aria-label="Later"
 			disabled={max !== undefined && beyond(page(view, 1).at, max)}
 			onclick={() => turn(1)}
 		>
 			›
-		</button>
+		</Button>
 	</div>
 	<div class="grid" style:--columns={columns}>
 		{#if view.level === 'day'}
@@ -204,7 +197,8 @@
 		background: var(--color-surface);
 		color: var(--color-text);
 		box-shadow: var(--shadow-1);
-		font: var(--text-sm) / var(--leading) var(--font-ui);
+		font-family: var(--font-ui);
+		line-height: var(--leading);
 		font-variant-numeric: var(--numeric);
 	}
 	.header {
@@ -212,9 +206,6 @@
 		grid-template-columns: auto 1fr auto;
 		gap: var(--space-1);
 		margin-bottom: var(--space-1);
-	}
-	.title:disabled {
-		opacity: 1;
 	}
 	.grid {
 		display: grid;
@@ -232,7 +223,7 @@
 		border: 0;
 		border-radius: var(--radius-sm);
 		background: transparent;
-		color: var(--color-text);
+		color: var(--color-accent);
 		text-align: center;
 	}
 	.cell:hover:not(:disabled) {
