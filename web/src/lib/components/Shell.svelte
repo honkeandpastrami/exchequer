@@ -36,8 +36,8 @@
 </script>
 
 <header class="bar">
-	<span class="brand">
-		<Brand /> <span class="version">{#await version() then v}{v}{/await}</span>
+	<span class="brand title-2">
+		<Brand /> <span class="version small">{#await version() then v}{v}{/await}</span>
 	</span>
 	<nav>
 		{#each sections as s (s.route)}
@@ -67,7 +67,6 @@
 	}
 	.brand {
 		font-family: var(--font-display);
-		font-size: var(--text-lg);
 		font-weight: var(--weight-strong);
 	}
 	.version {
@@ -75,7 +74,6 @@
 		display: inline-block;
 		min-width: 6ch;
 		font-family: var(--font-ui);
-		font-size: var(--text-xs);
 		font-weight: var(--weight-normal);
 		color: var(--color-text-muted);
 	}

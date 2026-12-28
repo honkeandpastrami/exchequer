@@ -152,7 +152,7 @@
 </div>
 
 {#each failures as f (f.file)}
-	<div class="failed"><strong>{f.file}</strong><Failure error={f.error} /></div>
+	<div><strong>{f.file}</strong><Failure error={f.error} /></div>
 {/each}
 {#if failure}<Failure error={failure} />{/if}
 
@@ -260,9 +260,6 @@
 		outline: 2px solid var(--color-focus);
 		outline-offset: 2px;
 	}
-	.failed {
-		font-size: var(--text-sm);
-	}
 	.file {
 		overflow-wrap: anywhere;
 	}
@@ -312,7 +309,6 @@
 		gap: var(--space-1) var(--space-3);
 		align-items: baseline;
 		margin: 0;
-		font-size: var(--text-sm);
 	}
 	dt {
 		color: var(--color-text-muted);

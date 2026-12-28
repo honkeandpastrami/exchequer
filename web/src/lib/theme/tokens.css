@@ -14,11 +14,13 @@
 	/* Amounts line up in columns. */
 	--numeric: tabular-nums;
 
-	--text-xs: 0.75rem;
-	--text-sm: 0.875rem;
-	--text-md: 1rem;
-	--text-lg: 1.25rem;
-	--text-xl: 1.75rem;
+	/* Font sizes, by what the text is; only base.css reads them. Titles are 1rem
+	   or more, content 0.875rem or less. */
+	--text-title-1: 1.75rem;
+	--text-title-2: 1.25rem;
+	--text-title-3: 1rem;
+	--text-content: 0.875rem;
+	--text-small: 0.75rem;
 	--leading: 1.45;
 	--weight-normal: 400;
 	--weight-strong: 600;

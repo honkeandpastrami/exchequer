@@ -288,7 +288,7 @@ const STYLE: &str = "
   --border: #343b42; --text: #e6e8ea; --muted: #9aa4ae; --accent: #5cb595;
   --on-accent: #0c1612; } }
 body { margin: 0; padding: 1rem; background: var(--bg); color: var(--text);
-  font: 1rem/1.45 system-ui, sans-serif; }
+  font: 0.875rem/1.45 system-ui, sans-serif; }
 main { max-width: 28rem; margin: 15vh auto 0; padding: 1.5rem; background: var(--surface);
   border: 1px solid var(--border); border-radius: 8px; }
 h1 { margin: 0 0 1rem; font: 600 1.75rem/1.2 'Iowan Old Style', Palatino, Georgia, serif; }

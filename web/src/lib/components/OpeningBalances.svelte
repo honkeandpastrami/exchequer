@@ -63,7 +63,6 @@
 	}
 	legend {
 		padding: 0 0 var(--space-1);
-		font-size: var(--text-sm);
 		color: var(--color-text-muted);
 	}
 	.line {

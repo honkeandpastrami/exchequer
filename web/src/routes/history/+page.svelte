@@ -201,7 +201,7 @@
 
 {#snippet upgraded(change: UpgradeRow, at: string, r: Reference)}
 	{@const row = changedRow(change, at, r)}
-	{#snippet description()}<span class="tag">{row.noun}</span>{row.title}{/snippet}
+	{#snippet description()}<span class="tag small">{row.noun}</span>{row.title}{/snippet}
 	{#snippet status()}
 		<RowStatus tone={row.tone} state={row.words} words={row.words} />
 	{/snippet}
@@ -220,7 +220,7 @@
 {#snippet entry(op: Operation, r: Reference)}
 	{@const row = rowOf(op, r)}
 	{#snippet description()}
-		{#if row.noun}<span class="tag">{row.noun}</span>{/if}{row.title}
+		{#if row.noun}<span class="tag small">{row.noun}</span>{/if}{row.title}
 	{/snippet}
 	{#snippet amount()}<Quantities items={row.amount} />{/snippet}
 	{#snippet status()}
@@ -294,7 +294,6 @@
 		border-radius: var(--radius-sm);
 		background: var(--color-surface-alt);
 		color: var(--color-text-muted);
-		font-size: var(--text-xs);
 	}
 	a.box {
 		text-decoration: none;

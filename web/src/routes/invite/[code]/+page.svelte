@@ -36,7 +36,7 @@
 	{/if}
 	<button type="button" onclick={create} disabled={busy}>Create a passkey</button>
 	{#if failure}<Failure error={failure} />{/if}
-	<p class="muted hint">The link works once, for 24 hours.</p>
+	<p class="muted small">The link works once, for 24 hours.</p>
 </div>
 
 <style>
@@ -54,8 +54,5 @@
 	}
 	p {
 		margin: 0;
-	}
-	.hint {
-		font-size: var(--text-xs);
 	}
 </style>

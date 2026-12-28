@@ -70,7 +70,7 @@
 		<button type="button" class="quiet" onclick={oncancel} disabled={busy}>Cancel</button>
 		{#if actions}<span class="more">{@render actions()}</span>{/if}
 	</div>
-	{#if facts}<p class="facts muted">{@render facts()}</p>{/if}
+	{#if facts}<p class="facts muted small">{@render facts()}</p>{/if}
 </form>
 
 <style>
@@ -95,7 +95,6 @@
 	}
 	.row-form :global(.field > span:first-child),
 	.row-form :global(.check) {
-		font-size: var(--text-sm);
 		color: var(--color-text-muted);
 	}
 	.row-form :global(.check) {
@@ -140,7 +139,6 @@
 		flex-wrap: wrap;
 		gap: var(--space-1) var(--space-4);
 		margin: var(--space-2) 0 0;
-		font-size: var(--text-xs);
 		font-family: var(--font-mono);
 	}
 </style>

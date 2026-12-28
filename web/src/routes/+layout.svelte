@@ -4,10 +4,13 @@
 	import Shell from '#lib/components/Shell.svelte';
 	import { page } from '$app/state';
 	import SignIn from '#lib/components/SignIn.svelte';
+	import { keepZoom } from '#lib/theme/keep-zoom.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
+
+	keepZoom();
 </script>
 
 <svelte:head>

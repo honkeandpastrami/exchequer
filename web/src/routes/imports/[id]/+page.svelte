@@ -931,7 +931,7 @@
 									{/if}
 								</RowForm>
 							{:else}
-								<p class="raw muted">{@render facts()}</p>
+								<p class="raw muted small">{@render facts()}</p>
 							{/if}
 						</div>
 					{/snippet}
@@ -1139,7 +1139,6 @@
 		flex-wrap: wrap;
 		gap: var(--space-1) var(--space-4);
 		margin: 0;
-		font-size: var(--text-xs);
 		font-family: var(--font-mono);
 		overflow-wrap: anywhere;
 	}

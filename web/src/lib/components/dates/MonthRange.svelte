@@ -59,7 +59,6 @@
 	/* Wide, one row; narrow, Today and the span under the stepper. Never
 	   anything in between. */
 	.range {
-		font-size: var(--text-sm);
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-2);

@@ -75,7 +75,7 @@
 <button
 	bind:this={badge}
 	type="button"
-	class="badge {suggestion.suggester.kind}"
+	class="badge small {suggestion.suggester.kind}"
 	class:unsure={!suggestion.confident}
 	aria-label="{text}: why"
 	aria-describedby={shown ? `${uid}-why` : undefined}
@@ -101,7 +101,6 @@
 		border-radius: var(--radius-sm);
 		background: var(--hue);
 		color: var(--color-on-suggest);
-		font-size: var(--text-xs);
 		line-height: var(--leading);
 		white-space: nowrap;
 		vertical-align: baseline;
@@ -135,7 +134,8 @@
 		background: var(--color-surface);
 		color: var(--color-text);
 		box-shadow: var(--shadow-1);
-		font: var(--text-md) / var(--leading) var(--font-ui);
+		font-family: var(--font-ui);
+		line-height: var(--leading);
 		overflow-wrap: anywhere;
 	}
 </style>

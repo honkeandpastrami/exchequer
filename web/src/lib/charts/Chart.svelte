@@ -73,12 +73,18 @@
 						y1={y(t)}
 						y2={y(t)}
 					/>
-					<text class="tick" x={M.left - 6} y={y(t)} text-anchor="end" dominant-baseline="middle">
+					<text
+						class="tick small"
+						x={M.left - 6}
+						y={y(t)}
+						text-anchor="end"
+						dominant-baseline="middle"
+					>
 						{formatAmount(t)}
 					</text>
 				{/each}
 				{#each labelIndexes(n, Math.max(2, Math.floor(plotW / 80))) as i (i)}
-					<text class="tick" x={x(i)} y={height - 8} text-anchor="middle">{labels[i]}</text>
+					<text class="tick small" x={x(i)} y={height - 8} text-anchor="middle">{labels[i]}</text>
 				{/each}
 				{#if hover !== null}
 					<rect class="hover" x={M.left + band * hover} y={M.top} width={band} height={plotH} />
@@ -157,7 +163,6 @@
 		stroke-width: 1.5;
 	}
 	.tick {
-		font-size: var(--text-xs);
 		fill: var(--color-text-muted);
 		font-variant-numeric: var(--numeric);
 	}
@@ -174,7 +179,6 @@
 		border: var(--border-width) solid var(--color-border);
 		border-radius: var(--radius-sm);
 		box-shadow: var(--shadow-1);
-		font-size: var(--text-sm);
 		pointer-events: none;
 		white-space: nowrap;
 	}
@@ -192,7 +196,6 @@
 		flex-wrap: wrap;
 		gap: var(--space-2) var(--space-4);
 		margin-top: var(--space-2);
-		font-size: var(--text-sm);
 		color: var(--color-text-muted);
 	}
 	.swatch {

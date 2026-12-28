@@ -477,7 +477,6 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-1);
-		font-size: var(--text-sm);
 		color: var(--color-text-muted);
 	}
 	.card {

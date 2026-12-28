@@ -24,7 +24,6 @@
 		display: flex;
 		gap: var(--space-2);
 		margin-bottom: var(--space-4);
-		font-size: var(--text-sm);
 	}
 	.tabs a {
 		padding: var(--space-1) var(--space-3);

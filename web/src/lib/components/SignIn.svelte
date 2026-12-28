@@ -81,7 +81,7 @@
 			</form>
 		</details>
 	{/if}
-	<p class="muted hint">Kept in this browser until you sign out.</p>
+	<p class="muted hint small">Kept in this browser until you sign out.</p>
 </div>
 
 <style>
@@ -105,10 +105,8 @@
 	}
 	summary {
 		cursor: pointer;
-		font-size: var(--text-sm);
 	}
 	label {
-		font-size: var(--text-sm);
 		color: var(--color-text-muted);
 	}
 	.message {
@@ -117,6 +115,5 @@
 	}
 	.hint {
 		margin: 0;
-		font-size: var(--text-xs);
 	}
 </style>

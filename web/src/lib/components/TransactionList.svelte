@@ -207,9 +207,7 @@
 						</li>
 					{/each}
 					<li>
-						<a class="clear" href={resolve(transactionsPath({}))} onclick={() => (text = '')}>
-							Clear all
-						</a>
+						<a href={resolve(transactionsPath({}))} onclick={() => (text = '')}> Clear all </a>
 					</li>
 				</ul>
 			{/snippet}
@@ -279,7 +277,6 @@
 		align-items: center;
 		gap: var(--space-2);
 		white-space: nowrap;
-		font-size: var(--text-sm);
 		color: var(--color-text-muted);
 	}
 	.showing {
@@ -306,14 +303,10 @@
 		border-radius: var(--radius-sm);
 		background: var(--color-surface-alt);
 		color: var(--color-text);
-		font-size: var(--text-sm);
 		cursor: pointer;
 	}
 	.chip:hover {
 		border-color: var(--color-accent);
-	}
-	.clear {
-		font-size: var(--text-sm);
 	}
 	.adding {
 		margin-bottom: var(--space-4);

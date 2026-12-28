@@ -12,6 +12,8 @@ request.
   `external-calls`.
 - No real household data in the repo, not even anonymized.
 - No GPL dependencies.
+- Only `web/src/lib/theme/` sets font sizes: 16px and up for titles, 14px and down for
+  everything else.
 
 ## Writing
 

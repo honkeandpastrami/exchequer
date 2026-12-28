@@ -284,7 +284,7 @@
 {/snippet}
 
 {#snippet shortId(id: string)}
-	<code class="id" title={id}>{short(id)}</code>
+	<code class="id small" title={id}>{short(id)}</code>
 {/snippet}
 
 {#snippet dateOrNone(t: string | null | undefined)}
@@ -687,7 +687,6 @@
 		border-radius: var(--radius-sm);
 		background: var(--color-bg);
 		font-family: var(--font-mono);
-		font-size: 0.9em;
 	}
 	.blocked {
 		padding: var(--space-2) var(--space-3);

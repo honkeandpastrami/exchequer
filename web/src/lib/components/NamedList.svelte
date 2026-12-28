@@ -179,7 +179,6 @@
 	}
 	.count {
 		margin-left: auto;
-		font-size: var(--text-sm);
 	}
 	.list {
 		background: var(--color-surface);

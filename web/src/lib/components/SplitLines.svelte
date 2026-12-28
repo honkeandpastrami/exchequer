@@ -344,7 +344,6 @@
 	.head {
 		margin: 0 0 var(--space-1);
 		font-family: var(--font-ui);
-		font-size: var(--text-md);
 	}
 	.money {
 		display: flex;

@@ -11,11 +11,11 @@
 </script>
 
 {#if priced}<Amount value={worth.value} {code} />{:else if total}<span class="muted">—</span>{/if}
-{#if worth.stale}<span class="tag">stale price</span>{/if}
+{#if worth.stale}<span class="tag small">stale price</span>{/if}
 {#if worth.unpriced.length}
 	{#if total}<span class="mark" aria-label="leaves out {worth.unpriced.join(', ')}: no price">
 			*
-		</span>{:else}<span class="tag missing">no price: {worth.unpriced.join(', ')}</span>{/if}
+		</span>{:else}<span class="tag missing small">no price: {worth.unpriced.join(', ')}</span>{/if}
 {/if}
 
 <style>
@@ -26,7 +26,6 @@
 		border: var(--border-width) solid var(--color-border);
 		border-radius: 999px;
 		color: var(--color-text-muted);
-		font-size: var(--text-xs);
 		line-height: 1.4;
 		white-space: nowrap;
 	}

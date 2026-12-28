@@ -204,7 +204,8 @@
 		background: var(--color-surface);
 		color: var(--color-text);
 		box-shadow: var(--shadow-1);
-		font: var(--text-sm) / var(--leading) var(--font-ui);
+		font-family: var(--font-ui);
+		line-height: var(--leading);
 		font-variant-numeric: var(--numeric);
 	}
 	.header {

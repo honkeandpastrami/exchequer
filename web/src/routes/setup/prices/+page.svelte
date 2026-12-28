@@ -217,7 +217,7 @@
 	</button>
 	{#if refreshed}
 		{@const from = refreshed.sources.map((n) => sourceName(`provider:${n}`)).join(', ')}
-		<span class="muted small">
+		<span class="muted">
 			{#if !refreshed.sources.length}
 				No sources configured
 			{:else if refreshed.running}
@@ -226,7 +226,7 @@
 				{refreshed.stored} stored from {from}
 			{/if}
 		</span>
-		{#each refreshed.errors as e (e)}<span class="warning small">{e}</span>{/each}
+		{#each refreshed.errors as e (e)}<span class="warning">{e}</span>{/each}
 	{/if}
 	<button type="button" class="add" disabled={!s.ref || form?.id === null} onclick={adding}>
 		Add price
@@ -234,7 +234,7 @@
 </div>
 
 {#if s.ref}
-	<label class="small filter">
+	<label class="filter">
 		Show <select bind:value={filter}>
 			<option value="">All commodities</option>
 			{#each sorted as c (c.id)}<option value={c.id}>{c.code}</option>{/each}
@@ -255,7 +255,7 @@
 						<td class="date">{dayName(p.date)}</td>
 						<td>
 							1 {code(p.base_id)} = <Amount value={p.rate} code={code(p.quote_id)} />
-							{#if p.provisional}<span class="muted small">so far today</span>{/if}
+							{#if p.provisional}<span class="muted">so far today</span>{/if}
 						</td>
 						<td>{sourceName(p.source)}</td>
 						<td class="actions">
@@ -299,9 +299,6 @@
 	}
 	.heading h1 {
 		margin: 0;
-	}
-	.small {
-		font-size: var(--text-sm);
 	}
 	.warning {
 		color: var(--color-warning);

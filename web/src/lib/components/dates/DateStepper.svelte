@@ -103,7 +103,6 @@
 	/* One unit: it never wraps piece by piece. The size of the
 	   content it sits over, not of the page's headings. */
 	.stepper {
-		font-size: var(--text-sm);
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-1);

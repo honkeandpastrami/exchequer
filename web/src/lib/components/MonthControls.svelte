@@ -209,7 +209,6 @@
 	.state {
 		align-items: baseline;
 		gap: var(--space-3);
-		font-size: var(--text-sm);
 	}
 	fieldset {
 		margin: 0;
@@ -227,7 +226,6 @@
 		gap: var(--space-1);
 	}
 	.field > span:first-child {
-		font-size: var(--text-sm);
 		color: var(--color-text-muted);
 	}
 	.money {

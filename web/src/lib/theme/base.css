@@ -14,7 +14,6 @@ html {
 	   section's width. */
 	scrollbar-gutter: stable;
 	font-family: var(--font-ui);
-	font-size: var(--text-md);
 	line-height: var(--leading);
 	color: var(--color-text);
 	background: var(--color-bg);
@@ -22,6 +21,8 @@ html {
 
 body {
 	margin: 0;
+	/* Not on html: spacing is in rem. */
+	font-size: var(--text-content);
 	background: var(--color-bg);
 }
 
@@ -33,14 +34,29 @@ h3 {
 	line-height: 1.2;
 	margin: 0 0 var(--space-3);
 }
+/*
+ * Font sizes. Text is content unless it's a heading, or has a class for what
+ * looks like one. Components set none (font-sizes.spec.ts).
+ */
 h1 {
-	font-size: var(--text-xl);
+	font-size: var(--text-title-1);
 }
-h2 {
-	font-size: var(--text-lg);
+h2,
+.title-2 {
+	font-size: var(--text-title-2);
 }
-h3 {
-	font-size: var(--text-md);
+h3,
+h4,
+.title-3 {
+	font-size: var(--text-title-3);
+}
+.small {
+	font-size: var(--text-small);
+}
+/* Browsers shrink these. */
+code,
+small {
+	font-size: inherit;
 }
 
 a {
@@ -57,7 +73,8 @@ a:hover {
 
 button,
 input,
-select {
+select,
+textarea {
 	font: inherit;
 	color: inherit;
 }
@@ -135,7 +152,6 @@ option {
 table {
 	width: 100%;
 	border-collapse: collapse;
-	font-size: var(--text-sm);
 }
 th {
 	text-align: left;
