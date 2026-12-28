@@ -200,16 +200,15 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-1);
-		font-size: var(--text-lg);
+		font-weight: var(--weight-strong);
 	}
 	.stat .muted {
-		font-size: var(--text-sm);
+		font-weight: var(--weight-normal);
 	}
 	.line {
 		display: flex;
 		justify-content: space-between;
 		gap: var(--space-3);
 		margin: var(--space-2) 0 0;
-		font-size: var(--text-sm);
 	}
 </style>

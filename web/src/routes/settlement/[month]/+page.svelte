@@ -168,18 +168,13 @@
 		display: contents;
 	}
 	.summary dt {
-		font-size: var(--text-xs);
 		color: var(--color-text-muted);
-	}
-	.summary.narrow dt {
-		font-size: inherit;
 	}
 	.summary dd {
 		margin: 0;
-		font-size: var(--text-lg);
+		font-weight: var(--weight-strong);
 	}
 	.summary.narrow dd {
-		font-size: inherit;
 		text-align: right;
 	}
 </style>

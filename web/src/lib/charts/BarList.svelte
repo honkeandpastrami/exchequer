@@ -33,7 +33,6 @@
 		grid-template-columns: minmax(8rem, max-content) 1fr max-content;
 		gap: var(--space-1) var(--space-3);
 		align-items: center;
-		font-size: var(--text-sm);
 	}
 	li {
 		display: contents;

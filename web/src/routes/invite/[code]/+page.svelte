@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from '#lib/components/Button.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -34,9 +35,9 @@
 	{#if session.token}
 		<p class="muted">You'll be signed in as the person this invite is for.</p>
 	{/if}
-	<button type="button" onclick={create} disabled={busy}>Create a passkey</button>
+	<Button onclick={create} disabled={busy}>Create a passkey</Button>
 	{#if failure}<Failure error={failure} />{/if}
-	<p class="muted hint">The link works once, for 24 hours.</p>
+	<p class="muted small">The link works once, for 24 hours.</p>
 </div>
 
 <style>
@@ -54,8 +55,5 @@
 	}
 	p {
 		margin: 0;
-	}
-	.hint {
-		font-size: var(--text-xs);
 	}
 </style>

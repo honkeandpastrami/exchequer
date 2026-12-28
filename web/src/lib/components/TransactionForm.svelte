@@ -1,6 +1,7 @@
 <script lang="ts">
 	// One transaction's form, opened in place: under its row to edit it, or at
 	// the top of the list to add one (blank, or like an existing one).
+	import Button from './Button.svelte';
 	import { usd } from '../settlement-currency';
 	import { resolve } from '$app/paths';
 	import { transactionsPath } from '#lib/filters.ts';
@@ -209,16 +210,12 @@
 		<SplitLines bind:this={lines} bind:splits={draft.splits} {ref} commodity={household(ref)} />
 
 		{#snippet actions()}
-			<button type="button" class="quiet" onclick={() => lines?.add()} disabled={busy}>
-				Add split
-			</button>
+			<Button onclick={() => lines?.add()} disabled={busy}>Add split</Button>
 			{#if id && oncopy}
-				<button type="button" class="quiet" onclick={() => id && oncopy(id)} disabled={busy}>
-					Copy as new
-				</button>
+				<Button onclick={() => id && oncopy(id)} disabled={busy}>Copy as new</Button>
 			{/if}
 			{#if id}
-				<button type="button" class="quiet danger" onclick={remove} disabled={busy}>Delete</button>
+				<Button danger onclick={remove} disabled={busy}>Delete</Button>
 			{/if}
 		{/snippet}
 		{#snippet facts()}

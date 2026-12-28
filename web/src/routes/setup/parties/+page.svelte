@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from '#lib/components/Button.svelte';
 	import type { Schemas } from '#lib/api/client.ts';
 	import { parties } from '#lib/api/resources.ts';
 	import Failure from '#lib/components/Failure.svelte';
@@ -84,9 +85,7 @@
 		</div>
 		{#snippet actions()}
 			{#if p}
-				<button type="button" class="quiet danger" onclick={() => remove(p)} disabled={busy}>
-					Delete
-				</button>
+				<Button danger onclick={() => remove(p)} disabled={busy}>Delete</Button>
 			{/if}
 		{/snippet}
 	</RowForm>
@@ -94,8 +93,7 @@
 
 <div class="heading">
 	<h1>Parties</h1>
-	<button
-		type="button"
+	<Button
 		disabled={!s.ref || form?.id === null}
 		onclick={() => {
 			failure = null;
@@ -103,7 +101,7 @@
 		}}
 	>
 		Add party
-	</button>
+	</Button>
 </div>
 {#if s.ref}
 	{@const r = s.ref}
@@ -120,9 +118,7 @@
 					<td>{p.name}</td>
 					<td>{partyKinds[p.kind]}</td>
 					<td class="actions">
-						<button class="link" aria-expanded={form?.id === p.id} onclick={() => edit(p)}>
-							Edit
-						</button>
+						<Button aria-expanded={form?.id === p.id} onclick={() => edit(p)}>Edit</Button>
 					</td>
 				</tr>
 				{#if form && form.id === p.id}

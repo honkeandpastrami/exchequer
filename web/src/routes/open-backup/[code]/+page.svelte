@@ -1,5 +1,6 @@
 <script lang="ts">
 	// `deploy/restore --azure` prints the link to here, and waits.
+	import Button from '#lib/components/Button.svelte';
 	import { page } from '$app/state';
 	import { ApiError } from '#lib/api/client.ts';
 	import Brand from '#lib/components/Brand.svelte';
@@ -33,7 +34,7 @@
 		<p role="status">Passkey sent. The restore continues in the terminal.</p>
 	{:else}
 		<p>Your passkey opens the backup from Azure.</p>
-		<button type="button" onclick={open} disabled={busy}>Use passkey</button>
+		<Button onclick={open} disabled={busy}>Use passkey</Button>
 		{#if failure}<Failure error={failure} />{/if}
 	{/if}
 </div>

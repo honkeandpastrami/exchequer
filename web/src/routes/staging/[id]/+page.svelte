@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from '#lib/components/Button.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -366,7 +367,9 @@
 		await tick();
 		const now = rows.find((r) => rowKey(r) === rowKey(row));
 		const at = document.getElementById(`row-${anchor(row)}`);
-		for (const box of at?.querySelectorAll<HTMLInputElement>('.box input') ?? [])
+		for (const box of at?.querySelectorAll<HTMLInputElement>(
+			'input[name^="row-"], input[name="confirmed"]'
+		) ?? [])
 			box.checked = box.type === 'radio' ? box.value === now?.decision : !!now?.confirmed;
 	}
 
@@ -437,7 +440,9 @@
 		await tick();
 		const now = changes.find((x) => changeKey(x) === changeKey(c));
 		const at = document.getElementById(`change-${changeKey(c)}`);
-		for (const box of at?.querySelectorAll<HTMLInputElement>('.box input') ?? [])
+		for (const box of at?.querySelectorAll<HTMLInputElement>(
+			'input[name^="change-"], input[name="confirmed"]'
+		) ?? [])
 			box.checked =
 				box.type === 'radio' ? (box.value === 'omit') === now?.omitted : !!now?.confirmed;
 	}
@@ -806,7 +811,7 @@
 
 			<div class="actions" class:narrow={look === 'narrow'}>
 				<div class="commit">
-					<button disabled={busy || line.blocked} onclick={() => tryCommit(i)}> Commit </button>
+					<Button disabled={busy || line.blocked} onclick={() => tryCommit(i)}>Commit</Button>
 					<span class="commit-line">
 						{#if line.blocked}<Mark tone="error" label="Incomplete" quiet />{/if}
 						{line.text}
@@ -814,11 +819,11 @@
 				</div>
 				<div class="others">
 					{#if i.format}
-						<button class="quiet" disabled={busy || refreshing} onclick={refresh}>
+						<Button disabled={busy || refreshing} onclick={refresh}>
 							{refreshing ? 'Refreshing…' : 'Refresh suggestions'}
-						</button>
+						</Button>
 					{/if}
-					<button class="quiet danger" onclick={discard}>Discard</button>
+					<Button danger onclick={discard}>Discard</Button>
 				</div>
 			</div>
 			{#if asking}
@@ -828,8 +833,8 @@
 						{unconfirmedQuestion(i.readiness)}
 					</p>
 					<div class="buttons">
-						<button disabled={busy} onclick={commit}>Commit anyway</button>
-						<button class="quiet" onclick={() => (asking = false)}>Cancel</button>
+						<Button disabled={busy} onclick={commit}>Commit anyway</Button>
+						<Button onclick={() => (asking = false)}>Cancel</Button>
 					</div>
 				</div>
 			{/if}
@@ -1040,14 +1045,7 @@
 								{/snippet}
 								{#snippet more()}
 									{#if bank && adds && row.status !== 'transfer_pair'}
-										<button
-											type="button"
-											class="quiet"
-											onclick={() => lines?.add()}
-											disabled={f.busy}
-										>
-											Add split
-										</button>
+										<Button onclick={() => lines?.add()} disabled={f.busy}>Add split</Button>
 									{/if}
 								{/snippet}
 								<RowForm
@@ -1092,7 +1090,7 @@
 									{/if}
 								</RowForm>
 							{:else}
-								<p class="raw muted">{@render facts()}</p>
+								<p class="raw muted small">{@render facts()}</p>
 							{/if}
 						</div>
 					{/snippet}
@@ -1232,9 +1230,6 @@
 		flex-wrap: wrap;
 		gap: var(--space-3);
 	}
-	.danger {
-		color: var(--color-negative);
-	}
 	.notice {
 		margin: 0 0 var(--space-3);
 		padding: var(--space-3) var(--space-4);
@@ -1280,7 +1275,6 @@
 		flex-wrap: wrap;
 		gap: var(--space-1) var(--space-4);
 		margin: 0;
-		font-size: var(--text-xs);
 		font-family: var(--font-mono);
 		overflow-wrap: anywhere;
 	}

@@ -47,7 +47,7 @@
 			</span>
 		{/if}
 	</div>
-	<div class="labels" aria-hidden="true">
+	<div class="labels small" aria-hidden="true">
 		{#each stops as days, i (days)}
 			{@const x = (i / (stops.length - 1)) * 100}
 			<span style:left="{x}%" style:transform="translateX(-{i === 0 ? 0 : days ? 50 : 100}%)">
@@ -97,12 +97,10 @@
 		border: var(--border-width) solid var(--color-border);
 		border-radius: var(--radius-sm);
 		box-shadow: var(--shadow-1);
-		font-size: var(--text-sm);
 		white-space: nowrap;
 		pointer-events: none;
 	}
 	.labels {
-		font-size: var(--text-xs);
 		color: var(--color-text-muted);
 	}
 	.labels span {

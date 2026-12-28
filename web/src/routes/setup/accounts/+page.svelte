@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from '#lib/components/Button.svelte';
 	import { resolve } from '$app/paths';
 	import { usd } from '#lib/settlement-currency.ts';
 	import { transactionsPath } from '#lib/filters.ts';
@@ -198,8 +199,7 @@
 
 <div class="heading">
 	<h1>Accounts</h1>
-	<button
-		type="button"
+	<Button
 		disabled={!s.ref || !!fresh}
 		onclick={() => {
 			if (!s.ref) return;
@@ -209,7 +209,7 @@
 		}}
 	>
 		Add account
-	</button>
+	</Button>
 </div>
 
 {#if s.ref}
@@ -305,13 +305,9 @@
 							</td>
 							<td class="actions">
 								<a href={resolve(transactionsPath({ account_id: [a.id] }))}>Transactions</a>
-								<button
-									class="link"
-									aria-expanded={editing?.id === a.id}
-									onclick={() => edit(a, r)}
-								>
+								<Button aria-expanded={editing?.id === a.id} onclick={() => edit(a, r)}>
 									Edit
-								</button>
+								</Button>
 							</td>
 						</tr>
 						{#if editing?.id === a.id}
@@ -382,15 +378,14 @@
 												<span class="numbers">
 													{#each e.numbers as n (n.id)}
 														<span class="number">
-															…{n.last4}<button
-																type="button"
-																class="link danger"
+															…{n.last4}<Button
+																danger
 																onclick={() => removeNumber(n)}
 																disabled={busy}
 																aria-label={`Remove the number ending ${n.last4}`}
 															>
 																×
-															</button>
+															</Button>
 														</span>
 													{:else}
 														<span class="muted">none</span>
@@ -411,25 +406,14 @@
 															}
 														}}
 													/>
-													<button
-														type="button"
-														onclick={addNumber}
-														disabled={busy || !e.newNumber.trim()}
-													>
+													<Button onclick={addNumber} disabled={busy || !e.newNumber.trim()}>
 														Add
-													</button>
+													</Button>
 												</span>
 											</label>
 										</div>
 										{#snippet actions()}
-											<button
-												type="button"
-												class="quiet danger"
-												onclick={() => remove(a)}
-												disabled={busy}
-											>
-												Delete
-											</button>
+											<Button danger onclick={() => remove(a)} disabled={busy}>Delete</Button>
 										{/snippet}
 									</RowForm>
 								</td>
@@ -477,7 +461,6 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-1);
-		font-size: var(--text-sm);
 		color: var(--color-text-muted);
 	}
 	.card {
@@ -527,7 +510,7 @@
 		text-align: right;
 		white-space: nowrap;
 	}
-	.actions > * + * {
+	.actions > :global(* + *) {
 		margin-left: var(--space-3);
 	}
 </style>

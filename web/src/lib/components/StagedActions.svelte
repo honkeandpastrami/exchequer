@@ -1,8 +1,9 @@
 <script lang="ts" generics="Choice extends string">
-	// What can be done with a staged row, the same boxes in the same order on
+	// What can be done with a staged row, the same buttons in the same order on
 	// every one: Add and Omit, Confirmed, Edit. One that doesn't apply is
 	// disabled, never left out.
 	import type { Snippet } from 'svelte';
+	import Button from './Button.svelte';
 
 	let {
 		name,
@@ -38,7 +39,7 @@
 <fieldset>
 	<legend>On commit</legend>
 	{#each choices as c (c.value)}
-		<label class="box">
+		<Button choice fill disabled={c.disabled}>
 			<input
 				type="radio"
 				{name}
@@ -48,21 +49,22 @@
 				onchange={() => onchoose(c.value)}
 			/>
 			{c.label}
-		</label>
+		</Button>
 	{/each}
 	{@render by?.()}
 </fieldset>
 <div class="tools">
-	<label class="box">
+	<Button choice fill disabled={!confirmable}>
 		<input
+			name="confirmed"
 			type="checkbox"
 			checked={confirmed}
 			disabled={!confirmable}
 			onchange={(e) => onconfirm(e.currentTarget.checked)}
 		/>
 		Confirmed
-	</label>
-	<button class="box" aria-expanded={open} disabled={!editable} onclick={ontoggle}>Edit</button>
+	</Button>
+	<Button fill aria-expanded={open} disabled={!editable} onclick={ontoggle}>Edit</Button>
 </div>
 
 <style>

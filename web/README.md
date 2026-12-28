@@ -19,7 +19,9 @@ Either is kept in the browser's localStorage until you sign out.
 
 - `src/lib/theme/tokens.css`: every font, color, size and spacing, light and dark.
   Restyling the app means editing this file; components use only these variables.
-- `src/lib/theme/base.css`: element defaults built from the tokens.
+- `src/lib/theme/base.css`: element defaults built from the tokens, and every font size. Text
+  is content (14px) unless it's a heading; `small`, `title-2` and `title-3` are the only
+  classes that change it.
 - `src/lib/api/`: the generated types (`schema.d.ts`, committed) and the client.
 - `src/lib/money.ts`: amounts stay decimal strings; sums use `big.js`. ESLint rejects
   `parseFloat` and `Number`.

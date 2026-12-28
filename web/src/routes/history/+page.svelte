@@ -4,6 +4,7 @@
 	// older than the undo window is gone. `?entity=<id>` shows only what
 	// changed one thing. Upgrades are in it too, for good;
 	// `?upgrade=<id>` shows what one changed.
+	import Button from '#lib/components/Button.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -118,12 +119,12 @@
 {#if entity}
 	<p class="showing">
 		One transaction’s history
-		<button type="button" class="quiet" onclick={() => goto(resolve('/history'))}>Show all</button>
+		<Button onclick={() => goto(resolve('/history'))}>Show all</Button>
 	</p>
 {:else if upgradeId}
 	<p class="showing">
 		What the upgrade{one ? ` to ${one.release}` : ''} changed
-		<button type="button" class="quiet" onclick={() => goto(resolve('/history'))}>Show all</button>
+		<Button onclick={() => goto(resolve('/history'))}>Show all</Button>
 	</p>
 {/if}
 
@@ -152,7 +153,7 @@
 		{:else if next}
 			{@const cursor = next}
 			<p class="foot">
-				<button class="quiet" onclick={() => load(cursor, entity, upgradeId)}>Load more</button>
+				<Button onclick={() => load(cursor, entity, upgradeId)}>Load more</Button>
 			</p>
 		{/if}
 	</div>
@@ -183,7 +184,7 @@
 	{#snippet actions()}
 		<div class="tools">
 			{#if u.has_rows}
-				<a class="box" href={resolve(`/history?upgrade=${u.id}`)}>Changes</a>
+				<Button fill href={resolve(`/history?upgrade=${u.id}`)}>Changes</Button>
 			{/if}
 		</div>
 	{/snippet}
@@ -201,7 +202,7 @@
 
 {#snippet upgraded(change: UpgradeRow, at: string, r: Reference)}
 	{@const row = changedRow(change, at, r)}
-	{#snippet description()}<span class="tag">{row.noun}</span>{row.title}{/snippet}
+	{#snippet description()}<span class="tag small">{row.noun}</span>{row.title}{/snippet}
 	{#snippet status()}
 		<RowStatus tone={row.tone} state={row.words} words={row.words} />
 	{/snippet}
@@ -220,7 +221,7 @@
 {#snippet entry(op: Operation, r: Reference)}
 	{@const row = rowOf(op, r)}
 	{#snippet description()}
-		{#if row.noun}<span class="tag">{row.noun}</span>{/if}{row.title}
+		{#if row.noun}<span class="tag small">{row.noun}</span>{/if}{row.title}
 	{/snippet}
 	{#snippet amount()}<Quantities items={row.amount} />{/snippet}
 	{#snippet status()}
@@ -237,17 +238,17 @@
 	{#snippet actions()}
 		<div class="tools">
 			{#if op.undoable}
-				<button class="box" disabled={busy[op.id]} onclick={() => undo(op)}>
+				<Button fill disabled={busy[op.id]} onclick={() => undo(op)}>
 					{busy[op.id] ? 'Undoing…' : 'Undo'}
-				</button>
+				</Button>
 			{/if}
 			{#if row.batch && !op.undone}
-				<a class="box" href={resolve(transactionsPath({ import_batch_id: row.batch }))}>
+				<Button fill href={resolve(transactionsPath({ import_batch_id: row.batch }))}>
 					Transactions
-				</a>
+				</Button>
 			{/if}
 			{#if row.transaction && !entity}
-				<a class="box" href={resolve(`/history?entity=${row.transaction}`)}>History</a>
+				<Button fill href={resolve(`/history?entity=${row.transaction}`)}>History</Button>
 			{/if}
 		</div>
 	{/snippet}
@@ -294,9 +295,5 @@
 		border-radius: var(--radius-sm);
 		background: var(--color-surface-alt);
 		color: var(--color-text-muted);
-		font-size: var(--text-xs);
-	}
-	a.box {
-		text-decoration: none;
 	}
 </style>

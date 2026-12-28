@@ -164,7 +164,6 @@
 		justify-content: space-between;
 		gap: var(--space-3);
 		margin: 0 0 var(--space-2);
-		font-size: var(--text-base);
 	}
 	.month dl {
 		display: grid;

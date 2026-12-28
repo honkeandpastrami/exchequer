@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from '#lib/components/Button.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { all, api, ok, type Schemas } from '#lib/api/client.ts';
@@ -131,8 +132,8 @@
 <h1>Staging</h1>
 
 <div class="top">
-	<label class="upload">
-		<span class="button">{busy ? 'Uploading…' : 'Upload files'}</span>
+	<Button choice disabled={busy}>
+		{busy ? 'Uploading…' : 'Upload files'}
 		<input
 			bind:this={input}
 			type="file"
@@ -141,14 +142,14 @@
 			disabled={busy}
 			onchange={(e) => e.currentTarget.files?.length && upload(e.currentTarget.files)}
 		/>
-	</label>
-	<button disabled={committing || busy || ready.length === 0} onclick={commitReady}>
+	</Button>
+	<Button disabled={committing || busy || ready.length === 0} onclick={commitReady}>
 		Commit {ready.length} ready
-	</button>
+	</Button>
 </div>
 
 {#each failures as f (f.file)}
-	<div class="failed"><strong>{f.file}</strong><Failure error={f.error} /></div>
+	<div><strong>{f.file}</strong><Failure error={f.error} /></div>
 {/each}
 {#if failure}<Failure error={failure} />{/if}
 
@@ -182,7 +183,7 @@
 						<dd>{stampName(imp.created_at)} by <Who who={imp} /></dd>
 						<dd class="aside">
 							{#if st !== 'incomplete'}
-								<button disabled={committing || busy} onclick={() => tryCommit(imp)}>Commit</button>
+								<Button disabled={committing || busy} onclick={() => tryCommit(imp)}>Commit</Button>
 							{/if}
 						</dd>
 						{#if imp.format}
@@ -217,8 +218,8 @@
 								{unconfirmedQuestion(imp.readiness)}
 							</p>
 							<div class="buttons">
-								<button disabled={committing} onclick={() => commitOne(imp)}>Commit anyway</button>
-								<button class="quiet" onclick={() => (asking = null)}>Cancel</button>
+								<Button disabled={committing} onclick={() => commitOne(imp)}>Commit anyway</Button>
+								<Button onclick={() => (asking = null)}>Cancel</Button>
 							</div>
 						</div>
 					{/if}
@@ -240,31 +241,6 @@
 		justify-content: space-between;
 		gap: var(--space-3);
 		margin-bottom: var(--space-4);
-	}
-	/* The file input itself is hidden; its label is the button. */
-	.upload input {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-	}
-	.upload .button {
-		display: inline-flex;
-		align-items: center;
-		padding: var(--space-1) var(--space-3);
-		border: var(--border-width) solid var(--color-accent);
-		border-radius: var(--radius-sm);
-		background: var(--color-accent);
-		color: var(--color-on-accent);
-		cursor: pointer;
-	}
-	.upload:focus-within .button {
-		outline: 2px solid var(--color-focus);
-		outline-offset: 2px;
-	}
-	.failed {
-		font-size: var(--text-sm);
 	}
 	.file {
 		overflow-wrap: anywhere;
@@ -315,7 +291,6 @@
 		gap: var(--space-1) var(--space-3);
 		align-items: baseline;
 		margin: 0;
-		font-size: var(--text-sm);
 	}
 	dt {
 		color: var(--color-text-muted);

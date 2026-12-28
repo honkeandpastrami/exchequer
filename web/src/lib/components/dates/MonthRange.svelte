@@ -4,6 +4,7 @@
 	// many months it spans. The calendar picks the last month. It's a section of
 	// its own, so it switches looks by itself wherever it sits:
 	// narrow, Today and the span move to a second row.
+	import Button from '../Button.svelte';
 	import { addMonths, rangeName, thisMonth } from '../../dates';
 	import Section from '../Section.svelte';
 	import DateStepper from './DateStepper.svelte';
@@ -34,14 +35,7 @@
 			/>
 			<span class="second">
 				{#if l === 'narrow'}
-					<button
-						type="button"
-						class="quiet"
-						disabled={end === now}
-						onclick={() => onchange(now, span)}
-					>
-						Today
-					</button>
+					<Button disabled={end === now} onclick={() => onchange(now, span)}>Today</Button>
 				{/if}
 				<select
 					value={String(span)}
@@ -59,7 +53,6 @@
 	/* Wide, one row; narrow, Today and the span under the stepper. Never
 	   anything in between. */
 	.range {
-		font-size: var(--text-sm);
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-2);

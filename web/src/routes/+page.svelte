@@ -80,7 +80,7 @@
 	{@const { groups, valued, checks } = data.value}
 	{#each groups as g (g.owner.id)}
 		<section class="owner">
-			<h2>{g.owner.name} <span class="muted kind">{partyKinds[g.owner.kind]}</span></h2>
+			<h2>{g.owner.name} <span class="muted kind small">{partyKinds[g.owner.kind]}</span></h2>
 			<div class="scroll">
 				<table>
 					<thead>
@@ -97,7 +97,7 @@
 										<a href={resolve(transactionsPath({ account_id: [r.account.id] }))}>
 											{r.account.name}
 										</a>
-										{#if r.account.archived}<span class="muted tag">archived</span>{/if}
+										{#if r.account.archived}<span class="muted tag small">archived</span>{/if}
 									</td>
 									<td class="muted kind-col">{accountKinds[r.account.kind]}</td>
 									<td class="num">
@@ -194,7 +194,6 @@
 	}
 	label,
 	.caption {
-		font-size: var(--text-sm);
 		color: var(--color-text-muted);
 	}
 	.owner {
@@ -208,7 +207,6 @@
 	.kind,
 	.tag {
 		font-family: var(--font-ui);
-		font-size: var(--text-xs);
 		font-weight: var(--weight-normal);
 	}
 	.tag {
@@ -241,7 +239,6 @@
 	td.check {
 		width: 1%;
 		white-space: nowrap;
-		font-size: var(--text-sm);
 	}
 	/* A tag in a link is underlined like the link (a tag is a box of its own). */
 	td.check a :global(.tag) {

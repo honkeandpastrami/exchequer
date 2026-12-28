@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from '#lib/components/Button.svelte';
 	import { page } from '$app/state';
 	import { api, ok, type Schemas } from '#lib/api/client.ts';
 	import Failure from '#lib/components/Failure.svelte';
@@ -71,10 +72,8 @@
 			{/if}
 		</ul>
 		<p class="answers">
-			<button type="button" onclick={approve} disabled={busy}>Approve</button>
-			<button type="button" class="quiet" onclick={() => leave(a.decline_url)} disabled={busy}>
-				Decline
-			</button>
+			<Button onclick={approve} disabled={busy}>Approve</Button>
+			<Button onclick={() => leave(a.decline_url)} disabled={busy}>Decline</Button>
 		</p>
 	{/if}
 	{#if failure}<Failure error={failure} />{/if}
