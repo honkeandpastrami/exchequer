@@ -2,7 +2,7 @@
 //! audit log entries and deleted rows (kept by triggers, see migration 0032)
 //! written in one database transaction, which `xact` names. The history is
 //! the recent operations that deleted something, edited a transaction or an
-//! opening balance, or committed an import; undoing one puts back what it removed. After the undo
+//! opening balance, or committed a staged set; undoing one puts back what it removed. After the undo
 //! window, what was kept to undo is erased.
 
 use sqlx::{PgConnection, PgExecutor};
@@ -26,9 +26,8 @@ pub struct Entry {
 }
 
 /// The operations in the history, newest first: made since `since`, that
-/// deleted a row, edited a transaction or an opening balance, or committed an
-/// import, touching
-/// `entity_id` if given, and before the operation whose newest entry is
+/// deleted a row, edited a transaction or an opening balance, or committed a
+/// staged set, touching `entity_id` if given, and before the operation whose newest entry is
 /// `before` if given.
 pub async fn operations(
     db: impl PgExecutor<'_>,
@@ -62,20 +61,27 @@ pub async fn operations(
     Ok(rows.into_iter().map(|r| (r.xact, r.last)).collect())
 }
 
-/// Every entry of these operations, oldest first; of a committed import, not
-/// what it added (its import batch has that).
-pub async fn entries(db: impl PgExecutor<'_>, xacts: &[i64]) -> Result<Vec<Entry>, sqlx::Error> {
+/// Every entry of these operations, oldest first; without `rows`, not what a
+/// committed set's bank file added (its import batch has that).
+pub async fn entries(
+    db: impl PgExecutor<'_>,
+    xacts: &[i64],
+    rows: bool,
+) -> Result<Vec<Entry>, sqlx::Error> {
     sqlx::query_as!(
         Entry,
         "SELECT a.id, a.xact, a.at, a.action, a.entity, a.entity_id, a.token_id, a.before, a.after
          FROM audit_log a
          WHERE a.xact = ANY($1)
-           AND NOT (a.action = 'create'
-                    AND EXISTS (SELECT 1 FROM audit_log i
-                                WHERE i.xact = a.xact AND i.entity = 'staged_import'
-                                  AND i.before->>'committed' = 'true'))
+           AND ($2 OR a.action <> 'create'
+                OR NOT EXISTS (SELECT 1 FROM audit_log i
+                               WHERE i.xact = a.xact AND i.entity = 'staged_import'
+                                 AND i.before->>'committed' = 'true'
+                                 AND (a.after->>'import_batch_id' = i.after->>'import_batch_id'
+                                      OR a.after->>'source' = 'ofx')))
          ORDER BY a.id",
         xacts,
+        rows,
     )
     .fetch_all(db)
     .await

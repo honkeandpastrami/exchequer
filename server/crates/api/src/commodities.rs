@@ -6,6 +6,7 @@ use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use store::audit::Action;
 use store::commodities::CommodityRow;
 use utoipa::ToSchema;
@@ -15,7 +16,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::Principal;
-use crate::common::{audit, delete_error, id_cursor, write_error};
+use crate::common::{Snapshot, audit, delete_error, id_cursor, write_error};
 use crate::conventions::{IfMatch, Page, PageParams, etag};
 use crate::problem::{Json, Path, Problem, Query};
 
@@ -115,6 +116,116 @@ fn respond(status: StatusCode, item: &Commodity) -> Response {
     (status, etag(item.version), axum::Json(item)).into_response()
 }
 
+/// As the API shows it now, and its version; `None` if there's none.
+pub(crate) async fn snapshot(db: &mut PgConnection, id: Uuid) -> Result<Option<Snapshot>, Problem> {
+    let Some(row) = store::commodities::get(&mut *db, id, false).await? else {
+        return Ok(None);
+    };
+    let item = Commodity::try_from(row)?;
+    Snapshot::of(&item, item.version).map(Some)
+}
+
+/// Creates one as `id`, with every check a `POST` makes, and records it.
+pub(crate) async fn create_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    req: NewCommodity,
+) -> Result<Commodity, Problem> {
+    let new = row(id, &req.code, req.kind, req.precision)?;
+    let saved = store::commodities::upsert(&mut *db, &new)
+        .await
+        .map_err(|e| write_error(e, || format!("commodity {} already exists", new.code)))?;
+    let item = Commodity::try_from(saved)?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Create,
+        "commodity",
+        item.id,
+        None,
+        Some(&item),
+    )
+    .await?;
+    Ok(item)
+}
+
+/// Changes `id` from this version, with every check a `PATCH` makes, and
+/// records it.
+pub(crate) async fn update_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    version: i64,
+    req: CommodityUpdate,
+) -> Result<Commodity, Problem> {
+    let before = store::commodities::get(&mut *db, id, true)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    if before.version != version {
+        return Err(Problem::stale());
+    }
+    let before = Commodity::try_from(before)?;
+    let precision = req.precision.unwrap_or(before.precision);
+    if precision < before.precision {
+        return Err(Problem::invalid(
+            "precision can only increase: lowering it could invalidate stored amounts",
+        ));
+    }
+    let changed = row(
+        id,
+        req.code.as_deref().unwrap_or(&before.code),
+        req.kind.unwrap_or(before.kind),
+        precision,
+    )?;
+    let saved = store::commodities::upsert(&mut *db, &changed)
+        .await
+        .map_err(|e| write_error(e, || format!("commodity {} already exists", changed.code)))?;
+    let after = Commodity::try_from(saved)?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Update,
+        "commodity",
+        id,
+        Some(&before),
+        Some(&after),
+    )
+    .await?;
+    Ok(after)
+}
+
+/// Deletes `id` at this version, with every check a `DELETE` makes, and
+/// records it.
+pub(crate) async fn delete_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    version: i64,
+) -> Result<(), Problem> {
+    let before = store::commodities::get(&mut *db, id, true)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    if before.version != version {
+        return Err(Problem::stale());
+    }
+    store::commodities::delete(&mut *db, id)
+        .await
+        .map_err(delete_error)?;
+    let before = Commodity::try_from(before)?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Delete,
+        "commodity",
+        id,
+        Some(&before),
+        None,
+    )
+    .await?;
+    Ok(())
+}
+
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewCommodity {
@@ -175,22 +286,8 @@ async fn create(
     Extension(principal): Extension<Principal>,
     Json(req): Json<NewCommodity>,
 ) -> Result<Response, Problem> {
-    let new = row(Uuid::now_v7(), &req.code, req.kind, req.precision)?;
     let mut tx = state.pool.begin().await?;
-    let saved = store::commodities::upsert(&mut *tx, &new)
-        .await
-        .map_err(|e| write_error(e, || format!("commodity {} already exists", new.code)))?;
-    let item = Commodity::try_from(saved)?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Create,
-        "commodity",
-        item.id,
-        None,
-        Some(&item),
-    )
-    .await?;
+    let item = create_in(&mut tx, principal, Uuid::now_v7(), req).await?;
     tx.commit().await?;
     let mut res = respond(StatusCode::CREATED, &item);
     if let Ok(loc) = format!("/api/v1/commodities/{}", item.id).parse() {
@@ -215,39 +312,7 @@ async fn update(
     Json(req): Json<CommodityUpdate>,
 ) -> Result<Response, Problem> {
     let mut tx = state.pool.begin().await?;
-    let before = store::commodities::get(&mut *tx, id, true)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if before.version != version {
-        return Err(Problem::stale());
-    }
-    let before = Commodity::try_from(before)?;
-    let precision = req.precision.unwrap_or(before.precision);
-    if precision < before.precision {
-        return Err(Problem::invalid(
-            "precision can only increase: lowering it could invalidate stored amounts",
-        ));
-    }
-    let changed = row(
-        id,
-        req.code.as_deref().unwrap_or(&before.code),
-        req.kind.unwrap_or(before.kind),
-        precision,
-    )?;
-    let saved = store::commodities::upsert(&mut *tx, &changed)
-        .await
-        .map_err(|e| write_error(e, || format!("commodity {} already exists", changed.code)))?;
-    let after = Commodity::try_from(saved)?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Update,
-        "commodity",
-        id,
-        Some(&before),
-        Some(&after),
-    )
-    .await?;
+    let after = update_in(&mut tx, principal, id, version, req).await?;
     tx.commit().await?;
     Ok(respond(StatusCode::OK, &after))
 }
@@ -266,26 +331,7 @@ async fn delete(
     IfMatch(version): IfMatch,
 ) -> Result<StatusCode, Problem> {
     let mut tx = state.pool.begin().await?;
-    let before = store::commodities::get(&mut *tx, id, true)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if before.version != version {
-        return Err(Problem::stale());
-    }
-    store::commodities::delete(&mut *tx, id)
-        .await
-        .map_err(delete_error)?;
-    let before = Commodity::try_from(before)?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Delete,
-        "commodity",
-        id,
-        Some(&before),
-        None,
-    )
-    .await?;
+    delete_in(&mut tx, principal, id, version).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

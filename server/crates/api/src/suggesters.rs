@@ -17,9 +17,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::AppState;
-use crate::imports::Label;
 use crate::params::{BACKTEST_MONTHS, BACKTEST_REMOTE_MONTHS};
 use crate::problem::{Problem, Query};
+use crate::staging::Label;
 use crate::suggestions::{catalog, history};
 
 pub fn routes() -> OpenApiRouter<AppState> {

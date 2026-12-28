@@ -28,7 +28,8 @@
 		id?: string;
 		/** What the row is, for screen readers. */
 		label: string;
-		date: string;
+		/** What isn't dated has none. */
+		date?: string;
 		/** Its colour, as a strip down its left edge. */
 		tone?: Tone;
 		/** Just brought into view: a highlight that fades. */
@@ -55,7 +56,7 @@
 	class:muted
 	aria-label={label}
 >
-	<div class="date">{dayName(date)}</div>
+	<div class="date">{date ? dayName(date) : ''}</div>
 	<div class="desc">{@render description()}</div>
 	<div class="amount">{@render amount()}</div>
 	{#if status}<div class="status">{@render status()}</div>{/if}

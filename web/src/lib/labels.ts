@@ -17,6 +17,14 @@ export const partyKinds: Record<Schemas['PartyKind'], string> = {
 	business: 'Business'
 };
 
+export const commodityKinds: Record<Schemas['CommodityKind'], string> = {
+	fiat: 'Currency',
+	security: 'Security',
+	fund: 'Fund',
+	crypto: 'Crypto',
+	other: 'Other'
+};
+
 /** Position of `key` in `labels`' order, for sorting. */
 export function rank<K extends string>(labels: Record<K, string>, key: K): number {
 	return Object.keys(labels).indexOf(key);

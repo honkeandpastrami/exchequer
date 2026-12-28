@@ -88,7 +88,7 @@ async fn remote_ai_answers_what_local_ai_leaves_unsure(pool: PgPool) {
 
     // A card number in the bank's text: never sent.
     let csv = "Date,Description,Amount\n03/01/2026,CORNER CAFE 4111111111111111,-4.50\n";
-    let r = call(&pool, "POST", "/api/v1/imports?file_name=card.csv")
+    let r = call(&pool, "POST", "/api/v1/staging/files?file_name=card.csv")
         .token(&h.t)
         .bytes(csv.as_bytes().to_vec())
         .suggestions(with_remote(&fake))
@@ -119,7 +119,7 @@ async fn remote_ai_answers_what_local_ai_leaves_unsure(pool: PgPool) {
         .send(
             &pool,
             "GET",
-            &format!("/api/v1/imports/{}/rows", r.id()),
+            &format!("/api/v1/staging/{}/rows", r.id()),
             None,
         )
         .await;

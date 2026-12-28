@@ -1,4 +1,4 @@
-// Import review: what matching found for each staged row
+// Staging: what matching found for each staged row
 // (its label), what committing does with it (its choice), and what it needs
 // (its state, shown as its colour).
 
@@ -49,6 +49,24 @@ export const stateOrder: State[] = ['incomplete', 'unconfirmed', 'ready', 'omitt
 export const allRows = (rows: Schemas['StateCounts']) =>
 	stateOrder.reduce((n, s) => n + rows[s], 0);
 
+/** Two counts as one: a set's bank rows and its other changes. */
+export const together = (
+	a: Schemas['StateCounts'],
+	b: Schemas['StateCounts']
+): Schemas['StateCounts'] => ({
+	incomplete: a.incomplete + b.incomplete,
+	unconfirmed: a.unconfirmed + b.unconfirmed,
+	ready: a.ready + b.ready,
+	omitted: a.omitted + b.omitted
+});
+
+/** What a set is called: its title, or its file's name. */
+export const setName = (s: {
+	title?: string | null;
+	file_name?: string | null;
+	format?: string | null;
+}): string => s.title ?? s.file_name ?? (s.format ? `${s.format.toUpperCase()} file` : 'A file');
+
 /** `…6789`, or what to call a statement without a number. */
 export function statementName(s: Schemas['StagedStatement']): string {
 	return s.number_last4 ? `…${s.number_last4}` : 'No account number';
@@ -63,15 +81,22 @@ export function commitLine(r: Schemas['Readiness']): { blocked: boolean; text: s
 			blocked: true,
 			text: several(r.no_account, 'statement has no account', 'statements have no account')
 		};
-	if (r.rows.incomplete)
-		return { blocked: true, text: several(r.rows.incomplete, 'row', 'rows') + ' incomplete' };
-	return { blocked: false, text: `adds ${several(r.adds, 'transaction', 'transactions')}` };
+	const incomplete = r.rows.incomplete + r.changes.incomplete;
+	if (incomplete)
+		return { blocked: true, text: several(incomplete, 'row', 'rows') + ' incomplete' };
+	const made = allRows(r.changes) - r.changes.omitted;
+	const adds = `adds ${several(r.adds, 'transaction', 'transactions')}`;
+	const makes = `makes ${several(made, 'change', 'changes')}`;
+	if (r.state === 'incomplete') return { blocked: true, text: 'nothing staged' };
+	if (!made) return { blocked: false, text: adds };
+	if (!allRows(r.rows)) return { blocked: false, text: makes };
+	return { blocked: false, text: `${adds}, ${makes.replace('change', 'other change')}` };
 }
 
 /** What committing with anything unconfirmed asks first; nothing if there's
  * none. */
 export function unconfirmedQuestion(r: Schemas['Readiness']): string {
-	const rows = r.rows.unconfirmed;
+	const rows = r.rows.unconfirmed + r.changes.unconfirmed;
 	const accounts = r.accounts_unconfirmed;
 	if (!rows && !accounts) return '';
 	const what = [
@@ -173,17 +198,18 @@ export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.strin
  * only what did is drawn again. The row being edited (`open`) stays as it was;
  * `held` is what it became.
  */
-export function mergeRows<R extends Schemas['StagedRow']>(
+export function mergeRows<R>(
 	before: R[],
 	fresh: R[],
-	open: string | null
+	open: string | null,
+	key: (r: R) => string
 ): { rows: R[]; held: R | null } {
-	const old = new Map(before.map((r) => [rowKey(r), r]));
+	const old = new Map(before.map((r) => [key(r), r]));
 	let held: R | null = null;
 	const rows = fresh.map((r) => {
-		const was = old.get(rowKey(r));
+		const was = old.get(key(r));
 		if (!was || same(was, r)) return was ?? r;
-		if (rowKey(r) !== open) return r;
+		if (key(r) !== open) return r;
 		held = r;
 		return was;
 	});

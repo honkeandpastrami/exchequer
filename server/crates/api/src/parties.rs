@@ -6,6 +6,7 @@ use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use store::audit::Action;
 use store::parties::PartyRow;
 use utoipa::ToSchema;
@@ -15,7 +16,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::Principal;
-use crate::common::{audit, delete_error, id_cursor, valid_name, write_error};
+use crate::common::{Snapshot, audit, delete_error, id_cursor, valid_name, write_error};
 use crate::conventions::{IfMatch, Page, PageParams, etag};
 use crate::problem::{Json, Path, Problem, Query};
 
@@ -78,6 +79,116 @@ fn respond(status: StatusCode, party: &Party) -> Response {
     (status, etag(party.version), axum::Json(party)).into_response()
 }
 
+/// As the API shows it now, and its version; `None` if there's none.
+pub(crate) async fn snapshot(db: &mut PgConnection, id: Uuid) -> Result<Option<Snapshot>, Problem> {
+    let Some(row) = store::parties::get(&mut *db, id, false).await? else {
+        return Ok(None);
+    };
+    let item = Party::try_from(row)?;
+    Snapshot::of(&item, item.version).map(Some)
+}
+
+/// Creates one as `id`, with every check a `POST` makes, and records it.
+pub(crate) async fn create_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    req: NewParty,
+) -> Result<Party, Problem> {
+    let name = valid_name(&req.name)?;
+    let row = store::parties::insert(&mut *db, id, name, req.kind.as_str())
+        .await
+        .map_err(|e| {
+            write_error(e, || {
+                if req.kind == PartyKind::Household {
+                    "a household already exists, or the name is taken".to_owned()
+                } else {
+                    format!("a party named {name:?} already exists")
+                }
+            })
+        })?;
+    let party = Party::try_from(row)?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Create,
+        "party",
+        party.id,
+        None,
+        Some(&party),
+    )
+    .await?;
+    Ok(party)
+}
+
+/// Changes `id` from this version, with every check a `PATCH` makes, and
+/// records it.
+pub(crate) async fn update_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    version: i64,
+    req: PartyUpdate,
+) -> Result<Party, Problem> {
+    let before = store::parties::get(&mut *db, id, true)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    if before.version != version {
+        return Err(Problem::stale());
+    }
+    let before = Party::try_from(before)?;
+    let name = match &req.name {
+        Some(n) => valid_name(n)?,
+        None => &before.name,
+    };
+    let row = store::parties::update(&mut *db, id, name)
+        .await
+        .map_err(|e| write_error(e, || format!("a party named {name:?} already exists")))?;
+    let after = Party::try_from(row)?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Update,
+        "party",
+        id,
+        Some(&before),
+        Some(&after),
+    )
+    .await?;
+    Ok(after)
+}
+
+/// Deletes `id` at this version, with every check a `DELETE` makes, and
+/// records it.
+pub(crate) async fn delete_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    version: i64,
+) -> Result<(), Problem> {
+    let before = store::parties::get(&mut *db, id, true)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    if before.version != version {
+        return Err(Problem::stale());
+    }
+    store::parties::delete(&mut *db, id)
+        .await
+        .map_err(delete_error)?;
+    let before = Party::try_from(before)?;
+    audit(
+        &mut *db,
+        principal,
+        Action::Delete,
+        "party",
+        id,
+        Some(&before),
+        None,
+    )
+    .await?;
+    Ok(())
+}
+
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewParty {
@@ -133,30 +244,8 @@ async fn create(
     Extension(principal): Extension<Principal>,
     Json(req): Json<NewParty>,
 ) -> Result<Response, Problem> {
-    let name = valid_name(&req.name)?;
     let mut tx = state.pool.begin().await?;
-    let row = store::parties::insert(&mut *tx, Uuid::now_v7(), name, req.kind.as_str())
-        .await
-        .map_err(|e| {
-            write_error(e, || {
-                if req.kind == PartyKind::Household {
-                    "a household already exists, or the name is taken".to_owned()
-                } else {
-                    format!("a party named {name:?} already exists")
-                }
-            })
-        })?;
-    let party = Party::try_from(row)?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Create,
-        "party",
-        party.id,
-        None,
-        Some(&party),
-    )
-    .await?;
+    let party = create_in(&mut tx, principal, Uuid::now_v7(), req).await?;
     tx.commit().await?;
     let mut res = respond(StatusCode::CREATED, &party);
     if let Ok(loc) = format!("/api/v1/parties/{}", party.id).parse() {
@@ -182,31 +271,7 @@ async fn update(
     Json(req): Json<PartyUpdate>,
 ) -> Result<Response, Problem> {
     let mut tx = state.pool.begin().await?;
-    let before = store::parties::get(&mut *tx, id, true)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if before.version != version {
-        return Err(Problem::stale());
-    }
-    let before = Party::try_from(before)?;
-    let name = match &req.name {
-        Some(n) => valid_name(n)?,
-        None => &before.name,
-    };
-    let row = store::parties::update(&mut *tx, id, name)
-        .await
-        .map_err(|e| write_error(e, || format!("a party named {name:?} already exists")))?;
-    let after = Party::try_from(row)?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Update,
-        "party",
-        id,
-        Some(&before),
-        Some(&after),
-    )
-    .await?;
+    let after = update_in(&mut tx, principal, id, version, req).await?;
     tx.commit().await?;
     Ok(respond(StatusCode::OK, &after))
 }
@@ -225,26 +290,7 @@ async fn delete(
     IfMatch(version): IfMatch,
 ) -> Result<StatusCode, Problem> {
     let mut tx = state.pool.begin().await?;
-    let before = store::parties::get(&mut *tx, id, true)
-        .await?
-        .ok_or_else(Problem::not_found)?;
-    if before.version != version {
-        return Err(Problem::stale());
-    }
-    store::parties::delete(&mut *tx, id)
-        .await
-        .map_err(delete_error)?;
-    let before = Party::try_from(before)?;
-    audit(
-        &mut tx,
-        principal,
-        Action::Delete,
-        "party",
-        id,
-        Some(&before),
-        None,
-    )
-    .await?;
+    delete_in(&mut tx, principal, id, version).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

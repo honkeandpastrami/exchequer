@@ -18,13 +18,13 @@ const CSV: &str = "Date,Description,Amount\n\
 03/02/2026,GROCER,-80.00\n";
 
 async fn read(pool: &PgPool, h: &H, id: &str) -> Response {
-    h.send(pool, "GET", &format!("/api/v1/imports/{id}"), None)
+    h.send(pool, "GET", &format!("/api/v1/staging/{id}"), None)
         .await
 }
 
 async fn rows(pool: &PgPool, h: &H, id: &str) -> Vec<Value> {
     let r = h
-        .send(pool, "GET", &format!("/api/v1/imports/{id}/rows"), None)
+        .send(pool, "GET", &format!("/api/v1/staging/{id}/rows"), None)
         .await;
     r.body["items"].as_array().unwrap().clone()
 }
@@ -44,7 +44,7 @@ async fn patch(pool: &PgPool, h: &H, path: String, body: Value) -> Response {
 
 async fn commit(pool: &PgPool, h: &H, id: &str) -> Response {
     let etag = read(pool, h, id).await.etag();
-    call(pool, "POST", format!("/api/v1/imports/{id}/commit"))
+    call(pool, "POST", format!("/api/v1/staging/{id}/commit"))
         .token(&h.t)
         .if_match(&etag)
         .send()
@@ -84,7 +84,7 @@ fn label(
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn a_suggested_account_counts_only_when_confident(pool: PgPool) {
     let h = H::new(&pool).await;
-    let r = call(&pool, "POST", "/api/v1/imports?file_name=march.csv")
+    let r = call(&pool, "POST", "/api/v1/staging/files?file_name=march.csv")
         .token(&h.t)
         .bytes(CSV.as_bytes().to_vec())
         .send()
@@ -118,7 +118,7 @@ async fn a_suggested_account_counts_only_when_confident(pool: PgPool) {
     let r = patch(
         &pool,
         &h,
-        format!("/api/v1/imports/{id}/statements/0"),
+        format!("/api/v1/staging/{id}/statements/0"),
         json!({ "account_id": null }),
     )
     .await;
@@ -146,7 +146,7 @@ async fn a_suggested_account_counts_only_when_confident(pool: PgPool) {
     let r = patch(
         &pool,
         &h,
-        format!("/api/v1/imports/{id}/statements/0"),
+        format!("/api/v1/staging/{id}/statements/0"),
         json!({ "account_id": null }),
     )
     .await;
@@ -171,7 +171,7 @@ async fn a_suggested_account_counts_only_when_confident(pool: PgPool) {
             s["state"].clone(),
         )
     };
-    let path = format!("/api/v1/imports/{id}/statements/0");
+    let path = format!("/api/v1/staging/{id}/statements/0");
     let r = patch(&pool, &h, path.clone(), json!({ "confirmed": true })).await;
     assert_eq!(statement(&r), (json!(false), json!(true), json!("ready")));
     let r = patch(&pool, &h, path.clone(), json!({ "confirmed": false })).await;
@@ -190,7 +190,7 @@ async fn a_suggested_account_counts_only_when_confident(pool: PgPool) {
     let r = patch(
         &pool,
         &h,
-        format!("/api/v1/imports/{id}/statements/0"),
+        format!("/api/v1/staging/{id}/statements/0"),
         json!({ "account_id": h.alex_checking }),
     )
     .await;
@@ -199,7 +199,7 @@ async fn a_suggested_account_counts_only_when_confident(pool: PgPool) {
     patch(
         &pool,
         &h,
-        format!("/api/v1/imports/{id}/statements/0"),
+        format!("/api/v1/staging/{id}/statements/0"),
         json!({ "account_id": null }),
     )
     .await;
@@ -207,7 +207,7 @@ async fn a_suggested_account_counts_only_when_confident(pool: PgPool) {
         patch(
             &pool,
             &h,
-            format!("/api/v1/imports/{id}/rows/0/{position}"),
+            format!("/api/v1/staging/{id}/rows/0/{position}"),
             json!({ "counterparty_id": null, "category_id": h.shopping, "purpose_id": h.alex }),
         )
         .await;
@@ -252,7 +252,7 @@ async fn suggested_labels_are_committed_unless_you_choose(pool: PgPool) {
     let r = call(
         &pool,
         "POST",
-        format!("/api/v1/imports?account_id={}", h.alex_checking),
+        format!("/api/v1/staging/files?account_id={}", h.alex_checking),
     )
     .token(&h.t)
     .bytes(CSV.as_bytes().to_vec())
@@ -343,7 +343,7 @@ async fn suggested_labels_are_committed_unless_you_choose(pool: PgPool) {
     let r = patch(
         &pool,
         &h,
-        format!("/api/v1/imports/{id}/rows/0/1"),
+        format!("/api/v1/staging/{id}/rows/0/1"),
         json!({ "decision": "omit" }),
     )
     .await;
@@ -354,7 +354,7 @@ async fn suggested_labels_are_committed_unless_you_choose(pool: PgPool) {
     patch(
         &pool,
         &h,
-        format!("/api/v1/imports/{id}/rows/0/1"),
+        format!("/api/v1/staging/{id}/rows/0/1"),
         json!({ "decision": null }),
     )
     .await;
@@ -363,14 +363,14 @@ async fn suggested_labels_are_committed_unless_you_choose(pool: PgPool) {
     patch(
         &pool,
         &h,
-        format!("/api/v1/imports/{id}/rows/0/1"),
+        format!("/api/v1/staging/{id}/rows/0/1"),
         json!({ "category_id": groceries, "purpose_id": h.household }),
     )
     .await;
     let r = patch(
         &pool,
         &h,
-        format!("/api/v1/imports/{id}/rows/0/0"),
+        format!("/api/v1/staging/{id}/rows/0/0"),
         json!({ "category_id": groceries }),
     )
     .await;
@@ -511,7 +511,7 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
                11/03/2025,SQ *CORNER CAFE #0403 11/03,-4.75\n\
                11/12/2025,SQ *CORNER CAFE #0412 11/12,-5.25\n\
                11/14/2025,UNHEARD OF HARDWARE,-19.99\n";
-    let r = call(&pool, "POST", "/api/v1/imports?file_name=card.csv")
+    let r = call(&pool, "POST", "/api/v1/staging/files?file_name=card.csv")
         .token(&h.t)
         .bytes(csv.as_bytes().to_vec())
         .send()
@@ -585,14 +585,14 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
     patch(
         &pool,
         &h,
-        format!("/api/v1/imports/{id}/rows/0/1"),
+        format!("/api/v1/staging/{id}/rows/0/1"),
         json!({ "category_id": mine }),
     )
     .await;
     patch(
         &pool,
         &h,
-        format!("/api/v1/imports/{id}/statements/0"),
+        format!("/api/v1/staging/{id}/statements/0"),
         json!({ "account_id": h.alex_checking }),
     )
     .await;
@@ -679,7 +679,7 @@ async fn ai_suggestions_short_of_certain_are_unconfirmed(pool: PgPool) {
     let r = call(
         &pool,
         "POST",
-        format!("/api/v1/imports?account_id={}", h.alex_checking),
+        format!("/api/v1/staging/files?account_id={}", h.alex_checking),
     )
     .token(&h.t)
     .bytes(CSV.as_bytes().to_vec())
@@ -741,7 +741,7 @@ async fn ai_suggestions_short_of_certain_are_unconfirmed(pool: PgPool) {
         .send(
             &pool,
             "POST",
-            "/api/v1/imports/commit-ready",
+            "/api/v1/staging/commit-ready",
             Some(json!({ "ids": [id] })),
         )
         .await;
@@ -750,7 +750,7 @@ async fn ai_suggestions_short_of_certain_are_unconfirmed(pool: PgPool) {
     patch(
         &pool,
         &h,
-        format!("/api/v1/imports/{id}/rows/0/1"),
+        format!("/api/v1/staging/{id}/rows/0/1"),
         json!({ "counterparty_id": h.store, "category_id": h.shopping, "purpose_id": h.alex }),
     )
     .await;
@@ -766,7 +766,7 @@ async fn confirmed_rows_make_an_import_ready_until_they_change(pool: PgPool) {
     let r = call(
         &pool,
         "POST",
-        format!("/api/v1/imports?account_id={}", h.alex_checking),
+        format!("/api/v1/staging/files?account_id={}", h.alex_checking),
     )
     .token(&h.t)
     .bytes(CSV.as_bytes().to_vec())
@@ -794,7 +794,7 @@ async fn confirmed_rows_make_an_import_ready_until_they_change(pool: PgPool) {
         }
     };
     let readiness = |pool: PgPool, id: String, t: String| async move {
-        let r = call(&pool, "GET", format!("/api/v1/imports/{id}"))
+        let r = call(&pool, "GET", format!("/api/v1/staging/{id}"))
             .token(&t)
             .send()
             .await;
@@ -804,12 +804,12 @@ async fn confirmed_rows_make_an_import_ready_until_they_change(pool: PgPool) {
     let review = |rows: Value, confirmed: bool| {
         let (pool, id, t) = (pool.clone(), id.clone(), h.t.clone());
         async move {
-            let etag = call(&pool, "GET", format!("/api/v1/imports/{id}"))
+            let etag = call(&pool, "GET", format!("/api/v1/staging/{id}"))
                 .token(&t)
                 .send()
                 .await
                 .etag();
-            call(&pool, "POST", format!("/api/v1/imports/{id}/confirm"))
+            call(&pool, "POST", format!("/api/v1/staging/{id}/confirm"))
                 .token(&t)
                 .if_match(&etag)
                 .json(json!({ "rows": rows, "confirmed": confirmed }))
@@ -825,7 +825,7 @@ async fn confirmed_rows_make_an_import_ready_until_they_change(pool: PgPool) {
     let r = patch(
         &pool,
         &h,
-        format!("/api/v1/imports/{id}/rows/0/0"),
+        format!("/api/v1/staging/{id}/rows/0/0"),
         json!({ "confirmed": true }),
     )
     .await;
@@ -858,7 +858,7 @@ async fn confirmed_rows_make_an_import_ready_until_they_change(pool: PgPool) {
             .unwrap();
     }
     let etag = read(&pool, &h, &id).await.etag();
-    let r = call(&pool, "PATCH", format!("/api/v1/imports/{id}/rows/0/0"))
+    let r = call(&pool, "PATCH", format!("/api/v1/staging/{id}/rows/0/0"))
         .token(&h.t)
         .if_match(&etag)
         .json(json!({ "confirmed": true }))

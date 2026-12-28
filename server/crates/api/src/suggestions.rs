@@ -1,4 +1,4 @@
-//! Running the suggestion stack on staged imports.
+//! Running the suggestion stack on staged files.
 //! The levels are suggesters ([`suggest::Suggester`]), in order: the
 //! configured local method, trained on the ledger as it is and kept until
 //! the ledger changes, then remote AI if configured, shown the local

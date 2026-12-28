@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, file_name, file_sha256, format, created_at, version, token_id\n         FROM staged_import WHERE id = $1",
+  "query": "SELECT id, title, file_name, file_sha256, format, created_at, version, token_id\n         FROM staged_import WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "staged_import",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "file_name",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "file_sha256",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "format",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "version",
         "type_info": "Int8",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "token_id",
         "type_info": "Uuid",
         "origin": {
@@ -89,12 +100,13 @@
     "nullable": [
       false,
       true,
-      false,
-      false,
+      true,
+      true,
+      true,
       false,
       false,
       true
     ]
   },
-  "hash": "46dcce7f6f85c5880da4d391b4308068c28f7e4bf417dc2a8ca6a92d530cea02"
+  "hash": "611a1b077685273f54447d8fee014fc6216cc9c87e83d8fbb99d52ee06afbd47"
 }

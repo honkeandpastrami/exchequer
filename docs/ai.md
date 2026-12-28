@@ -92,8 +92,8 @@ Job: each label gets the most confident value the levels can give, asking the co
 - On upload, statements' accounts are suggested first, then every row's labels.
 - Changing a statement's account suggests its rows' labels again, with the new account as
   context.
-- Uploading or committing a file suggests again on every other staged import; refreshing an
-  import suggests again on it.
+- Uploading or committing a file suggests again on every other staged file; refreshing a
+  set suggests again on its file.
 - Each level's parameters are constants in its crate's `params` module; the shared ones
   (the threshold, the transfer window) are in [`suggest::params`](../server/crates/suggest/src/params.rs).
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	// History: recent deletes of any kind, edits of transactions and opening
-	// balances, each with Undo, and committed imports, newest first. What's
+	// balances, each with Undo, and committed sets, newest first. What's
 	// older than the undo window is gone. `?entity=<id>` shows only what
 	// changed one thing. Upgrades are in it too, for good;
 	// `?upgrade=<id>` shows what one changed.
@@ -229,7 +229,7 @@
 					who={row.undone.who}
 				/>, {row.undone.time}{/if}
 		</RowStatus>
-		{#if !op.undoable && !op.undone && !op.uploaded && op.not_undoable}
+		{#if !op.undoable && !op.undone && !op.uploaded && row.words !== 'Undone' && op.not_undoable}
 			<p class="muted why">Can’t be undone: {op.not_undoable}</p>
 		{/if}
 	{/snippet}
@@ -241,7 +241,7 @@
 					{busy[op.id] ? 'Undoing…' : 'Undo'}
 				</button>
 			{/if}
-			{#if row.batch}
+			{#if row.batch && !op.undone}
 				<a class="box" href={resolve(transactionsPath({ import_batch_id: row.batch }))}>
 					Transactions
 				</a>

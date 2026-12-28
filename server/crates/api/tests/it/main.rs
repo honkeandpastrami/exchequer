@@ -23,6 +23,7 @@ mod reference;
 mod remote_ai;
 mod reports;
 mod settlements;
+mod staging;
 mod transactions;
 mod transfers;
 mod undo;

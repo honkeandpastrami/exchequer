@@ -129,6 +129,14 @@ pub async fn put(
     Ok(row)
 }
 
+/// Removes a month's parameters, as if never set.
+pub async fn remove(db: impl PgExecutor<'_>, month: Date) -> Result<(), sqlx::Error> {
+    sqlx::query!("DELETE FROM settlement WHERE month = $1", month)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Closes (`true`) or reopens a month that has a row.
 pub async fn set_closed(
     db: impl PgExecutor<'_>,

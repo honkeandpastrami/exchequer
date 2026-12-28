@@ -38,7 +38,6 @@ mod filter;
 mod fingerprints;
 mod health;
 mod import_batches;
-mod imports;
 mod ledger_from_store;
 mod mcp;
 mod opening_balances;
@@ -51,6 +50,7 @@ mod reports;
 mod sessions;
 mod settlements;
 mod sign_in;
+mod staging;
 mod suggesters;
 mod suggestions;
 mod tags;
@@ -143,7 +143,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(tags::routes())
         .merge(transactions::routes())
         .merge(import_batches::routes())
-        .merge(imports::routes())
+        .merge(staging::routes())
         .merge(fingerprints::routes())
         .merge(settlements::routes())
         .merge(query::routes())

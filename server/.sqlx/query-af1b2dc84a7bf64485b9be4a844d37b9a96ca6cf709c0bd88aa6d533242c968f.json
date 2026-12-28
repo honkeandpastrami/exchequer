@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.import_id, r.statement, r.position, i.file_name, i.file_sha256,\n                  coalesce(st.account_id,\n                           CASE WHEN st.account_confidence >= $4\n                                THEN st.suggested_account_id END) AS account_id,\n                  r.date, r.amount, r.description, r.set_description, r.fingerprint, r.raw,\n                  r.tags\n           FROM unnest($1::uuid[], $2::int2[], $3::int4[]) AS u(i, s, p)\n           JOIN staged_row r\n             ON r.import_id = u.i AND r.statement = u.s AND r.position = u.p\n           JOIN staged_statement st\n             ON st.import_id = r.import_id AND st.position = r.statement\n           JOIN staged_import i ON i.id = r.import_id",
+  "query": "SELECT r.import_id, r.statement, r.position, i.file_name, i.file_sha256 AS \"file_sha256!\",\n                  coalesce(st.account_id,\n                           CASE WHEN st.account_confidence >= $4\n                                THEN st.suggested_account_id END) AS account_id,\n                  r.date, r.amount, r.description, r.set_description, r.fingerprint, r.raw,\n                  r.tags\n           FROM unnest($1::uuid[], $2::int2[], $3::int4[]) AS u(i, s, p)\n           JOIN staged_row r\n             ON r.import_id = u.i AND r.statement = u.s AND r.position = u.p\n           JOIN staged_statement st\n             ON st.import_id = r.import_id AND st.position = r.statement\n           JOIN staged_import i ON i.id = r.import_id",
   "describe": {
     "columns": [
       {
@@ -49,7 +49,7 @@
       },
       {
         "ordinal": 4,
-        "name": "file_sha256",
+        "name": "file_sha256!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -155,7 +155,7 @@
       false,
       false,
       true,
-      false,
+      true,
       null,
       false,
       false,
@@ -166,5 +166,5 @@
       false
     ]
   },
-  "hash": "131bc80b0d28a87fbb07eaa5245ba3582036cd9a23039a381406718d25b59763"
+  "hash": "af1b2dc84a7bf64485b9be4a844d37b9a96ca6cf709c0bd88aa6d533242c968f"
 }

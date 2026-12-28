@@ -2,6 +2,7 @@
 	import type { Schemas } from '#lib/api/client.ts';
 	import { commodities } from '#lib/api/resources.ts';
 	import Failure from '#lib/components/Failure.svelte';
+	import { commodityKinds } from '#lib/labels.ts';
 	import RowForm from '#lib/components/RowForm.svelte';
 	import { referenceState } from '#lib/reference-state.svelte.ts';
 
@@ -9,14 +10,7 @@
 	/** The open form: a new commodity (`id` null) or a commodity's. */
 	type Form = { id: string | null; etag: string; code: string; kind: Kind; precision: number };
 
-	const kinds: Record<Kind, string> = {
-		fiat: 'Currency',
-		security: 'Security',
-		fund: 'Fund',
-		crypto: 'Crypto',
-		other: 'Other'
-	};
-	const kindList = Object.entries(kinds) as [Kind, string][];
+	const kindList = Object.entries(commodityKinds) as [Kind, string][];
 
 	const { state: s, reload } = referenceState();
 	let form: Form | null = $state(null);
@@ -135,7 +129,7 @@
 			{#each [...r.commodities.values()].sort((a, b) => a.code.localeCompare(b.code)) as c (c.id)}
 				<tr>
 					<td>{c.code}</td>
-					<td>{kinds[c.kind]}</td>
+					<td>{commodityKinds[c.kind]}</td>
 					<td class="num">{c.precision}</td>
 					<td class="actions">
 						<button class="link" aria-expanded={form?.id === c.id} onclick={() => edit(c)}>

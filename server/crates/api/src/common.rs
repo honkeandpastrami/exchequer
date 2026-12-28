@@ -42,6 +42,21 @@ pub async fn audit<T: Serialize>(
     Ok(())
 }
 
+/// An entity as the API shows it, at a version.
+pub struct Snapshot {
+    pub shown: serde_json::Value,
+    pub version: i64,
+}
+
+impl Snapshot {
+    pub fn of<T: Serialize>(item: &T, version: i64) -> Result<Self, Problem> {
+        Ok(Self {
+            shown: serde_json::to_value(item).map_err(|_| Problem::internal())?,
+            version,
+        })
+    }
+}
+
 /// Who did something: a user, or what acts for them.
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
 pub struct Who {

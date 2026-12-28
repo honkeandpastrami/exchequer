@@ -31,7 +31,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::Principal;
-use crate::common::audit;
+use crate::common::{Snapshot, audit};
 use crate::conventions::{IfMatch, Page, etag};
 use crate::problem::{Json, Path, Problem, Query};
 use crate::transactions::{Leg, NewTransaction, batch_for, book, delete_one};
@@ -229,7 +229,7 @@ pub(crate) fn scaled(a: Amount, scale: u32) -> Amount {
     Amount::from_decimal(d)
 }
 
-async fn account_kind(db: &mut PgConnection, id: Uuid) -> Result<String, Problem> {
+pub(crate) async fn account_kind(db: &mut PgConnection, id: Uuid) -> Result<String, Problem> {
     Ok(store::accounts::get(&mut *db, id, false)
         .await?
         .ok_or_else(Problem::internal)?
@@ -583,58 +583,8 @@ async fn create(
     Json(req): Json<NewBalanceCheck>,
 ) -> Result<Response, Problem> {
     let mut tx = state.pool.begin().await?;
-    let account = store::accounts::get(&mut *tx, req.account_id, false)
-        .await?
-        .ok_or_else(|| Problem::invalid(format!("unknown account {}", req.account_id)))?;
-    let commodity = match req.commodity_id {
-        Some(c) => c,
-        None => crate::settlements::currency(&mut tx)
-            .await?
-            .map(|c| *c.as_uuid())
-            .ok_or_else(|| {
-                Problem::conflict(format!(
-                    "give commodity_id (the default, {}, doesn't exist yet)",
-                    crate::settlements::CURRENCY
-                ))
-            })?,
-    };
-    let precision = store::commodities::get(&mut *tx, commodity, false)
-        .await?
-        .ok_or_else(|| Problem::invalid(format!("unknown commodity {commodity}")))?
-        .precision;
-    if i64::from(req.amount.significant_scale()) > i64::from(precision) {
-        return Err(Problem::invalid(format!(
-            "amount has more than {precision} decimals"
-        )));
-    }
-    let date = req.date.unwrap_or_else(|| state.today());
     let id = Uuid::now_v7();
-    let balance = shown(req.amount, owed_positive(&account.kind));
-    store::balance_checks::insert(
-        &mut *tx,
-        id,
-        req.account_id,
-        commodity,
-        date,
-        balance.as_decimal(),
-        "user",
-    )
-    .await?;
-    let row = one(&mut tx, id).await?;
-    let h = history(&mut tx, row.account_id, row.commodity_id).await?;
-    let check = output(&mut tx, row, &h, true).await?;
-    let mut logged = check.clone();
-    logged.candidates = None;
-    audit(
-        &mut tx,
-        principal,
-        Action::Create,
-        "balance_check",
-        id,
-        None,
-        Some(&logged),
-    )
-    .await?;
+    let check = create_in(&mut tx, principal, id, req, state.today()).await?;
     tx.commit().await?;
     let mut res = (StatusCode::CREATED, etag(VERSION), axum::Json(check)).into_response();
     if let Ok(loc) = format!("/api/v1/balance-checks/{id}").parse() {
@@ -658,16 +608,90 @@ async fn delete(
     Path(id): Path<Uuid>,
     IfMatch(version): IfMatch,
 ) -> Result<StatusCode, Problem> {
+    let mut tx = state.pool.begin().await?;
+    delete_in(&mut tx, principal, id, version).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Records a check as `id`, with every check a `POST` makes.
+pub(crate) async fn create_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    req: NewBalanceCheck,
+    today: Date,
+) -> Result<BalanceCheck, Problem> {
+    let account = store::accounts::get(&mut *db, req.account_id, false)
+        .await?
+        .ok_or_else(|| Problem::invalid(format!("unknown account {}", req.account_id)))?;
+    let commodity = match req.commodity_id {
+        Some(c) => c,
+        None => crate::settlements::currency(&mut *db)
+            .await?
+            .map(|c| *c.as_uuid())
+            .ok_or_else(|| {
+                Problem::conflict(format!(
+                    "give commodity_id (the default, {}, doesn't exist yet)",
+                    crate::settlements::CURRENCY
+                ))
+            })?,
+    };
+    let precision = store::commodities::get(&mut *db, commodity, false)
+        .await?
+        .ok_or_else(|| Problem::invalid(format!("unknown commodity {commodity}")))?
+        .precision;
+    if i64::from(req.amount.significant_scale()) > i64::from(precision) {
+        return Err(Problem::invalid(format!(
+            "amount has more than {precision} decimals"
+        )));
+    }
+    let date = req.date.unwrap_or(today);
+    let balance = shown(req.amount, owed_positive(&account.kind));
+    store::balance_checks::insert(
+        &mut *db,
+        id,
+        req.account_id,
+        commodity,
+        date,
+        balance.as_decimal(),
+        "user",
+    )
+    .await?;
+    let row = one(&mut *db, id).await?;
+    let h = history(&mut *db, row.account_id, row.commodity_id).await?;
+    let check = output(&mut *db, row, &h, true).await?;
+    let mut logged = check.clone();
+    logged.candidates = None;
+    audit(
+        &mut *db,
+        principal,
+        Action::Create,
+        "balance_check",
+        id,
+        None,
+        Some(&logged),
+    )
+    .await?;
+    Ok(check)
+}
+
+/// Deletes `id`, with every check a `DELETE` makes, and records it.
+pub(crate) async fn delete_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    version: i64,
+) -> Result<(), Problem> {
     if version != VERSION {
         return Err(Problem::stale());
     }
-    let mut tx = state.pool.begin().await?;
-    if !store::balance_checks::lock(&mut *tx, id).await? {
+    if !store::balance_checks::lock(&mut *db, id).await? {
         return Err(Problem::not_found());
     }
-    let row = one(&mut tx, id).await?;
-    let h = history(&mut tx, row.account_id, row.commodity_id).await?;
-    let before = output(&mut tx, row, &h, false).await?;
+    let row = one(&mut *db, id).await?;
+    let h = history(&mut *db, row.account_id, row.commodity_id).await?;
+    let before = output(&mut *db, row, &h, false).await?;
     let this = h
         .iter()
         .find(|s| s.id == id)
@@ -676,11 +700,11 @@ async fn delete(
         .iter()
         .any(|s| s.id != id && s.date == this.date && s.status.verified());
     if !shared {
-        remove_reconciliation(&mut tx, principal, this, &h).await?;
+        remove_reconciliation(&mut *db, principal, this, &h).await?;
     }
-    store::balance_checks::delete(&mut *tx, id).await?;
+    store::balance_checks::delete(&mut *db, id).await?;
     audit(
-        &mut tx,
+        &mut *db,
         principal,
         Action::Delete,
         "balance_check",
@@ -689,8 +713,7 @@ async fn delete(
         None,
     )
     .await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 /// Deletes the check's adjustments with *Reconciliation*, if any. Refused if
@@ -823,29 +846,31 @@ async fn reconcile(
     Json(req): Json<Reconcile>,
 ) -> Result<axum::Json<BalanceCheck>, Problem> {
     let mut tx = state.pool.begin().await?;
+    let after = reconcile_in(&mut tx, principal, id, req.difference).await?;
+    tx.commit().await?;
+    Ok(axum::Json(after))
+}
+
+/// Reconciles `id`, whose difference was `seen`, as a `POST` does.
+pub(crate) async fn reconcile_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    seen: Amount,
+) -> Result<BalanceCheck, Problem> {
     // One change at a time per check: a second request waits, then finds it
     // done.
-    if !store::balance_checks::lock(&mut *tx, id).await? {
+    if !store::balance_checks::lock(&mut *db, id).await? {
         return Err(Problem::not_found());
     }
-    let row = one(&mut tx, id).await?;
-    let h = history(&mut tx, row.account_id, row.commodity_id).await?;
-    let before = output(&mut tx, row.clone(), &h, false).await?;
+    let row = one(&mut *db, id).await?;
+    let h = history(&mut *db, row.account_id, row.commodity_id).await?;
+    let before = output(&mut *db, row.clone(), &h, false).await?;
     if before.status != CheckStatus::Open {
         return Err(Problem::conflict("only an open check can be reconciled"));
     }
-    settle(
-        &mut tx,
-        principal,
-        &row,
-        &h,
-        before.difference,
-        req.difference,
-    )
-    .await?;
-    let after = settled(&mut tx, id).await?;
-    tx.commit().await?;
-    Ok(axum::Json(after))
+    settle(&mut *db, principal, &row, &h, before.difference, seen).await?;
+    settled(db, id).await
 }
 
 /// Deletes the check's adjustments with *Reconciliation*, and returns the
@@ -861,13 +886,24 @@ async fn unreconcile(
     Path(id): Path<Uuid>,
 ) -> Result<axum::Json<BalanceCheck>, Problem> {
     let mut tx = state.pool.begin().await?;
+    let after = unreconcile_in(&mut tx, principal, id).await?;
+    tx.commit().await?;
+    Ok(axum::Json(after))
+}
+
+/// Undoes the reconciliation of `id`, as a `DELETE` does.
+pub(crate) async fn unreconcile_in(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+) -> Result<BalanceCheck, Problem> {
     // One change at a time per check: a second request waits, then finds it
     // done.
-    if !store::balance_checks::lock(&mut *tx, id).await? {
+    if !store::balance_checks::lock(&mut *db, id).await? {
         return Err(Problem::not_found());
     }
-    let row = one(&mut tx, id).await?;
-    let h = history(&mut tx, row.account_id, row.commodity_id).await?;
+    let row = one(&mut *db, id).await?;
+    let h = history(&mut *db, row.account_id, row.commodity_id).await?;
     let this = h
         .iter()
         .find(|s| s.id == id)
@@ -875,10 +911,44 @@ async fn unreconcile(
     if this.reconciled.is_empty() {
         return Err(Problem::conflict("this check has no reconciliation"));
     }
-    remove_reconciliation(&mut tx, principal, this, &h).await?;
-    let after = settled(&mut tx, id).await?;
-    tx.commit().await?;
-    Ok(axum::Json(after))
+    remove_reconciliation(&mut *db, principal, this, &h).await?;
+    settled(db, id).await
+}
+
+impl BalanceCheck {
+    pub(crate) const fn account_id(&self) -> Uuid {
+        self.account_id
+    }
+
+    /// The ledger's balance less the bank's, if nothing explains it.
+    pub(crate) fn open_difference(&self) -> Option<Amount> {
+        (self.status == CheckStatus::Open).then_some(self.difference)
+    }
+}
+
+/// The check now; `None` if there's none.
+pub(crate) async fn current(
+    db: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<BalanceCheck>, Problem> {
+    match store::balance_checks::list(&mut *db, Some(id), None, None, None, 1)
+        .await?
+        .pop()
+    {
+        Some(row) => {
+            let h = history(db, row.account_id, row.commodity_id).await?;
+            output(db, row, &h, false).await.map(Some)
+        }
+        None => Ok(None),
+    }
+}
+
+/// As the API shows it now, and its version; `None` if there's none.
+pub(crate) async fn snapshot(db: &mut PgConnection, id: Uuid) -> Result<Option<Snapshot>, Problem> {
+    match current(db, id).await? {
+        Some(check) => Snapshot::of(&check, VERSION).map(Some),
+        None => Ok(None),
+    }
 }
 
 /// The check as it stands now.

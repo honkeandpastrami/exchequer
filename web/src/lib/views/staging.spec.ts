@@ -8,11 +8,13 @@ import {
 	labelState,
 	mergeRows,
 	percent,
+	rowKey,
+	setName,
 	sideOf,
 	statementName,
 	statusWords,
 	unconfirmedQuestion
-} from './imports';
+} from './staging';
 
 const statement = (number_last4: string | null): Schemas['StagedStatement'] => ({
 	position: 0,
@@ -59,6 +61,7 @@ const suggestion = (label: Schemas['Label'], confidence: number): Schemas['Label
 const readiness = (more: Partial<Schemas['Readiness']>): Schemas['Readiness'] => ({
 	state: 'ready',
 	rows: { incomplete: 0, unconfirmed: 0, ready: 0, omitted: 0 },
+	changes: { incomplete: 0, unconfirmed: 0, ready: 0, omitted: 0 },
 	no_account: 0,
 	accounts_unconfirmed: 0,
 	adds: 0,
@@ -94,6 +97,33 @@ describe('import review', () => {
 			blocked: false,
 			text: 'adds 39 transactions'
 		});
+	});
+
+	it('counts the other changes in what Commit does', () => {
+		const some = (n: Partial<Schemas['StateCounts']>) => ({
+			incomplete: 0,
+			unconfirmed: 0,
+			ready: 0,
+			omitted: 0,
+			...n
+		});
+		const changes = some({ unconfirmed: 1, ready: 2, omitted: 4 });
+		expect(commitLine(readiness({ changes })).text).toBe('makes 3 changes');
+		expect(commitLine(readiness({ changes, rows: some({ ready: 1 }), adds: 1 })).text).toBe(
+			'adds 1 transaction, makes 3 other changes'
+		);
+		expect(commitLine(readiness({ changes: some({ incomplete: 1 }) })).blocked).toBe(true);
+		expect(commitLine(readiness({ state: 'incomplete' }))).toEqual({
+			blocked: true,
+			text: 'nothing staged'
+		});
+		expect(unconfirmedQuestion(readiness({ changes }))).toMatch(/^1 row is unconfirmed/);
+	});
+
+	it('names a set by its title, else its file', () => {
+		expect(setName({ title: 'Camping', file_name: 'a.csv' })).toBe('Camping');
+		expect(setName({ file_name: 'a.csv', format: 'csv' })).toBe('a.csv');
+		expect(setName({ format: 'csv' })).toBe('CSV file');
 	});
 
 	it('asks before committing what’s unconfirmed', () => {
@@ -186,11 +216,11 @@ describe('a row an agent works on', () => {
 			row({ position: 2, tags: ['a'] }),
 			row({ position: 3, tags: ['b'] })
 		];
-		const { rows, held } = mergeRows(before, fresh, '0/3');
+		const { rows, held } = mergeRows(before, fresh, '0/3', rowKey);
 		expect(rows[0]).toBe(before[0]);
 		expect(rows[1]).toBe(fresh[1]);
 		expect(rows[2]).toBe(before[2]);
 		expect(held).toBe(fresh[2]);
-		expect(mergeRows(before, fresh, null)).toEqual({ rows: fresh, held: null });
+		expect(mergeRows(before, fresh, null, rowKey)).toEqual({ rows: fresh, held: null });
 	});
 });
