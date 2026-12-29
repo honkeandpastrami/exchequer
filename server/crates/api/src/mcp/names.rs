@@ -51,8 +51,7 @@ impl Of {
     fn field(key: &str) -> Option<Self> {
         Some(match key {
             "account_id" | "transfer_account_id" => Self::Account,
-            "owner_id" | "purpose_id" | "party_id" | "child_id" | "parent_id" | "funder_id"
-            | "business_id" => Self::Party,
+            "owner_id" | "purpose_id" | "party_id" | "funder_id" | "business_id" => Self::Party,
             "category_id" => Self::Category,
             "counterparty_id" => Self::Counterparty,
             "commodity_id" | "currency_id" | "value_in_id" | "base_id" | "quote_id" => {

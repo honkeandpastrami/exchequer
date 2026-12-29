@@ -185,9 +185,8 @@ pub fn crossing(h: &H, from: AccountId, to: AccountId, qty: &str, purpose: Party
     }
 }
 
-pub fn params(stipends: &[(PartyId, &str)], funders: &[(PartyId, PartyId)]) -> MonthParams {
+pub fn params(stipends: &[(PartyId, &str)]) -> MonthParams {
     MonthParams {
         stipends: stipends.iter().map(|(p, a)| (*p, amt(a))).collect(),
-        funders: funders.iter().copied().collect(),
     }
 }

@@ -365,8 +365,7 @@ async fn asked_after_imports_and_closed_settlements(pool: PgPool) {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(m.asked(1).await, ["import"]);
 
-    let params = json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }],
-                         "funders": [{ "business_id": h.studio, "funder_id": h.household }] });
+    let params = json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }] });
     h.put_params(&pool, "2026-06", params).await;
     let path = "/api/v1/settlements/2026-06";
     for action in ["close", "reopen"] {

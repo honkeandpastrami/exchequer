@@ -1166,29 +1166,6 @@
                   "description": "Takes what the set does to the month back out of the set.",
                   "type": "boolean"
                 },
-                "funders": {
-                  "description": "The whole list. The household funds the businesses left out.",
-                  "items": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "business": {
-                        "type": "string"
-                      },
-                      "funder": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "business",
-                      "funder"
-                    ],
-                    "type": "object"
-                  },
-                  "type": [
-                    "array",
-                    "null"
-                  ]
-                },
                 "month": {
                   "description": "`YYYY-MM`.",
                   "type": "string"

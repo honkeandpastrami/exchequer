@@ -1,5 +1,5 @@
 //! The ledger core of Exchequer: exact numbers, commodities,
-//! parties and the settlement tree, accounts, and transactions whose kind is
+//! parties, accounts, and transactions whose kind is
 //! derived from who is on each side. Pure logic: no I/O, no database.
 
 pub mod account;
@@ -24,5 +24,5 @@ pub use book::Book;
 pub use commodity::{Commodity, CommodityKind};
 pub use ids::*;
 pub use month::Month;
-pub use party::{Party, PartyKind, SettlementTree};
+pub use party::{Party, PartyKind};
 pub use transaction::{Classified, Kind, Leg, Lookup, Side, Split, SplitError, Transaction};

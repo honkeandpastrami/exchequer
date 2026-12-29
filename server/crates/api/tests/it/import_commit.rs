@@ -519,8 +519,7 @@ async fn commit_rechecks_and_is_all_or_nothing(pool: PgPool) {
     h.put_params(
         &pool,
         "2026-03",
-        json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }],
-                "funders": [{ "business_id": h.studio, "funder_id": h.household }] }),
+        json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }] }),
     )
     .await;
     assert_eq!(

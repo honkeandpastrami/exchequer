@@ -526,7 +526,7 @@ async fn settlement_and_balances_use_prices(pool: PgPool) {
         "{}",
         st.body
     );
-    let lines: Vec<Value> = st.body["edges"]
+    let lines: Vec<Value> = st.body["parties"]
         .as_array()
         .unwrap()
         .iter()

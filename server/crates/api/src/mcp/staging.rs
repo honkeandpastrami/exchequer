@@ -481,19 +481,8 @@ impl Changes {
                     .collect::<Result<Value, Failed>>()
             })
             .transpose()?;
-        let funders = c
-            .funders
-            .map(|all| {
-                all.into_iter()
-                    .map(|f| {
-                        let (business, funder) = (party(&f.business)?, party(&f.funder)?);
-                        Ok(json!({ "business_id": business, "funder_id": funder }))
-                    })
-                    .collect::<Result<Value, Failed>>()
-            })
-            .transpose()?;
         let action = if c.discard { Do::Discard } else { Do::Update };
-        let set = given(vec![("stipends", stipends), ("funders", funders)]);
+        let set = given(vec![("stipends", stipends)]);
         let id = crate::staging::changes::id_of(month);
         self.push("settlement", id, action, &set);
         Ok(())

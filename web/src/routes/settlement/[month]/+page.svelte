@@ -1,6 +1,5 @@
 <script lang="ts">
-	// A month's settlement: per edge of the settlement tree, its
-	// figures and the transactions on its statement. Claims and Paid add up
+	// A month's settlement: each party's figures and the transactions on its statement. Claims and Paid add up
 	// transactions, so each links to them; the other figures are sums of
 	// figures, or a setting.
 	import { goto } from '$app/navigation';
@@ -54,7 +53,10 @@
 		['outstanding', 'Outstanding', null]
 	] as const;
 
-	const lines = (e: Schemas['Edge']): Filter => ({ settles: month, party_id: e.child_id });
+	const lines = (s: Schemas['PartyStatement']): Filter => ({
+		settles: month,
+		party_id: s.party_id
+	});
 </script>
 
 <PageHeading>
@@ -82,12 +84,12 @@
 		<MonthControls {month} {ref} onchange={() => revision++} />
 	{/key}
 
-	{#each statement.edges as e (e.child_id + e.parent_id)}
-		{@const statementLines = e.lines ?? []}
-		<section class="edge">
+	{#each statement.parties as p (p.party_id)}
+		{@const statementLines = p.lines ?? []}
+		<section class="party">
 			<h2>
-				{name(e.child_id)} → {name(e.parent_id)}
-				<StatusMark status={status(e, statement.closed)} />
+				{name(p.party_id)}
+				<StatusMark status={status(p, statement.closed)} />
 			</h2>
 			<Section label="Figures">
 				{#snippet children(look)}
@@ -97,11 +99,11 @@
 								<dt>{label}</dt>
 								<dd>
 									{#if line}
-										<a href={resolve(transactionsPath({ ...lines(e), line }))}>
-											<Amount value={e[key]} />
+										<a href={resolve(transactionsPath({ ...lines(p), line }))}>
+											<Amount value={p[key]} />
 										</a>
 									{:else}
-										<Amount value={e[key]} />
+										<Amount value={p[key]} />
 									{/if}
 								</dd>
 							</div>
@@ -110,7 +112,7 @@
 				{/snippet}
 			</Section>
 			{#key revision}
-				<TransactionTable filter={lines(e)} label="On the statement" empty="Nothing this month.">
+				<TransactionTable filter={lines(p)} label="On the statement" empty="Nothing this month.">
 					{#snippet values(tx)}
 						{#each statementLines.filter((l) => l.transaction_id === tx.id) as l (`${l.position}/${l.kind}`)}
 							<dt>{lineKinds[l.kind]}</dt>
@@ -142,10 +144,10 @@
 {/if}
 
 <style>
-	.edge {
+	.party {
 		margin-bottom: var(--space-6);
 	}
-	.edge h2 {
+	.party h2 {
 		display: flex;
 		align-items: baseline;
 		gap: var(--space-3);

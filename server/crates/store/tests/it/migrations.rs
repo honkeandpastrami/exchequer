@@ -673,3 +673,63 @@ async fn staged_imports_become_sets(pool: PgPool) {
         .unwrap();
     assert_eq!(left, None);
 }
+
+/// Funders go (0043), recorded; a month keeps its stipends and stays closed,
+/// and what's staged for one keeps only its stipends.
+#[sqlx::test(migrations = false)]
+async fn funders_go_but_not_stipends(pool: PgPool) {
+    upgrade_to(&pool, 42).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO party (id, name, kind) VALUES
+             ('00000000-0000-0000-0000-000000000001', 'Sam', 'person'),
+             ('00000000-0000-0000-0000-000000000002', 'Studio', 'business');
+         INSERT INTO settlement (month, id, closed_at)
+             VALUES ('2026-03-01', '00000000-0000-0000-0000-000000000003', now());
+         INSERT INTO settlement_stipend (month, party_id, amount)
+             VALUES ('2026-03-01', '00000000-0000-0000-0000-000000000001', 500);
+         INSERT INTO settlement_funder (month, business_id, funder_id)
+             VALUES ('2026-03-01', '00000000-0000-0000-0000-000000000002',
+                     '00000000-0000-0000-0000-000000000001');
+         INSERT INTO staged_import (id, title)
+             VALUES ('00000000-0000-0000-0000-000000000005', 'Months');
+         INSERT INTO staged_change (import_id, entity, entity_id, position, action, body, base,
+                                    before, after)
+             VALUES ('00000000-0000-0000-0000-000000000005', 'settlement',
+                     '00000000-0000-0000-0000-000000202604', 0, 'update',
+                     '{\"stipends\": [1], \"funders\": [2]}', 0,
+                     '{\"stipends\": [], \"funders\": []}',
+                     '{\"stipends\": [1], \"funders\": [2]}'),
+                    ('00000000-0000-0000-0000-000000000005', 'settlement',
+                     '00000000-0000-0000-0000-000000202605', 1, 'update',
+                     '{\"stipends\": [], \"funders\": [2]}', 0,
+                     '{\"stipends\": [], \"funders\": []}',
+                     '{\"stipends\": [], \"funders\": [2]}');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let months = "SELECT to_jsonb(s) || to_jsonb(p) FROM settlement s
+                  JOIN settlement_stipend p USING (month)";
+    let before: serde_json::Value = sqlx::query_scalar(months).fetch_one(&pool).await.unwrap();
+
+    upgrade_to(&pool, 43).await.unwrap();
+
+    let after: serde_json::Value = sqlx::query_scalar(months).fetch_one(&pool).await.unwrap();
+    assert_eq!(after, before);
+    let staged: Vec<serde_json::Value> =
+        sqlx::query_scalar("SELECT jsonb_build_array(body, before, after) FROM staged_change")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        staged,
+        [serde_json::json!([{ "stipends": [1] }, { "stipends": [] }, { "stipends": [1] }])]
+    );
+    let dropped: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT before -> 'funder_id' FROM upgrade_row WHERE table_name = 'settlement_funder'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(dropped, ["00000000-0000-0000-0000-000000000001"]);
+}

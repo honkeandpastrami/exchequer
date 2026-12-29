@@ -2,12 +2,15 @@
 //! parties, and the monthly statement computed from that.
 //!
 //! Nothing here is stored. [`effect`] reads one classified split; the caller
-//! turns each effect into an [`Item`], and [`Settlement::compute`] routes
-//! every item across the settlement tree of its month. Statements are then
-//! read off for any month, always from the current data.
+//! turns each effect into an [`Item`], and [`Settlement::compute`] adds every
+//! item to its month. Statements are then read off for any month, always from
+//! the current data.
 //!
-//! Signs: on the edge between a child and its parent, a positive amount goes
-//! from the child to the parent (the child owes, or the child paid).
+//! Every party settles with the Household, never with another party: what one
+//! owes another, it owes the Household, and the Household owes the other.
+//!
+//! Signs: a positive amount goes from the party to the Household (the party
+//! owes, or the party paid).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -16,7 +19,7 @@ use time::Date;
 use crate::amount::{Amount, NumberError};
 use crate::ids::{CommodityId, PartyId, TransactionId};
 use crate::month::Month;
-use crate::party::{Party, PartyKind, SettlementTree, TreeError};
+use crate::party::{Party, PartyKind};
 use crate::transaction::{Classified, Kind, Leg, Lookup, Side, Split};
 
 /// One split: its transaction and its position there.
@@ -41,8 +44,10 @@ pub enum SettlementError {
     /// Neither leg is in the settlement currency (USD).
     #[error("no value in the settlement currency (USD)")]
     Unpriced,
-    #[error(transparent)]
-    Tree(#[from] TreeError),
+    #[error("there must be exactly one household, found {0}")]
+    HouseholdCount(usize),
+    #[error("unknown party {0}")]
+    UnknownParty(PartyId),
     #[error(transparent)]
     Number(#[from] NumberError),
 }
@@ -164,12 +169,9 @@ pub fn default_settles(date: Date) -> Month {
 pub struct MonthParams {
     /// What the Household owes each person for the month.
     pub stipends: HashMap<PartyId, Amount>,
-    /// Each business's funder. A business missing here is funded by the
-    /// Household.
-    pub funders: HashMap<PartyId, PartyId>,
 }
 
-/// How an item shows on an edge.
+/// How an item shows on a statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineKind {
     Claim,
@@ -181,18 +183,17 @@ pub struct Line {
     pub source: SplitRef,
     pub date: Date,
     pub kind: LineKind,
-    /// Positive: from the child towards the parent.
+    /// Positive: from the party to the Household.
     pub amount: Amount,
 }
 
-/// One edge of the settlement tree for one month.
+/// One party's month with the Household.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Edge {
-    pub child: PartyId,
-    pub parent: PartyId,
-    /// Regular claims routed across the edge this month.
+pub struct PartyStatement {
+    pub party: PartyId,
+    /// Regular claims this month.
     pub claims: Amount,
-    /// What the parent owes the child for the month as stipends.
+    /// What the Household owes the party for the month as a stipend.
     pub stipend: Amount,
     /// `claims − stipend`.
     pub due: Amount,
@@ -204,11 +205,11 @@ pub struct Edge {
     /// Everything from the first month with parameters through this one:
     /// claims, minus stipends and every payment. What's left to settle.
     pub outstanding: Amount,
-    /// This month's items on the edge, in date order.
+    /// This month's items, in date order.
     pub lines: Vec<Line>,
 }
 
-impl Edge {
+impl PartyStatement {
     /// `claims − paid`: what the stipend must have been if the month was
     /// settled exactly.
     pub fn implied_stipend(&self) -> Result<Amount, NumberError> {
@@ -222,12 +223,12 @@ pub struct Statement {
     /// Where the month's parameters come from: the month itself, an earlier
     /// month they're carried forward from, or `None` (none set yet).
     pub params_from: Option<Month>,
-    pub edges: Vec<Edge>,
+    /// Every party but the Household.
+    pub parties: Vec<PartyStatement>,
 }
 
 #[derive(Debug, Default, Clone)]
 struct Totals {
-    parent: Option<PartyId>,
     claims: Amount,
     stipend: Amount,
     paid: Amount,
@@ -240,18 +241,17 @@ impl Totals {
     }
 }
 
-/// Every item routed, ready to produce statements.
+/// Every item added up, ready to produce statements.
 #[derive(Debug, Clone)]
 pub struct Settlement {
-    parties: Vec<Party>,
-    children: Vec<PartyId>,
+    /// Every party but the Household.
+    parties: Vec<PartyId>,
     params: BTreeMap<Month, MonthParams>,
     totals: BTreeMap<Month, HashMap<PartyId, Totals>>,
 }
 
 impl Settlement {
-    /// Routes `items` across each month's tree, for every month from the
-    /// first with data through `through` (stipends are due every month, with
+    /// Adds up `items` for every month from the first with data through `through` (stipends are due every month, with
     /// or without items). `params` holds the months that have parameters set;
     /// other months use the latest earlier ones.
     pub fn compute(
@@ -260,14 +260,19 @@ impl Settlement {
         items: &[Item],
         through: Month,
     ) -> Result<Self, SettlementError> {
-        let household = SettlementTree::new(parties, &household_funded(parties, None))?.household();
+        let households: Vec<PartyId> = parties
+            .iter()
+            .filter(|p| p.kind == PartyKind::Household)
+            .map(|p| p.id)
+            .collect();
+        let [household] = households[..] else {
+            return Err(SettlementError::HouseholdCount(households.len()));
+        };
         let mut s = Self {
-            parties: parties.to_vec(),
-
-            children: parties
+            parties: parties
                 .iter()
-                .filter(|p| p.kind != PartyKind::Household)
                 .map(|p| p.id)
+                .filter(|&id| id != household)
                 .collect(),
             params: params.clone(),
             totals: BTreeMap::new(),
@@ -289,24 +294,14 @@ impl Settlement {
             }
         }
 
-        let mut trees = HashMap::new();
         for &m in &months {
-            let p = s.params_for(m).1.cloned();
-            let tree = SettlementTree::new(
-                parties,
-                &household_funded(parties, p.as_ref().map(|p| &p.funders)),
-            )?;
-            let totals = s.totals.entry(m).or_default();
-            for &c in &s.children {
-                totals.entry(c).or_default().parent = tree.parent(c);
+            let mut totals: HashMap<PartyId, Totals> =
+                s.parties.iter().map(|&p| (p, Totals::default())).collect();
+            let stipends = s.params_for(m).1.map(|p| &p.stipends);
+            for (&person, &stipend) in stipends.into_iter().flatten() {
+                of(&mut totals, person)?.stipend = stipend;
             }
-            for (&person, &stipend) in p.iter().flat_map(|p| &p.stipends) {
-                for (child, sign) in route(&tree, household, person)? {
-                    let t = totals.entry(child).or_default();
-                    t.stipend = t.stipend.checked_sub(signed(stipend, sign))?;
-                }
-            }
-            trees.insert(m, tree);
+            s.totals.insert(m, totals);
         }
 
         for item in items {
@@ -314,10 +309,12 @@ impl Settlement {
                 Effect::Claim { debtor, creditor } => (debtor, creditor, LineKind::Claim),
                 Effect::Payment { payer, payee } => (payer, payee, LineKind::Payment),
             };
-            let month = item.month();
-            for (child, sign) in route(&trees[&month], from, to)? {
-                let amount = signed(item.amount, sign);
-                let t = s.totals.entry(month).or_default().entry(child).or_default();
+            let totals = s.totals.entry(item.month()).or_default();
+            for (party, amount) in [(from, item.amount), (to, -item.amount)] {
+                if from == to || party == household {
+                    continue;
+                }
+                let t = of(totals, party)?;
                 let field = match kind {
                     LineKind::Claim => &mut t.claims,
                     LineKind::Payment => &mut t.paid,
@@ -345,29 +342,26 @@ impl Settlement {
     /// The statement for `month`, with `outstanding` counted from the first
     /// month with data.
     pub fn statement(&self, month: Month) -> Result<Statement, SettlementError> {
-        let funders = household_funded(&self.parties, self.params_for(month).1.map(|p| &p.funders));
-        let tree = SettlementTree::new(&self.parties, &funders)?;
         let empty = HashMap::new();
         let this = self.totals.get(&month).unwrap_or(&empty);
         // Settlement starts with the first month that has parameters: earlier
         // months (e.g. before migrated history begins) aren't carried in.
         let start = self.params.keys().next().copied().filter(|s| *s <= month);
         let since = |m: Month| start.is_none_or(|s| m >= s);
-        let mut edges = Vec::new();
-        for &child in &self.children {
+        let mut parties = Vec::new();
+        for &party in &self.parties {
             let mut outstanding = Amount::ZERO;
             for (_, totals) in self.totals.range(..=month).filter(|(m, _)| since(**m)) {
-                if let Some(t) = totals.get(&child) {
+                if let Some(t) = totals.get(&party) {
                     outstanding = outstanding.checked_add(t.net()?)?;
                 }
             }
-            let t = this.get(&child).cloned().unwrap_or_default();
+            let t = this.get(&party).cloned().unwrap_or_default();
             let carried = outstanding.checked_sub(t.net()?)?;
             let mut lines = t.lines.clone();
             lines.sort_by_key(|l| (l.date, l.source));
-            edges.push(Edge {
-                child,
-                parent: tree.parent(child).expect("every child has a parent"),
+            parties.push(PartyStatement {
+                party,
                 claims: t.claims,
                 stipend: t.stipend,
                 due: t.claims.checked_sub(t.stipend)?,
@@ -380,45 +374,16 @@ impl Settlement {
         Ok(Statement {
             month,
             params_from: self.params_for(month).0,
-            edges,
+            parties,
         })
     }
 }
 
-/// The funders to build a tree with: the given ones, and the Household for
-/// every other business.
-fn household_funded(
-    parties: &[Party],
-    funders: Option<&HashMap<PartyId, PartyId>>,
-) -> HashMap<PartyId, PartyId> {
-    let household = parties
-        .iter()
-        .find(|p| p.kind == PartyKind::Household)
-        .map(|p| p.id);
-    parties
-        .iter()
-        .filter(|p| p.kind == PartyKind::Business)
-        .filter_map(|p| {
-            let f = funders.and_then(|f| f.get(&p.id).copied()).or(household)?;
-            Some((p.id, f))
-        })
-        .collect()
-}
-
-/// The edges a claim or payment from `from` to `to` crosses, each with the
-/// sign it has there (+1: towards the parent).
-fn route(
-    tree: &SettlementTree,
-    from: PartyId,
-    to: PartyId,
-) -> Result<Vec<(PartyId, bool)>, TreeError> {
-    Ok(tree
-        .path(from, to)?
-        .into_iter()
-        .map(|step| (step.child, step.upward))
-        .collect())
-}
-
-fn signed(amount: Amount, upward: bool) -> Amount {
-    if upward { amount } else { -amount }
+fn of(
+    totals: &mut HashMap<PartyId, Totals>,
+    party: PartyId,
+) -> Result<&mut Totals, SettlementError> {
+    totals
+        .get_mut(&party)
+        .ok_or(SettlementError::UnknownParty(party))
 }

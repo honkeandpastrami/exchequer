@@ -511,14 +511,14 @@ async fn settlement(api: &Api, a: SettlementOf) -> Result<Value, Failed> {
             Params::default(),
         )
         .await?;
-    if let (Some(p), Some(edges)) = (party, statement["edges"].as_array_mut()) {
+    if let (Some(p), Some(parties)) = (party, statement["parties"].as_array_mut()) {
         let p = p.to_string();
-        edges.retain(|e| e["child_id"] == p.as_str() || e["parent_id"] == p.as_str());
+        parties.retain(|s| s["party_id"] == p.as_str());
     }
     // A line is a split: say what it was.
     let transactions = those(api, &statement).await?;
-    let edges = statement["edges"].as_array_mut().into_iter().flatten();
-    for line in edges.flat_map(|e| e["lines"].as_array_mut().into_iter().flatten()) {
+    let parties = statement["parties"].as_array_mut().into_iter().flatten();
+    for line in parties.flat_map(|s| s["lines"].as_array_mut().into_iter().flatten()) {
         if let Some(t) = transactions
             .iter()
             .find(|t| t["id"] == line["transaction_id"])

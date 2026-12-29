@@ -905,7 +905,7 @@ export interface paths {
 		};
 		/**
 		 * Statements for a range of months, without their lines: the history used
-		 *     to check migrated data (each edge's `implied_stipend`).
+		 *     to check migrated data (each party's `implied_stipend`).
 		 */
 		get: operations['settlements_history'];
 		put?: never;
@@ -926,7 +926,7 @@ export interface paths {
 		/** A month's parameters (its own, or carried forward) and whether it's closed. */
 		get: operations['settlements_get'];
 		/**
-		 * Set a month's stipends and funders. `If-Match` is the ETag from GET
+		 * Set a month's stipends. `If-Match` is the ETag from GET
 		 *     (`"0"` for a month never set).
 		 */
 		put: operations['settlements_put'];
@@ -948,8 +948,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Close a month: edits to transactions dated in it are refused until it's
-		 *     reopened. Needs every person's stipend and every business's funder set
-		 *     for the month itself.
+		 *     reopened. Needs every person's stipend set for the month itself.
 		 */
 		post: operations['settlements_close'];
 		delete?: never;
@@ -983,7 +982,7 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * The month's statement: each edge's claims, stipend, due, paid,
+		 * The month's statement: each party's claims, stipend, due, paid,
 		 *     outstanding and lines. Always computed from current data.
 		 */
 		get: operations['settlements_statement'];
@@ -2096,37 +2095,6 @@ export interface components {
 			suggester: components['schemas']['Suggester'];
 		};
 		/**
-		 * @description One edge of the settlement tree (a child and its parent) for one month.
-		 *     Positive amounts go from the child to the parent.
-		 */
-		Edge: {
-			/**
-			 * @description `outstanding` at the end of the previous month: past differences,
-			 *     including corrections to closed months, carried into this one.
-			 */
-			carried: string;
-			/** Format: uuid */
-			child_id: string;
-			/** @description Regular claims across the edge this month. */
-			claims: string;
-			/** @description `claims − stipend`. */
-			due: string;
-			/** @description `claims − paid`: the stipend that would explain the payments made. */
-			implied_stipend: string;
-			lines?: components['schemas']['Line'][] | null;
-			/**
-			 * @description `carried + due − paid`: everything up to the end of this month, the
-			 *     transfer to make (positive: the child pays).
-			 */
-			outstanding: string;
-			/** @description Regular payments that settle this month. */
-			paid: string;
-			/** Format: uuid */
-			parent_id: string;
-			/** @description What the parent owes the child as stipends this month. */
-			stipend: string;
-		};
-		/**
 		 * @description What to do to a change.
 		 * @enum {string}
 		 */
@@ -2190,13 +2158,6 @@ export interface components {
 			backup_secret?: string | null;
 			/** @description The browser's `PublicKeyCredential`, as JSON (binary fields base64url). */
 			credential: unknown;
-		};
-		/** @description Who funds a business for the month: the household or a person. */
-		Funder: {
-			/** Format: uuid */
-			business_id: string;
-			/** Format: uuid */
-			funder_id: string;
 		};
 		/** @enum {string} */
 		GroupBy: 'account' | 'owner' | 'purpose' | 'category' | 'counterparty' | 'kind' | 'tag';
@@ -2404,7 +2365,10 @@ export interface components {
 			 */
 			quantity: string;
 		};
-		/** @description An item on an edge. Positive amounts go from the child to the parent. */
+		/**
+		 * @description An item on a party's statement. Positive amounts go from the party to the
+		 *     household.
+		 */
 		Line: components['schemas']['SplitPointer'] & {
 			amount: string;
 			/** Format: date */
@@ -3010,6 +2974,37 @@ export interface components {
 		};
 		/** @enum {string} */
 		PartyKind: 'household' | 'person' | 'business';
+		/**
+		 * @description One party's month with the household. Every party settles with the
+		 *     household only: what it paid for another, the household owes it, and the
+		 *     other owes the household. Positive amounts go from the party to the
+		 *     household.
+		 */
+		PartyStatement: {
+			/**
+			 * @description `outstanding` at the end of the previous month: past differences,
+			 *     including corrections to closed months, carried into this one.
+			 */
+			carried: string;
+			/** @description Regular claims this month. */
+			claims: string;
+			/** @description `claims − stipend`. */
+			due: string;
+			/** @description `claims − paid`: the stipend that would explain the payments made. */
+			implied_stipend: string;
+			lines?: components['schemas']['Line'][] | null;
+			/**
+			 * @description `carried + due − paid`: everything up to the end of this month, the
+			 *     transfer to make (positive: the party pays).
+			 */
+			outstanding: string;
+			/** @description Regular payments that settle this month. */
+			paid: string;
+			/** Format: uuid */
+			party_id: string;
+			/** @description What the household owes the party as a stipend this month. */
+			stipend: string;
+		};
 		PartyUpdate: {
 			name?: string | null;
 		};
@@ -3508,7 +3503,6 @@ export interface components {
 			closed: boolean;
 			/** Format: date-time */
 			closed_at?: string | null;
-			funders: components['schemas']['Funder'][];
 			/** @example 2026-06 */
 			month: string;
 			/**
@@ -3519,8 +3513,6 @@ export interface components {
 			stipends: components['schemas']['Stipend'][];
 		};
 		SettlementParams: {
-			/** @description Businesses left out are funded by the household. */
-			funders?: components['schemas']['Funder'][];
 			stipends?: components['schemas']['Stipend'][];
 		};
 		/** @description A browser signed in: send `token` as the bearer token until it expires. */
@@ -3734,7 +3726,6 @@ export interface components {
 			closed: boolean;
 			/** Format: uuid */
 			currency_id: string;
-			edges: components['schemas']['Edge'][];
 			/**
 			 * @description Missing or stale prices are being fetched: once `GET /prices/fetching`
 			 *     says they're done, the figures may be fresher.
@@ -3743,6 +3734,8 @@ export interface components {
 			/** @example 2026-06 */
 			month: string;
 			params_from?: string | null;
+			/** @description Every party but the household. */
+			parties: components['schemas']['PartyStatement'][];
 			/** @description Splits left out because they have no value in USD. */
 			unpriced: components['schemas']['Unpriced'][];
 		};
@@ -3888,8 +3881,7 @@ export interface components {
 			owner_id?: string[];
 			/**
 			 * Format: uuid
-			 * @description With `settles`: the party whose statement it is (the child of its
-			 *     edge).
+			 * @description With `settles`: the party whose statement it is.
 			 */
 			party_id?: string | null;
 			/** @description For one of these parties: the effective purpose, as `/query` has it. */
@@ -8250,10 +8242,7 @@ export interface operations {
 				 *     date's.
 				 */
 				settles?: string;
-				/**
-				 * @description With `settles`: the party whose statement it is (the child of its
-				 *     edge).
-				 */
+				/** @description With `settles`: the party whose statement it is. */
 				party_id?: string;
 				/** @description With `settles`: only its claims, or only its payments. */
 				line?: components['schemas']['LineKind'];

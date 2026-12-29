@@ -14,11 +14,10 @@ pub struct SettlementRow {
     pub version: i64,
 }
 
-/// A month's parameters: `(person, stipend)` and `(business, funder)` pairs.
+/// A month's parameters: `(person, stipend)` pairs.
 #[derive(Debug, Clone, Default)]
 pub struct Params {
     pub stipends: Vec<(Uuid, Decimal)>,
-    pub funders: Vec<(Uuid, Uuid)>,
 }
 
 /// With `lock`, the row stays locked until the transaction ends.
@@ -61,9 +60,6 @@ pub async fn all_params(db: &mut PgConnection) -> Result<Vec<(Date, Params)>, sq
     let stipends = sqlx::query!("SELECT month, party_id, amount FROM settlement_stipend")
         .fetch_all(&mut *db)
         .await?;
-    let funders = sqlx::query!("SELECT month, business_id, funder_id FROM settlement_funder")
-        .fetch_all(&mut *db)
-        .await?;
     let mut out: std::collections::BTreeMap<Date, Params> = all(&mut *db)
         .await?
         .into_iter()
@@ -74,12 +70,6 @@ pub async fn all_params(db: &mut PgConnection) -> Result<Vec<(Date, Params)>, sq
             .or_default()
             .stipends
             .push((r.party_id, r.amount));
-    }
-    for r in funders {
-        out.entry(r.month)
-            .or_default()
-            .funders
-            .push((r.business_id, r.funder_id));
     }
     Ok(out.into_iter().collect())
 }
@@ -103,25 +93,12 @@ pub async fn put(
     sqlx::query!("DELETE FROM settlement_stipend WHERE month = $1", month)
         .execute(&mut *db)
         .await?;
-    sqlx::query!("DELETE FROM settlement_funder WHERE month = $1", month)
-        .execute(&mut *db)
-        .await?;
     for (party, amount) in &params.stipends {
         sqlx::query!(
             "INSERT INTO settlement_stipend (month, party_id, amount) VALUES ($1, $2, $3)",
             month,
             party,
             amount
-        )
-        .execute(&mut *db)
-        .await?;
-    }
-    for (business, funder) in &params.funders {
-        sqlx::query!(
-            "INSERT INTO settlement_funder (month, business_id, funder_id) VALUES ($1, $2, $3)",
-            month,
-            business,
-            funder
         )
         .execute(&mut *db)
         .await?;

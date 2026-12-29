@@ -1,5 +1,5 @@
 //! `/api/v1/settlements`: each month's parameters
-//! (stipends, funders), its statement, closing and reopening, and the
+//! (stipends), its statement, closing and reopening, and the
 //! history used to validate migrated data (implied stipends).
 //!
 //! Statements are computed by `ledger::settlement` from the whole ledger on
@@ -61,22 +61,11 @@ pub struct Stipend {
     amount: Amount,
 }
 
-/// Who funds a business for the month: the household or a person.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Funder {
-    business_id: Uuid,
-    funder_id: Uuid,
-}
-
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SettlementParams {
     #[serde(default)]
     stipends: Vec<Stipend>,
-    /// Businesses left out are funded by the household.
-    #[serde(default)]
-    funders: Vec<Funder>,
 }
 
 /// A month's parameters and state.
@@ -96,7 +85,6 @@ pub struct Settlement {
     #[schema(value_type = Option<String>)]
     params_from: Option<Month>,
     stipends: Vec<Stipend>,
-    funders: Vec<Funder>,
     #[serde(skip)]
     version: i64,
 }
@@ -144,7 +132,8 @@ impl From<LineKind> for DLineKind {
     }
 }
 
-/// An item on an edge. Positive amounts go from the child to the parent.
+/// An item on a party's statement. Positive amounts go from the party to the
+/// household.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Line {
     #[serde(flatten)]
@@ -158,16 +147,17 @@ pub struct Line {
     valuation: Option<ValuationOut>,
 }
 
-/// One edge of the settlement tree (a child and its parent) for one month.
-/// Positive amounts go from the child to the parent.
+/// One party's month with the household. Every party settles with the
+/// household only: what it paid for another, the household owes it, and the
+/// other owes the household. Positive amounts go from the party to the
+/// household.
 #[derive(Debug, Serialize, ToSchema)]
-pub struct Edge {
-    child_id: Uuid,
-    parent_id: Uuid,
-    /// Regular claims across the edge this month.
+pub struct PartyStatement {
+    party_id: Uuid,
+    /// Regular claims this month.
     #[schema(value_type = String)]
     claims: Amount,
-    /// What the parent owes the child as stipends this month.
+    /// What the household owes the party as a stipend this month.
     #[schema(value_type = String)]
     stipend: Amount,
     /// `claims − stipend`.
@@ -181,7 +171,7 @@ pub struct Edge {
     #[schema(value_type = String)]
     carried: Amount,
     /// `carried + due − paid`: everything up to the end of this month, the
-    /// transfer to make (positive: the child pays).
+    /// transfer to make (positive: the party pays).
     #[schema(value_type = String)]
     outstanding: Amount,
     /// `claims − paid`: the stipend that would explain the payments made.
@@ -210,7 +200,8 @@ pub struct Statement {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>)]
     params_from: Option<Month>,
-    edges: Vec<Edge>,
+    /// Every party but the household.
+    parties: Vec<PartyStatement>,
     /// Splits left out because they have no value in USD.
     unpriced: Vec<Unpriced>,
     /// Missing or stale prices are being fetched: once `GET /prices/fetching`
@@ -257,11 +248,6 @@ fn ledger_params(p: &Params) -> MonthParams {
             .iter()
             .map(|(id, a)| (PartyId::from_uuid(*id), Amount::from_decimal(*a)))
             .collect(),
-        funders: p
-            .funders
-            .iter()
-            .map(|(b, f)| (PartyId::from_uuid(*b), PartyId::from_uuid(*f)))
-            .collect(),
     }
 }
 
@@ -291,22 +277,12 @@ async fn settlement_for(db: &mut PgConnection, month: Month) -> Result<Settlemen
         })
         .collect();
     stipends.sort_by_key(|s| s.party_id);
-    let mut funders: Vec<Funder> = p
-        .funders
-        .into_iter()
-        .map(|(business_id, funder_id)| Funder {
-            business_id,
-            funder_id,
-        })
-        .collect();
-    funders.sort_by_key(|f| f.business_id);
     Ok(Settlement {
         month,
         closed: row.as_ref().is_some_and(|r| r.closed_at.is_some()),
         closed_at: row.as_ref().and_then(|r| r.closed_at),
         params_from: from,
         stipends,
-        funders,
         version: row.map_or(0, |r| r.version),
     })
 }
@@ -486,13 +462,12 @@ fn statement_out(c: &Computed, month: Month, with_lines: bool) -> Result<Stateme
         .settlement
         .statement(month)
         .map_err(|_| Problem::internal())?;
-    let edges = st
-        .edges
+    let parties = st
+        .parties
         .into_iter()
         .map(|e| {
-            Ok(Edge {
-                child_id: *e.child.as_uuid(),
-                parent_id: *e.parent.as_uuid(),
+            Ok(PartyStatement {
+                party_id: *e.party.as_uuid(),
                 implied_stipend: m(e.implied_stipend().map_err(|_| Problem::internal())?),
                 claims: m(e.claims),
                 stipend: m(e.stipend),
@@ -520,7 +495,7 @@ fn statement_out(c: &Computed, month: Month, with_lines: bool) -> Result<Stateme
         closed: c.closed.contains(&month),
         currency_id: *c.currency.as_uuid(),
         params_from: st.params_from,
-        edges,
+        parties,
         unpriced: Vec::new(),
         fetching: c.fetching,
     })
@@ -571,54 +546,22 @@ async fn check_params(db: &mut PgConnection, req: &SettlementParams) -> Result<P
         }
         out.stipends.push((s.party_id, s.amount.as_decimal()));
     }
-    let mut seen = HashSet::new();
-    for f in &req.funders {
-        if kinds.get(&f.business_id) != Some(&PartyKind::Business) {
-            return Err(Problem::invalid(format!(
-                "funders: {} is not a business",
-                f.business_id
-            )));
-        }
-        if !matches!(
-            kinds.get(&f.funder_id),
-            Some(PartyKind::Household | PartyKind::Person)
-        ) {
-            return Err(Problem::invalid(format!(
-                "funders: {} must be the household or a person",
-                f.funder_id
-            )));
-        }
-        if !seen.insert(f.business_id) {
-            return Err(Problem::invalid(format!(
-                "funders: {} appears twice",
-                f.business_id
-            )));
-        }
-        out.funders.push((f.business_id, f.funder_id));
-    }
     Ok(out)
 }
 
-/// What closing still needs: every person's stipend and every business's
-/// funder set for the month itself.
+/// What closing still needs: every person's stipend set for the month itself.
 async fn missing_params(db: &mut PgConnection, month: Month) -> Result<Vec<String>, Problem> {
     let params = all_params(db).await?;
     let own = params.get(&month);
-    let mut missing = Vec::new();
-    for p in store::parties::all(&mut *db).await? {
-        let set = match p.kind.as_str() {
-            "person" => own.is_some_and(|o| o.stipends.iter().any(|(id, _)| *id == p.id)),
-            "business" => own.is_some_and(|o| o.funders.iter().any(|(id, _)| *id == p.id)),
-            _ => true,
-        };
-        if !set {
-            let what = if p.kind == "person" {
-                "stipend"
-            } else {
-                "funder"
-            };
-            missing.push(format!("{what} for {}", p.name));
-        }
+    let mut missing: Vec<String> = store::parties::all(&mut *db)
+        .await?
+        .into_iter()
+        .filter(|p| p.kind == "person")
+        .filter(|p| !own.is_some_and(|o| o.stipends.iter().any(|(id, _)| *id == p.id)))
+        .map(|p| format!("stipend for {}", p.name))
+        .collect();
+    if own.is_none() && missing.is_empty() {
+        missing.push("stipends".to_owned());
     }
     Ok(missing)
 }
@@ -638,7 +581,7 @@ async fn locked(
 // ------------------------------------------------------------ Handlers ----
 
 /// Statements for a range of months, without their lines: the history used
-/// to check migrated data (each edge's `implied_stipend`).
+/// to check migrated data (each party's `implied_stipend`).
 #[utoipa::path(get, path = "/settlements", tag = "settlements", security(("bearer" = [])),
     params(HistoryParams),
     responses((status = OK, body = History),
@@ -687,7 +630,7 @@ async fn get(State(state): State<AppState>, Path(month): Path<Month>) -> Result<
     ))
 }
 
-/// Set a month's stipends and funders. `If-Match` is the ETag from GET
+/// Set a month's stipends. `If-Match` is the ETag from GET
 /// (`"0"` for a month never set).
 #[utoipa::path(put, path = "/settlements/{month}", tag = "settlements", security(("bearer" = [])),
     params(("month" = String, Path, description = "`YYYY-MM`"),
@@ -728,7 +671,7 @@ pub(crate) async fn undo(
         .await?
         .ok_or_else(Problem::internal)?;
     if let Some(b) = before {
-        let req = json!({ "stipends": b["stipends"], "funders": b["funders"] });
+        let req = json!({ "stipends": b["stipends"] });
         let req = serde_json::from_value(req).map_err(|_| Problem::internal())?;
         update_in(db, principal, month, row.version, req).await?;
         return Ok(());
@@ -750,7 +693,7 @@ pub(crate) async fn undo(
     .await
 }
 
-/// Sets a month's stipends and funders from this version, with every check
+/// Sets a month's stipends from this version, with every check
 /// a `PUT` makes, and records it.
 pub(crate) async fn update_in(
     db: &mut PgConnection,
@@ -788,7 +731,7 @@ pub(crate) async fn update_in(
     Ok(after)
 }
 
-/// The month's statement: each edge's claims, stipend, due, paid,
+/// The month's statement: each party's claims, stipend, due, paid,
 /// outstanding and lines. Always computed from current data.
 #[utoipa::path(get, path = "/settlements/{month}/statement", tag = "settlements", security(("bearer" = [])),
     params(("month" = String, Path, description = "`YYYY-MM`")),
@@ -807,8 +750,7 @@ async fn statement(
 }
 
 /// Close a month: edits to transactions dated in it are refused until it's
-/// reopened. Needs every person's stipend and every business's funder set
-/// for the month itself.
+/// reopened. Needs every person's stipend set for the month itself.
 #[utoipa::path(post, path = "/settlements/{month}/close", tag = "settlements", security(("bearer" = [])),
     params(("month" = String, Path, description = "`YYYY-MM`"),
            ("If-Match" = String, Header, description = "ETag from your last read")),

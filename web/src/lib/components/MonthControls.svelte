@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A month's state, its parameters (stipends and funders) and closing or
+	// A month's state, its parameters (stipends) and closing or
 	// reopening it. Every action sends the ETag of the
 	// last read, so an edit made elsewhere meanwhile asks for a reload.
 	import Button from './Button.svelte';
@@ -7,10 +7,8 @@
 	import { monthName, stampName } from '../dates';
 	import type { Reference } from '../reference';
 	import {
-		businesses,
 		currency,
 		draftFrom,
-		household,
 		paramProblems,
 		people,
 		toParams,
@@ -23,7 +21,7 @@
 	let { month, ref, onchange }: { month: string; ref: Reference; onchange: () => void } = $props();
 
 	let current = $state<{ s: Schemas['Settlement']; etag: string } | null>(null);
-	let draft: ParamsDraft = $state({ stipends: {}, funders: {} });
+	let draft: ParamsDraft = $state({ stipends: {} });
 	let failure: unknown = $state(null);
 	let busy = $state(false);
 	let tried = $state(false);
@@ -50,7 +48,6 @@
 	let issues = $derived(tried ? paramProblems(draft, ref) : []);
 	let pending = $derived(current ? unsaved(draft, current.s, ref) : false);
 	let code = $derived(currency(ref)?.code ?? '');
-	let funderChoices = $derived([household(ref), ...people(ref)].filter((p) => p !== undefined));
 
 	async function act(steps: (etag: string) => Promise<{ s: Schemas['Settlement']; etag: string }>) {
 		if (!current) return;
@@ -131,14 +128,6 @@
 									/>
 									<span class="muted">{code}</span>
 								</span>
-							</label>
-						{/each}
-						{#each businesses(ref) as b (b.id)}
-							<label class="field">
-								<span>{b.name} funded by</span>
-								<select bind:value={draft.funders[b.id]}>
-									{#each funderChoices as f (f.id)}<option value={f.id}>{f.name}</option>{/each}
-								</select>
 							</label>
 						{/each}
 					</div>

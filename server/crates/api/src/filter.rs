@@ -101,8 +101,7 @@ pub struct TransactionFilter {
     #[param(value_type = Option<String>, pattern = r"^[0-9]{4}-[0-9]{2}$")]
     #[schema(value_type = Option<String>, pattern = r"^[0-9]{4}-[0-9]{2}$")]
     pub settles: Option<Month>,
-    /// With `settles`: the party whose statement it is (the child of its
-    /// edge).
+    /// With `settles`: the party whose statement it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub party_id: Option<Uuid>,
     /// With `settles`: only its claims, or only its payments.
@@ -270,9 +269,9 @@ pub(crate) async fn matching(
             .statement(month)
             .map_err(|_| Problem::internal())?;
         let lines = statement
-            .edges
+            .parties
             .into_iter()
-            .filter(|e| *e.child.as_uuid() == party)
+            .filter(|e| *e.party.as_uuid() == party)
             .flat_map(|e| e.lines);
         for l in lines {
             if f.line

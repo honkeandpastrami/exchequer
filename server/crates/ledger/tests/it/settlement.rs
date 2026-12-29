@@ -1,5 +1,5 @@
-//! Household settlement on the fictional household: Alex
-//! and Sam settle with the Household; Studio with its funder.
+//! Household settlement on the fictional household: Alex,
+//! Sam and Studio settle with the Household.
 
 use crate::common;
 
@@ -148,16 +148,12 @@ fn a_settled_month() {
             transfer(&h, h.joint_savings, h.alex_checking, "600"),
         ),
     ]);
-    let params = BTreeMap::from([(
-        month("2026-06"),
-        params(&[(h.alex, "500"), (h.sam, "0")], &[]),
-    )]);
+    let params = BTreeMap::from([(month("2026-06"), params(&[(h.alex, "500"), (h.sam, "0")]))]);
     let s = Settlement::compute(&h.parties, &params, &items, month("2026-12")).unwrap();
 
     let june = s.statement(month("2026-06")).unwrap();
     assert_eq!(june.params_from, Some(month("2026-06")));
-    let alex = june.edges.iter().find(|e| e.child == h.alex).unwrap();
-    assert_eq!(alex.parent, h.household);
+    let alex = june.parties.iter().find(|e| e.party == h.alex).unwrap();
     assert_eq!(alex.claims, amt("-100"));
     assert_eq!(alex.stipend, amt("500"));
     assert_eq!(alex.due, amt("-600"));
@@ -169,13 +165,13 @@ fn a_settled_month() {
         [LineKind::Claim, LineKind::Claim, LineKind::Payment]
     );
 
-    let sam = june.edges.iter().find(|e| e.child == h.sam).unwrap();
+    let sam = june.parties.iter().find(|e| e.party == h.sam).unwrap();
     assert_eq!(sam.outstanding, amt("-40"), "the Household still owes Sam");
 
     // July carries June's parameters forward: Alex's stipend is due again.
     let july = s.statement(month("2026-07")).unwrap();
     assert_eq!(july.params_from, Some(month("2026-06")));
-    let alex = july.edges.iter().find(|e| e.child == h.alex).unwrap();
+    let alex = july.parties.iter().find(|e| e.party == h.alex).unwrap();
     assert_eq!(
         (alex.due, alex.paid, alex.lines.len()),
         (amt("-500"), Amount::ZERO, 0)
@@ -183,7 +179,7 @@ fn a_settled_month() {
     assert_eq!(alex.outstanding, amt("-500"));
     // What June left unsettled is carried into July.
     assert_eq!(alex.carried, Amount::ZERO);
-    let sam = july.edges.iter().find(|e| e.child == h.sam).unwrap();
+    let sam = july.parties.iter().find(|e| e.party == h.sam).unwrap();
     assert_eq!(sam.carried, amt("-40"));
     assert_eq!(
         sam.outstanding,
@@ -191,43 +187,35 @@ fn a_settled_month() {
     );
 }
 
+/// What parties owe or pay each other goes through the Household.
 #[test]
-fn routing_follows_the_funder() {
+fn every_party_settles_with_the_household() {
     let h = H::new();
     let items = h.items(&[
+        // Sam pays for Studio.
         (
             date!(2026 - 06 - 10),
             spend(&h, h.sam_credit, "100", h.studio),
         ),
+        // Alex pays Sam.
         (
-            date!(2026 - 07 - 10),
-            spend(&h, h.sam_credit, "100", h.studio),
+            date!(2026 - 07 - 02),
+            transfer(&h, h.alex_checking, h.sam_credit, "30"),
         ),
     ]);
-    let params = BTreeMap::from([
-        (month("2026-06"), params(&[], &[(h.studio, h.household)])),
-        (month("2026-07"), params(&[], &[(h.studio, h.sam)])),
-    ]);
-    let s = Settlement::compute(&h.parties, &params, &items, month("2026-12")).unwrap();
-    let edge = |m: &str, child| {
-        s.statement(month(m))
-            .unwrap()
-            .edges
-            .into_iter()
-            .find(|e| e.child == child)
-            .unwrap()
-    };
+    let s = Settlement::compute(&h.parties, &BTreeMap::new(), &items, month("2026-12")).unwrap();
+    let june = s.statement(month("2026-06")).unwrap();
+    let of = |party| june.parties.iter().find(|p| p.party == party).unwrap();
 
-    // June: Studio → Household → Sam.
-    assert_eq!(edge("2026-06", h.studio).claims, amt("100"));
-    assert_eq!(edge("2026-06", h.studio).parent, h.household);
-    assert_eq!(edge("2026-06", h.sam).claims, amt("-100"));
-    // July, funded by Sam: Studio → Sam directly; the Household isn't involved.
-    assert_eq!(edge("2026-07", h.studio).claims, amt("100"));
-    assert_eq!(edge("2026-07", h.studio).parent, h.sam);
-    assert_eq!(edge("2026-07", h.sam).claims, Amount::ZERO);
-    // A business edge's outstanding is its net funding.
-    assert_eq!(edge("2026-07", h.studio).outstanding, amt("200"));
+    assert_eq!(june.parties.len(), 3, "the Household has no statement");
+    assert_eq!(of(h.studio).claims, amt("100"));
+    assert_eq!(of(h.studio).outstanding, amt("100"));
+    assert_eq!(of(h.alex).paid, amt("30"));
+    assert_eq!(of(h.alex).outstanding, amt("-30"));
+    let sam = of(h.sam);
+    assert_eq!((sam.claims, sam.paid), (amt("-100"), amt("-30")));
+    assert_eq!(sam.outstanding, amt("-70"));
+    assert_eq!(sam.lines.len(), 2);
 }
 
 #[test]
@@ -256,9 +244,9 @@ fn proceeds_moved_on_settle_like_any_claim() {
     let alex = |m: &str| {
         s.statement(month(m))
             .unwrap()
-            .edges
+            .parties
             .into_iter()
-            .find(|e| e.child == h.alex)
+            .find(|e| e.party == h.alex)
             .unwrap()
     };
     let may = alex("2026-05");
@@ -288,23 +276,22 @@ fn a_payment_can_settle_any_month() {
     items[1].settles = Some(month("2026-03"));
     let s = Settlement::compute(&h.parties, &BTreeMap::new(), &items, month("2026-12")).unwrap();
     let march = s.statement(month("2026-03")).unwrap();
-    let alex = march.edges.iter().find(|e| e.child == h.alex).unwrap();
+    let alex = march.parties.iter().find(|e| e.party == h.alex).unwrap();
     assert_eq!(
         (alex.due, alex.paid, alex.outstanding),
         (amt("-70"), amt("-70"), Amount::ZERO)
     );
     assert_eq!(march.params_from, None);
     let feb = s.statement(month("2026-02")).unwrap();
-    assert!(feb.edges.iter().all(|e| e.outstanding.is_zero()));
+    assert!(feb.parties.iter().all(|e| e.outstanding.is_zero()));
 }
 
 proptest! {
-    /// Whatever the claims and the funders, paying each claim back in the
-    /// month it counts in leaves nothing outstanding on any edge.
+    /// Whatever the claims, paying each claim back in the
+    /// month it counts in leaves nothing outstanding for any party.
     #[test]
     fn paid_back_claims_net_to_zero(
         claims in prop::collection::vec((0usize..4, 0usize..4, 1u32..100_000, 1u8..=12), 0..30),
-        studio_under_sam in any::<bool>(),
     ) {
         let h = H::new();
         let ids = [h.household, h.alex, h.sam, h.studio];
@@ -331,12 +318,10 @@ proptest! {
                 settles: Some(Month::of(date)),
             });
         }
-        let funder = if studio_under_sam { h.sam } else { h.household };
-        let params = BTreeMap::from([(month("2026-01"), params(&[], &[(h.studio, funder)]))]);
-        let s = Settlement::compute(&h.parties, &params, &items, month("2026-12")).unwrap();
+        let s = Settlement::compute(&h.parties, &BTreeMap::new(), &items, month("2026-12")).unwrap();
         for m in 1..=12 {
             let st = s.statement(Month::new(2026, m).unwrap()).unwrap();
-            for e in st.edges {
+            for e in st.parties {
                 prop_assert_eq!(e.due, e.paid);
                 prop_assert!(e.outstanding.is_zero());
             }
@@ -345,13 +330,17 @@ proptest! {
 }
 
 #[test]
-fn unknown_funders_are_refused() {
+fn unknown_parties_are_refused() {
     let h = H::new();
-    let bad = BTreeMap::from([(month("2026-01"), params(&[], &[(h.studio, h.studio)]))]);
+    let bad = BTreeMap::from([(month("2026-01"), params(&[(PartyId::new(), "1")]))]);
     assert!(matches!(
         Settlement::compute(&h.parties, &bad, &[], month("2026-12")),
-        Err(SettlementError::Tree(_))
+        Err(SettlementError::UnknownParty(_))
     ));
+    assert_eq!(
+        Settlement::compute(&[], &BTreeMap::new(), &[], month("2026-12")).unwrap_err(),
+        SettlementError::HouseholdCount(0)
+    );
 }
 
 #[test]
@@ -390,14 +379,14 @@ fn settlement_starts_with_the_first_month_with_parameters() {
             spend(&h, h.alex_credit, "50", h.household),
         ),
     ]);
-    let params = BTreeMap::from([(month("2026-01"), params(&[(h.alex, "0")], &[]))]);
+    let params = BTreeMap::from([(month("2026-01"), params(&[(h.alex, "0")]))]);
     let s = Settlement::compute(&h.parties, &params, &items, month("2026-12")).unwrap();
     let alex = |m: &str| {
         s.statement(month(m))
             .unwrap()
-            .edges
+            .parties
             .into_iter()
-            .find(|e| e.child == h.alex)
+            .find(|e| e.party == h.alex)
             .unwrap()
     };
     assert_eq!(alex("2026-01").outstanding, amt("-50"));

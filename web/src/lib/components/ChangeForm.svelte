@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The form of a staged change to anything but a transaction: a name, an
-	// account, a price, a balance check, a month's stipends and funders.
+	// account, a price, a balance check, a month's stipends.
 	import { monthName } from '../dates';
 	import { accountKinds, commodityKinds, partyKinds } from '../labels';
 	import { accountLabel, accountsByOwner } from '../names';
@@ -213,18 +213,6 @@
 					() => s.amount,
 					(v) => (s.amount = v),
 					'USD'
-				)}
-			</Field>
-		{/each}
-		{#each d.funders as f, i (f.business_id)}
-			<Field label="Funder of {party(f.business_id)}" id="{uid}-funder-{i}">
-				{@render choose(
-					`${uid}-funder-${i}`,
-					sorted(ref.parties)
-						.filter((p) => p.kind !== 'business')
-						.map((p) => [p.id, p.name]),
-					() => f.funder_id,
-					(v) => (f.funder_id = v)
 				)}
 			</Field>
 		{/each}

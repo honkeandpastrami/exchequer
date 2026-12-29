@@ -343,14 +343,12 @@ async fn settlement(pool: PgPool) {
     let agent = Agent::new(&pool, &h.t).await;
     let march = json!({ "month": "2026-03", "party": "Alex" });
     let s = agent.call("get_settlement", march).await;
-    let edge = &s["edges"][0];
-    assert_eq!(
-        (&edge["child"], &edge["parent"]),
-        (&json!("Alex"), &json!("Household"))
-    );
-    assert_eq!(edge["outstanding"], "-80.00");
-    assert_eq!(edge["lines"][0]["transaction_id"], id.as_str());
-    assert_eq!(edge["lines"][0]["description"], "x");
+    let alex = &s["parties"][0];
+    assert_eq!(s["parties"].as_array().unwrap().len(), 1, "{s}");
+    assert_eq!(alex["party"], "Alex");
+    assert_eq!(alex["outstanding"], "-80.00");
+    assert_eq!(alex["lines"][0]["transaction_id"], id.as_str());
+    assert_eq!(alex["lines"][0]["description"], "x");
     assert_eq!(s["household"]["expenses"][0]["category"], "Shopping");
     assert_eq!(s["currency"], "USD");
 }
