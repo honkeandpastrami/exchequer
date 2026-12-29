@@ -55,6 +55,7 @@ fn history() -> History {
             .into(),
         examples,
         recurring: Vec::new(),
+        corrections: Vec::new(),
         names: vec![
             (CAFE, "Corner Cafe".to_owned()),
             (STORE, "Big Store".to_owned()),
@@ -130,4 +131,23 @@ fn a_short_history_is_voted_on() {
         Ranked.train(&h, None).labels(&rows),
         crate::lexical::LexicalKnn.train(&same, None).labels(&rows)
     );
+}
+
+#[test]
+fn the_likeliest_values_are_ranked() {
+    let h = history();
+    let m = Ranked.train(&h, Ranked.learn(&h).as_ref());
+    let mut r = row(-2100, "BIG STORE #555");
+    r.facts.set(Label::Purpose, Value::Id(HOUSEHOLD));
+    let all = m.likeliest(&r, 2);
+    let labels: Vec<Label> = all.iter().map(|o| o.0).collect();
+    // Nothing is due, and the purpose is settled.
+    assert_eq!(
+        labels,
+        [Label::Counterparty, Label::Category, Label::Recurring]
+    );
+    let categories = &all[1].1;
+    assert_eq!(categories.len(), 2);
+    assert_eq!(categories[0].0, Value::Id(GROCERIES));
+    assert!(categories[0].1 > categories[1].1);
 }

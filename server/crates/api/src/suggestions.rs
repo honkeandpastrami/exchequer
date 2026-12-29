@@ -214,7 +214,7 @@ pub(crate) async fn history(db: &mut PgConnection) -> Result<History, Problem> {
         .into_iter()
         .map(|r| ((r.transaction_id, r.account_id), r.raw))
         .collect();
-    let examples = store::history::examples(&mut *db)
+    let examples: Vec<suggest::Example> = store::history::examples(&mut *db)
         .await?
         .into_iter()
         .map(|e| {
@@ -240,7 +240,21 @@ pub(crate) async fn history(db: &mut PgConnection) -> Result<History, Problem> {
             }
         })
         .collect();
+    let answers = store::history::answers(&mut *db)
+        .await?
+        .into_iter()
+        // In parts, none is the whole's.
+        .filter(|a| a.parts.is_none())
+        .filter_map(|a| {
+            Some(suggest::Answer {
+                transaction: a.transaction_id,
+                label: Label::ALL.into_iter().find(|l| l.as_str() == a.label)?,
+                suggested: a.suggested,
+            })
+        });
+    let ids: Vec<Uuid> = accounts.iter().map(|a| a.id).collect();
     Ok(History {
+        corrections: suggest::corrections(&ids, &examples, answers),
         accounts,
         examples,
         recurring: crate::recurring::due_dates(db).await?,

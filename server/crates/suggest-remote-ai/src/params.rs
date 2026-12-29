@@ -6,6 +6,19 @@ use time::Duration;
 
 /// Similar past transactions shown per row.
 pub const SIMILAR: usize = 10;
+/// Of how many similar past transactions wrong suggestions are looked for, and
+/// how many are shown.
+pub const ALIKE: usize = 50;
+pub const CORRECTIONS: usize = 5;
+/// The level before's likeliest values shown per label.
+pub const LIKELIEST: usize = 3;
+/// A counterparty at least this likely, per mille, is taken for the row's
+/// merchant.
+pub const LIKELY: u16 = 500;
+/// Values shown per label of a merchant's past transactions.
+pub const MERCHANT: usize = 4;
+/// Values an option says it's mistaken for.
+pub const CONFUSED: usize = 2;
 /// Counterparty candidates offered per row.
 pub const CANDIDATES: usize = 10;
 /// A statement's rows shown, spread over it.

@@ -7,13 +7,18 @@ use std::collections::{BTreeMap, HashMap};
 use external_calls::decision::Question;
 use rust_decimal::Decimal;
 use serde_json::{Value as Json, json};
-use suggest::{Candidate, Due, Example, History, Label, Row, Statement, Value};
+use suggest::{
+    Candidate, Correction, Due, Example, History, Label, Row, Statement, Suggester, Value,
+};
 use suggest_local_ai::normalize;
 use time::Date;
 use uuid::Uuid;
 
-use crate::params::{CANDIDATES, STATEMENT_ROWS, TEXT, USAGE, USUAL};
-use crate::prompts::{LABELS, render};
+use crate::params::{
+    ALIKE, CANDIDATES, CONFUSED, CORRECTIONS, LIKELIEST, LIKELY, MERCHANT, SIMILAR, STATEMENT_ROWS,
+    TEXT, USAGE, USUAL,
+};
+use crate::prompts::{LABELS, instructions, render};
 
 /// One of your accounts, as remote AI may describe it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +54,24 @@ pub struct Catalog {
     pub parties: Vec<PartyInfo>,
     /// Recurring expenses and income.
     pub recurring: Vec<(Uuid, String)>,
+}
+
+impl Catalog {
+    /// Whether a label's value still exists.
+    fn knows(&self, label: Label, v: Value) -> bool {
+        let named = |names: &[(Uuid, String)], id| names.iter().any(|n| n.0 == id);
+        match (label, v) {
+            (_, Value::None) => true,
+            (Label::Counterparty, Value::Account(id)) => self.accounts.iter().any(|a| a.id == id),
+            (_, Value::Account(_)) => false,
+            (Label::Counterparty, Value::Id(id)) => {
+                self.cash == Some(id) || named(&self.counterparties, id)
+            }
+            (Label::Category, Value::Id(id)) => named(&self.categories, id),
+            (Label::Purpose, Value::Id(id)) => self.parties.iter().any(|p| p.id == id),
+            (Label::Recurring, Value::Id(id)) => named(&self.recurring, id),
+        }
+    }
 }
 
 /// A question and the value each option stands for; options standing for
@@ -99,7 +122,7 @@ impl Usage {
         self.purposes.add(e.labels.purpose);
         self.amounts.push(e.amount.abs());
         if self.latest.as_ref().is_none_or(|l| e.date >= l.0) {
-            self.latest = Some((e.date, text(&e.description)));
+            self.latest = Some((e.date, text(e.text())));
         }
     }
 
@@ -184,13 +207,54 @@ pub fn bank_fields(raw: &Json) -> Json {
     Json::Object(out)
 }
 
+/// The usual range of some amounts: all but the lowest and the highest tenth.
+fn usual(mut a: Vec<Decimal>) -> Json {
+    a.sort();
+    let tenth = a.len() / 10;
+    match (a.get(tenth), a.get(a.len().saturating_sub(1 + tenth))) {
+        (Some(lo), Some(hi)) => json!({ "low": money(*lo), "high": money(*hi) }),
+        _ => Json::Null,
+    }
+}
+
+/// The first version of the questions that shows the bank's own texts, what
+/// the level before finds likeliest, how the merchant's were labeled, and
+/// wrong suggestions.
+const INFORMED: u32 = 5;
+
+/// What the level before knows of a row.
+#[derive(Default)]
+pub struct Evidence {
+    /// The past transactions most like it, most alike first.
+    pub similar: Vec<Uuid>,
+    /// For each open label, the likeliest values, per mille.
+    pub likeliest: Vec<(Label, Vec<(Value, u16)>)>,
+}
+
+impl Evidence {
+    fn of(&self, label: Label) -> &[(Value, u16)] {
+        self.likeliest
+            .iter()
+            .find(|l| l.0 == label)
+            .map_or(&[], |l| &l.1)
+    }
+}
+
 /// The ledger, summarized for questions.
 pub struct Context {
+    questions: u32,
     catalog: Catalog,
     examples: Vec<Example>,
     by_transaction: HashMap<Uuid, usize>,
     /// Examples by normalized text, oldest first.
     by_key: HashMap<String, Vec<usize>>,
+    /// Examples by counterparty, oldest first.
+    by_counterparty: HashMap<Value, Vec<usize>>,
+    /// Wrong suggestions, by transaction.
+    corrections: HashMap<Uuid, Vec<Correction>>,
+    /// The past year's transactions that had a right value and were suggested
+    /// a wrong one: `(label, right)` → wrong → the transactions.
+    mistaken: HashMap<(Label, Value), BTreeMap<Value, Usage>>,
     /// By counterparty, or transfer account.
     counterparties: HashMap<Value, Usage>,
     categories: HashMap<Uuid, Usage>,
@@ -202,14 +266,23 @@ pub struct Context {
 }
 
 impl Context {
-    pub fn new(history: &History, catalog: &Catalog) -> Self {
+    /// `questions`: their version.
+    pub fn new(history: &History, catalog: &Catalog, questions: u32) -> Self {
+        let informed = questions >= INFORMED;
         let mut examples = history.examples.clone();
+        if !informed {
+            examples.iter_mut().for_each(|e| e.bank = None);
+        }
         examples.sort_by(|a, b| a.date.cmp(&b.date).then(a.transaction.cmp(&b.transaction)));
         let latest = history.through().unwrap_or(Date::MIN);
         let mut c = Self {
+            questions,
             catalog: catalog.clone(),
             by_transaction: HashMap::new(),
             by_key: HashMap::new(),
+            by_counterparty: HashMap::new(),
+            corrections: HashMap::new(),
+            mistaken: HashMap::new(),
             counterparties: HashMap::new(),
             categories: HashMap::new(),
             purposes: HashMap::new(),
@@ -217,16 +290,35 @@ impl Context {
             accounts: HashMap::new(),
             examples: Vec::new(),
         };
+        for w in history.corrections.iter().filter(|_| informed) {
+            let all = c.corrections.entry(w.transaction).or_default();
+            // Both levels may have been wrong the same way.
+            if c.catalog.knows(w.label, w.wrong) && !all.contains(w) {
+                all.push(*w);
+            }
+        }
         for (i, e) in examples.iter().enumerate() {
+            c.by_counterparty
+                .entry(e.labels.counterparty)
+                .or_default()
+                .push(i);
             c.by_transaction.insert(e.transaction, i);
             c.by_key
-                .entry(normalize::key(&e.description))
+                .entry(normalize::key(e.text()))
                 .or_default()
                 .push(i);
             // A transfer has no category or purpose: it says nothing about
             // them, nor about how an account's spending is labeled.
             let transfer = matches!(e.labels.counterparty, Value::Account(_));
             if e.date + USUAL >= latest {
+                for w in c.corrections.get(&e.transaction).into_iter().flatten() {
+                    c.mistaken
+                        .entry((w.label, e.labels.get(w.label)))
+                        .or_default()
+                        .entry(w.wrong)
+                        .or_default()
+                        .add(e);
+                }
                 if e.labels.counterparty != Value::None {
                     c.counterparties
                         .entry(e.labels.counterparty)
@@ -249,6 +341,34 @@ impl Context {
         }
         c.examples = examples;
         c
+    }
+
+    /// What the level before tells of a row.
+    pub fn evidence(&self, before: &dyn Suggester, row: &Row) -> Evidence {
+        if self.informed() {
+            Evidence {
+                similar: before.similar(row, ALIKE),
+                likeliest: before.likeliest(row, CANDIDATES),
+            }
+        } else {
+            Evidence {
+                similar: before.similar(row, SIMILAR),
+                likeliest: Vec::new(),
+            }
+        }
+    }
+
+    fn informed(&self) -> bool {
+        self.questions >= INFORMED
+    }
+
+    /// A row as this version shows it.
+    fn shown(&self, row: &Row) -> Row {
+        let mut row = row.clone();
+        if !self.informed() {
+            row.bank = None;
+        }
+        row
     }
 
     fn counterparty(&self, v: Value) -> String {
@@ -298,6 +418,123 @@ impl Context {
         }
     }
 
+    fn value(&self, label: Label, v: Value) -> String {
+        match label {
+            Label::Counterparty => self.counterparty(v),
+            Label::Category => self.category(v),
+            Label::Purpose => self.party(v),
+            Label::Recurring => self.recurring(v),
+        }
+    }
+
+    /// The wrong values suggested where `right` was, the most often first.
+    fn mistaken_for(&self, label: Label, right: Value) -> Vec<Json> {
+        let mut wrong: Vec<(&Value, &Usage)> = self
+            .mistaken
+            .get(&(label, right))
+            .into_iter()
+            .flatten()
+            .collect();
+        wrong.sort_by_key(|w| std::cmp::Reverse(w.1.count));
+        wrong
+            .into_iter()
+            .take(CONFUSED)
+            .map(|(v, u)| {
+                let counterparties: Vec<String> = u
+                    .counterparties
+                    .top(3)
+                    .into_iter()
+                    .map(|c| self.counterparty(c.0))
+                    .collect();
+                json!({
+                    "name": self.value(label, *v),
+                    "count": u.count,
+                    "counterparties": (label != Label::Counterparty).then_some(counterparties),
+                    "amount": usual(u.amounts.clone()),
+                })
+            })
+            .collect()
+    }
+
+    /// The past transactions of the row's merchant, latest first: of its
+    /// counterparty if it's settled or likely, else those with its text.
+    fn merchant(&self, row: &Row, evidence: &Evidence) -> Vec<&Example> {
+        let likely = || {
+            let top = evidence.of(Label::Counterparty).first()?;
+            (top.1 >= LIKELY).then_some(top.0)
+        };
+        let of = match row.facts.counterparty.or_else(likely) {
+            Some(v @ Value::Id(_)) => self.by_counterparty.get(&v),
+            // A transfer's labels say nothing.
+            Some(Value::Account(_)) => None,
+            _ => self.by_key.get(&normalize::key(row.text())),
+        };
+        of.into_iter()
+            .flatten()
+            .rev()
+            .map(|i| &self.examples[*i])
+            .filter(|e| Some(e.transaction) != row.duplicates && e.date + USUAL >= row.date)
+            .collect()
+    }
+
+    /// How a merchant's transactions were labeled: each value, how often, and
+    /// for how much.
+    fn merchant_json(&self, theirs: &[&Example]) -> Json {
+        let mut out = serde_json::Map::new();
+        for l in [Label::Counterparty, Label::Category, Label::Purpose] {
+            let mut by: BTreeMap<Value, Vec<Decimal>> = BTreeMap::new();
+            for e in theirs {
+                by.entry(e.labels.get(l)).or_default().push(e.amount.abs());
+            }
+            let mut by: Vec<(Value, Vec<Decimal>)> = by.into_iter().collect();
+            by.sort_by_key(|b| std::cmp::Reverse(b.1.len()));
+            let lines: Vec<String> = by
+                .into_iter()
+                .take(MERCHANT)
+                .map(|(v, amounts)| {
+                    render(
+                        "state/used.j2",
+                        &json!({
+                            "name": self.value(l, v),
+                            "count": amounts.len(),
+                            "amount": usual(amounts),
+                        }),
+                    )
+                })
+                .collect();
+            out.insert(l.as_str().to_owned(), json!(lines));
+        }
+        Json::Object(out)
+    }
+
+    /// Wrong suggestions for transactions like this one, for its open labels.
+    fn corrections_json(&self, row: &Row, alike: &[&Example]) -> Vec<String> {
+        let mut seen: Vec<Uuid> = Vec::new();
+        let mut out = Vec::new();
+        for e in alike {
+            if Some(e.transaction) == row.duplicates || seen.contains(&e.transaction) {
+                continue;
+            }
+            seen.push(e.transaction);
+            for w in self.corrections.get(&e.transaction).into_iter().flatten() {
+                if row.facts.get(w.label).is_some() || out.len() == CORRECTIONS {
+                    continue;
+                }
+                out.push(render(
+                    "state/correction.j2",
+                    &json!({
+                        "description": text(e.text()),
+                        "amount": money(e.amount),
+                        "label": w.label.as_str(),
+                        "right": self.value(w.label, e.labels.get(w.label)),
+                        "wrong": self.value(w.label, w.wrong),
+                    }),
+                ));
+            }
+        }
+        out
+    }
+
     fn account(&self, id: Uuid) -> Option<&AccountInfo> {
         self.catalog.accounts.iter().find(|a| a.id == id)
     }
@@ -340,7 +577,7 @@ impl Context {
     fn example_json(&self, e: &Example) -> Json {
         let mut j = json!({
             "date": e.date.to_string(),
-            "description": text(&e.description),
+            "description": text(e.text()),
             "amount": money(e.amount),
             "direction": direction(e.amount),
             "account": self.account(e.account).map(|a| self.account_name(a)),
@@ -356,7 +593,7 @@ impl Context {
 
     /// "The same amount, with the same text, in N of the last 6 months."
     fn recurs(&self, row: &Row) -> Option<String> {
-        let same = self.by_key.get(&normalize::key(&row.description))?;
+        let same = self.by_key.get(&normalize::key(row.text()))?;
         let mut months: Vec<(i32, u8)> = same
             .iter()
             .map(|i| &self.examples[*i])
@@ -393,7 +630,11 @@ impl Context {
         });
         render(
             "options/counterparty.j2",
-            &json!({ "transfer": transfer, "usage": usage }),
+            &json!({
+                "transfer": transfer,
+                "usage": usage,
+                "mistaken": self.mistaken_for(Label::Counterparty, v),
+            }),
         )
     }
 
@@ -406,7 +647,11 @@ impl Context {
                 "count": u.count,
             })
         });
-        render("options/category.j2", &json!({ "usage": usage }))
+        let mistaken = self.mistaken_for(Label::Category, Value::Id(id));
+        render(
+            "options/category.j2",
+            &json!({ "usage": usage, "mistaken": mistaken }),
+        )
     }
 
     fn party_option(&self, v: Value) -> String {
@@ -423,7 +668,11 @@ impl Context {
         });
         render(
             "options/purpose.j2",
-            &json!({ "party": party, "usage": usage }),
+            &json!({
+                "party": party,
+                "usage": usage,
+                "mistaken": self.mistaken_for(Label::Purpose, v),
+            }),
         )
     }
 
@@ -450,6 +699,7 @@ impl Context {
     /// A question over `options` (each a key, its value and its
     /// description), plus `extra` options standing for no answer.
     fn question<T>(
+        &self,
         name: &str,
         options: Vec<(String, T, String)>,
         extra: &[(&String, &String)],
@@ -471,7 +721,7 @@ impl Context {
         Options {
             question: Question {
                 name: name.to_owned(),
-                instructions: render(&format!("questions/{name}.j2"), &Json::Null),
+                instructions: instructions(self.questions, name),
                 options: criteria,
             },
             values,
@@ -479,11 +729,14 @@ impl Context {
     }
 
     /// The state and the questions for a row's open labels.
-    pub fn row(&self, row: &Row, similar: &[Uuid]) -> (Json, Vec<(Label, Options<Value>)>) {
-        let similar: Vec<&Example> = similar
+    pub fn row(&self, row: &Row, evidence: &Evidence) -> (Json, Vec<(Label, Options<Value>)>) {
+        let row = &self.shown(row);
+        let alike: Vec<&Example> = evidence
+            .similar
             .iter()
             .filter_map(|t| self.by_transaction.get(t).map(|i| &self.examples[*i]))
             .collect();
+        let similar = &alike[..alike.len().min(SIMILAR)];
         let seed = format!("{}|{}|{}", row.date, row.amount, row.description);
         let mut asked = Vec::new();
         for label in Label::ALL {
@@ -491,7 +744,7 @@ impl Context {
                 continue;
             }
             let o = match label {
-                Label::Counterparty => self.counterparty_question(row, &similar, &seed),
+                Label::Counterparty => self.counterparty_question(row, evidence, similar, &seed),
                 Label::Category => self.category_question(&seed),
                 Label::Purpose => self.purpose_question(&seed),
                 Label::Recurring => self.recurring_question(row, &seed),
@@ -502,7 +755,7 @@ impl Context {
         }
 
         let mut r = json!({
-            "description": text(&row.description),
+            "description": text(row.text()),
             "date": row.date.to_string(),
             "weekday": row.date.weekday().to_string(),
             "amount": money(row.amount),
@@ -536,17 +789,36 @@ impl Context {
             if let Some(v) = row.facts.get(l)
                 && !(l == Label::Recurring && row.due.is_empty())
             {
-                let name = match l {
-                    Label::Counterparty => self.counterparty(v),
-                    Label::Category => self.category(v),
-                    Label::Purpose => self.party(v),
-                    Label::Recurring => self.recurring(v),
-                };
-                settled.insert(l.as_str(), name);
+                settled.insert(l.as_str(), self.value(l, v));
             }
         }
         if !settled.is_empty() {
             state["already_known"] = json!(settled);
+        }
+        let local: BTreeMap<&str, Vec<String>> = asked
+            .iter()
+            .map(|(l, _)| {
+                let top = evidence.of(*l).iter().filter(|v| v.1 >= 10).take(LIKELIEST);
+                let top = top.map(|(v, p)| format!("{} {}%", self.value(*l, *v), p / 10));
+                (l.as_str(), top.collect())
+            })
+            .filter(|(_, top): &(_, Vec<String>)| !top.is_empty())
+            .collect();
+        if !local.is_empty() {
+            state["local_ai"] = json!(local);
+        }
+        let theirs = if self.informed() {
+            self.merchant(row, evidence)
+        } else {
+            Vec::new()
+        };
+        if !theirs.is_empty() {
+            state["this_merchant"] = self.merchant_json(&theirs);
+        }
+        let near: Vec<&Example> = alike.iter().chain(&theirs).copied().collect();
+        let corrections = self.corrections_json(row, &near);
+        if !corrections.is_empty() {
+            state["corrections"] = json!(corrections);
         }
         if !similar.is_empty() {
             state["similar_past_transactions"] =
@@ -573,7 +845,7 @@ impl Context {
                 LABELS.nothing_recurring.clone(),
             )])
             .collect();
-        Some(Self::question(
+        Some(self.question(
             "recurring",
             options,
             &[(&LABELS.cannot_tell, &LABELS.cannot_tell_means)],
@@ -581,27 +853,32 @@ impl Context {
         ))
     }
 
-    /// Candidates only: the counterparties of similar transactions and of
-    /// those with the same text; none, nothing to ask.
+    /// Candidates only: the likeliest, then the counterparties of similar
+    /// transactions and of those with the same text; none, nothing to ask.
     fn counterparty_question(
         &self,
         row: &Row,
+        evidence: &Evidence,
         similar: &[&Example],
         seed: &str,
     ) -> Option<Options<Value>> {
         let same: Vec<&Example> = self
             .by_key
-            .get(&normalize::key(&row.description))
+            .get(&normalize::key(row.text()))
             .map(|v| v.iter().rev().map(|i| &self.examples[*i]).collect())
             .unwrap_or_default();
-        // The accounts of its potential transfer matches first, then what
-        // similar rows were.
+        // The accounts of its potential transfer matches first, then the
+        // likeliest, then what similar rows were.
         let mut candidates: Vec<Value> = Vec::new();
         let staged = row
             .transfer_candidates
             .iter()
             .map(|c| Value::Account(c.account));
-        for v in staged.chain(similar.iter().chain(&same).map(|e| e.labels.counterparty)) {
+        let likeliest = evidence.of(Label::Counterparty).iter().map(|l| l.0);
+        for v in staged
+            .chain(likeliest)
+            .chain(similar.iter().chain(&same).map(|e| e.labels.counterparty))
+        {
             if candidates.len() < CANDIDATES && !candidates.contains(&v) {
                 candidates.push(v);
             }
@@ -623,7 +900,7 @@ impl Context {
                 (self.counterparty(v), v, d)
             })
             .collect();
-        Some(Self::question(
+        Some(self.question(
             "counterparty",
             options,
             &[
@@ -642,7 +919,7 @@ impl Context {
             .map(|(id, name)| (name.clone(), Value::Id(*id), self.category_option(*id)))
             .collect();
         // A category names something: there's no "no category".
-        Some(Self::question(
+        Some(self.question(
             "category",
             options,
             &[(&LABELS.cannot_tell, &LABELS.cannot_tell_means)],
@@ -664,7 +941,7 @@ impl Context {
             })
             .collect();
         // A purpose names someone: there's no "account's owner".
-        Some(Self::question(
+        Some(self.question(
             "purpose",
             options,
             &[(&LABELS.cannot_tell, &LABELS.cannot_tell_means)],
@@ -688,7 +965,7 @@ impl Context {
                         .rev()
                         .filter(|e| e.account == a.id)
                         .take(4)
-                        .map(|e| text(&e.description))
+                        .map(|e| text(e.text()))
                         .collect();
                     json!({
                         "texts": texts,
@@ -716,7 +993,7 @@ impl Context {
             .map(|r| {
                 json!({
                     "date": r.date.to_string(),
-                    "description": text(&r.description),
+                    "description": text(self.shown(r).text()),
                     "amount": money(r.amount),
                     "direction": direction(r.amount),
                 })
@@ -743,7 +1020,7 @@ impl Context {
         let seed = format!("{:?}|{}", s.file_name, s.rows.len());
         Some((
             json!({ "statement": file }),
-            Self::question(
+            self.question(
                 "account",
                 options,
                 &[

@@ -5,10 +5,12 @@
 //!
 //! What it's shown is computed from the ledger on each request
 //! ([`context`]): the row, its account and how that's used, the most similar
-//! past transactions (from the level before, [`Suggester::similar`]), and
-//! each option described by how it's been used. Never an identifier: bank
-//! texts go normalized (runs of 5+ digits replaced), account numbers as
-//! their last four only.
+//! past transactions (from the level before, [`Suggester::similar`]), and each
+//! option described by how it's been used. From version 5 of the questions,
+//! also the likeliest values ([`Suggester::likeliest`]), how the merchant's
+//! were labeled, and wrong suggestions. Never an identifier: bank texts go
+//! normalized (runs of 5+ digits replaced), account numbers as their last
+//! four only.
 //!
 //! The questions are versioned ([`QUESTIONS`]): a change of wording,
 //! options or state is a new version, recorded with every suggestion and
@@ -34,7 +36,7 @@ use context::{Context, Options};
 
 /// Every version of the questions (their wording, options and state), the one
 /// in use first.
-pub const QUESTIONS: [u32; 1] = [4];
+pub const QUESTIONS: [u32; 2] = [4, 5];
 
 /// The configured service.
 pub struct Remote {
@@ -74,7 +76,7 @@ impl Remote {
             decide: self.decide.clone(),
             concurrency: self.concurrency,
             questions,
-            context: Context::new(history, catalog),
+            context: Context::new(history, catalog, questions),
             evidence,
             fallback: identity(&deployment, &deployment, questions),
             identity: OnceLock::new(),
@@ -175,12 +177,12 @@ impl Level {
     }
 
     fn row(&self, row: &Row) -> (Proposal, Outcome) {
-        let similar = self
+        let evidence = self
             .evidence
             .as_ref()
-            .map(|e| e.similar(row, params::SIMILAR))
+            .map(|e| self.context.evidence(e.as_ref(), row))
             .unwrap_or_default();
-        let (state, asked) = self.context.row(row, &similar);
+        let (state, asked) = self.context.row(row, &evidence);
         let questions: Vec<Question> = asked.iter().map(|(_, o)| o.question.clone()).collect();
         let outcome = self.ask(&state, &questions);
         let mut p = Proposal::default();

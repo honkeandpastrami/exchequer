@@ -12,6 +12,8 @@
 //! Every level's tunable parameters are in its crate's `params`; these are
 //! the shared ones.
 
+use std::collections::HashMap;
+
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
 use time::Date;
@@ -258,6 +260,59 @@ pub struct History {
     pub recurring: Vec<Recurring>,
     /// Counterparties' names.
     pub names: Vec<(Uuid, String)>,
+    /// What was suggested for the examples, and wrong.
+    pub corrections: Vec<Correction>,
+}
+
+/// A wrong value suggested for a transaction's label; its example has the
+/// right one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Correction {
+    pub transaction: Uuid,
+    pub label: Label,
+    pub wrong: Value,
+}
+
+/// What was suggested for a committed transaction's label. An account's ID is
+/// a transfer's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Answer {
+    pub transaction: Uuid,
+    pub label: Label,
+    pub suggested: Option<Uuid>,
+}
+
+/// The answers that differ from what the transactions, among `examples`, have
+/// now.
+#[must_use]
+pub fn corrections(
+    accounts: &[Uuid],
+    examples: &[Example],
+    answers: impl IntoIterator<Item = Answer>,
+) -> Vec<Correction> {
+    // A transfer's two sides: either's label is right.
+    let mut labels: HashMap<Uuid, Vec<Labels>> = HashMap::new();
+    for e in examples {
+        labels.entry(e.transaction).or_default().push(e.labels);
+    }
+    answers
+        .into_iter()
+        .filter_map(|a| {
+            let wrong = match a.suggested {
+                Some(id) if accounts.contains(&id) => Value::Account(id),
+                id => id.into(),
+            };
+            let sides = labels.get(&a.transaction)?;
+            sides
+                .iter()
+                .all(|l| l.get(a.label) != wrong)
+                .then_some(Correction {
+                    transaction: a.transaction,
+                    label: a.label,
+                    wrong,
+                })
+        })
+        .collect()
 }
 
 /// A recurring expense or income, and when it's due.
@@ -340,6 +395,7 @@ impl History {
                 .collect(),
             recurring: self.recurring.clone(),
             names: self.names.clone(),
+            corrections: self.corrections.clone(),
         }
     }
 
@@ -566,6 +622,18 @@ pub trait Suggester: Send + Sync {
     fn similar(&self, _row: &Row, _n: usize) -> Vec<Uuid> {
         Vec::new()
     }
+
+    /// For each label a row's facts leave open, the likeliest values, at most
+    /// `n`, each with how likely it is, per mille, likeliest first: what a
+    /// later level can choose among. Its guess alone, by default.
+    fn likeliest(&self, row: &Row, _n: usize) -> Vec<(Label, Vec<(Value, u16)>)> {
+        self.labels(std::slice::from_ref(row))
+            .first()
+            .into_iter()
+            .flat_map(|p| Label::ALL.map(|l| (l, p.get(l))))
+            .filter_map(|(l, g)| Some((l, vec![(g?.value, g?.confidence)])))
+            .collect()
+    }
 }
 
 /// A local method: learns from the ledger's history, in process.
@@ -590,3 +658,6 @@ pub trait Method: Send + Sync {
         format!("{}-v{}", self.name(), self.version())
     }
 }
+
+#[cfg(test)]
+mod tests;

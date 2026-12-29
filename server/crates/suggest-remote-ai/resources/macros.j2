@@ -2,3 +2,20 @@
 {% macro amount(a) -%}
 {{ a.median }}{% if a.low != a.high %} (from {{ a.low }} to {{ a.high }}){% endif %}
 {%- endmacro %}
+{#- Two amounts, or one. #}
+{% macro range(a) -%}
+{{ a.low }}{% if a.low != a.high %} to {{ a.high }}{% endif %}
+{%- endmacro %}
+{#- The wrong values suggested where this option was right. #}
+{% macro mistaken_for(mistaken) -%}
+{% for m in mistaken %}; mistaken for {{ m.name }} {{ m.count }} times:
+{% if m.counterparties %}{{ m.counterparties|join(", ") }}, {% endif %}{{ range(m.amount) }}{% endfor %}
+{%- endmacro %}
+{#- How to weigh what's in the state. #}
+{% set evidence %}
+Follow how this household labeled similar transactions, even if the merchant
+suggests otherwise. The same merchant with a similar amount is the strongest
+evidence. "local_ai" is another model's guess, with how likely each value is.
+"corrections" are past wrong answers: don't repeat one on a similar
+transaction.
+{% endset %}

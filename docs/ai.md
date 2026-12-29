@@ -183,6 +183,10 @@ Job: a decision model on Azure AI Foundry answers what local AI left unsure.
   is in [templates](../server/crates/suggest-remote-ai/resources/).
 - It's shown the row, its account, the facts and the most similar past transactions, never
   an identifier.
+- From version 5 of the questions, it's also shown the bank's own texts, how the merchant's
+  transactions were labeled, local AI's likeliest values, the wrong suggestions made for
+  transactions like the row with the right value, and with each option what was wrongly
+  suggested in its place.
 - A request the service refuses makes remote AI step aside for that row; any other failure
   stops it for the rest of that upload. Either is logged without the request.
 - A new wording is a new questions version; one is in use, and the others only take part in
@@ -191,7 +195,7 @@ Job: a decision model on Azure AI Foundry answers what local AI left unsure.
 
 | Question | Options |
 |---|---|
-| `counterparty` | Its potential transfer matches' accounts, then the other sides of similar past transactions, at most [`CANDIDATES`](../server/crates/suggest-remote-ai/src/params.rs); *none of these*; *cannot tell* |
+| `counterparty` | Its potential transfer matches' accounts, then, from version 5, local AI's likeliest, then the other sides of similar past transactions, at most [`CANDIDATES`](../server/crates/suggest-remote-ai/src/params.rs); *none of these*; *cannot tell* |
 | `category` | Every category; *cannot tell* |
 | `purpose` | Every party; *cannot tell* |
 | `recurring` | The recurring ones it could pay; *none of these*; *cannot tell* |
