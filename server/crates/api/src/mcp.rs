@@ -8,8 +8,7 @@
 //! later ones included.
 //!
 //! There is no version but the release's: a tool keeps its name's meaning,
-//! and removing one, or requiring a new input, is a major release. The tools
-//! are committed as `api/mcp.json`.
+//! and changing the tools is a major release. They are committed as `api/mcp.json`.
 
 use std::sync::Arc;
 
