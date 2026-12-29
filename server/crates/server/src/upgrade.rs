@@ -4,13 +4,13 @@
 
 use std::sync::Arc;
 
+use backup_client::Client;
 use backup_client::versions::Versions;
-use backup_client::{Client, Reason};
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::{Connection, PgConnection, PgPool};
-use store::installation::{self, Installation, Tried};
+use store::installation::{self, Installation};
 use store::upgrade::{self, Plan};
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 
 use crate::gate::{Gate, Phase, Step, Why};
 
@@ -146,7 +146,7 @@ impl Upgrade {
             if !asked && let Some(why) = self.fails_again(&known).await {
                 return Err(Failure::Again(why));
             }
-            self.upgrade(&plan, &known).await?;
+            self.upgrade(&plan).await?;
         }
         // Outside a release's image the table is empty: this one, then.
         let schema = self.migrator.iter().map(|m| m.version).max();
@@ -157,15 +157,15 @@ impl Upgrade {
         Ok(())
     }
 
-    async fn upgrade(&self, plan: &Plan, known: &Installation) -> Result<(), Failure> {
+    async fn upgrade(&self, plan: &Plan) -> Result<(), Failure> {
         let step = |step| {
             self.gate.show(Phase::Updating { step });
         };
         let backup = match plan.applied {
             None => None,
-            Some(schema) => {
+            Some(_) => {
                 step(Step::BackingUp);
-                Some(self.back_up(schema, known.tried.as_ref()).await?)
+                Some(self.back_up().await?)
             }
         };
         tracing::info!(pending = ?plan.pending, backup, "upgrading the database");
@@ -192,10 +192,10 @@ impl Upgrade {
         matches!(changed, Ok(None)).then_some(why)
     }
 
-    /// The backup to go back to: a new one, or the one an earlier try of this
-    /// release made, if nothing changed since. Otherwise trying over and over
-    /// would fill the drive.
-    async fn back_up(&self, schema: i64, tried: Option<&Tried>) -> Result<String, Failure> {
+    /// The backup to go back to: a new one, or the one an earlier start of
+    /// this release asked for, if nothing changed since. Otherwise each
+    /// restart would add one.
+    async fn back_up(&self) -> Result<String, Failure> {
         let Some(manager) = &self.manager else {
             return Err(Failure::Now(
                 Why::NoManager,
@@ -204,26 +204,21 @@ impl Upgrade {
                     .to_owned(),
             ));
         };
-        if let Some(file) = tried
-            .filter(|t| t.release == self.release)
-            .and_then(|t| t.backup.as_ref())
-            && let Ok(status) = manager.status().await
-            && let Some(newest) = status.local.newest
-            && newest.file == *file
-            && newest.schema == schema
-            // A change is dated when its transaction began.
-            && store::audit::first_change(&self.pool, Some(newest.at - Duration::minutes(1)))
-                .await?
-                .is_none()
-        {
-            tracing::info!(file, "nothing changed since the last try: using its backup");
-            return Ok(file.clone());
-        }
+        let since = match installation::asked(&self.pool, &self.release).await? {
+            Some(at) if self.unchanged_since(at).await => at,
+            _ => installation::asking(&self.pool, &self.release).await?,
+        };
         tracing::info!("backing up before the upgrade");
-        match manager.backup(Reason::Migration).await {
+        match manager.backup_for_migration(since).await {
             Ok(b) => Ok(b.file),
             Err(e) => Err(Failure::Now(Why::Backup, e.to_string())),
         }
+    }
+
+    async fn unchanged_since(&self, at: OffsetDateTime) -> bool {
+        // A change is dated when its transaction began.
+        let changed = store::audit::first_change(&self.pool, Some(at - Duration::minutes(1))).await;
+        matches!(changed, Ok(None))
     }
 
     /// Logs and saves a failure, and shows it.

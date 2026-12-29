@@ -170,6 +170,26 @@ curl -sf -H 'Content-Type: application/json' -d '{"reason":"migration"}' \
     "http://127.0.0.1:$EXCHEQUER_BACKUP_PORT/backups" > "$work/out"
 migration=$(echo "$work/backups"/*-migration.dump)
 grep -q "$(basename "$migration")" "$work/out" || fail "answered $(cat "$work/out")"
+# Asked again for the same migration, it answers with that one; for a later
+# one, or once the database has another schema, it makes another.
+again() {
+    sleep 1
+    curl -sf -H 'Content-Type: application/json' -d "{\"reason\":\"migration\",\"since\":\"$1\"}" \
+        "http://127.0.0.1:$EXCHEQUER_BACKUP_PORT/backups" > "$work/out"
+    set -- "$work/backups"/*-migration.dump
+    echo "$#"
+}
+[ "$(again 2026-01-01T00:00:00Z)" -eq 1 ] || fail "backed up again for the same migration"
+grep -q "$(basename "$migration")" "$work/out" || fail "answered $(cat "$work/out")"
+[ "$(again "$(date -u +%Y-%m-%dT%H:%M:%SZ)")" -eq 2 ] || fail "shared an older backup"
+psql -XAq -v ON_ERROR_STOP=1 -d $src -c "UPDATE _sqlx_migrations SET version = version + 1 WHERE version = $latest"
+[ "$(again 2026-01-01T00:00:00Z)" -eq 3 ] || fail "shared a backup of another schema"
+psql -XAq -v ON_ERROR_STOP=1 -d $src -c "UPDATE _sqlx_migrations SET version = $latest WHERE version > $latest"
+# Two at once: the second waits for the first.
+now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+again "$now" > /dev/null &
+[ "$(again "$now")" -eq 4 ] || fail "two at once made two backups"
+wait $!
 PGDATABASE=$dst "$manager" restore --replace "$migration" "$latest" > /dev/null
 stop_manager
 

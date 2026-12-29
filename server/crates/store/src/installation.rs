@@ -85,6 +85,27 @@ pub async fn runs(pool: &PgPool, release: &str, needs: &str) -> Result<(), sqlx:
     Ok(())
 }
 
+/// When `release` first asked for the backup its upgrade needs, unless another
+/// has asked since.
+pub async fn asked(pool: &PgPool, release: &str) -> Result<Option<OffsetDateTime>, sqlx::Error> {
+    let mut db = row(pool).await?;
+    sqlx::query_scalar("SELECT asked_at FROM installation WHERE asked = $1")
+        .bind(release)
+        .fetch_optional(&mut *db)
+        .await
+}
+
+/// `release` asks for that backup now: when that is.
+pub async fn asking(pool: &PgPool, release: &str) -> Result<OffsetDateTime, sqlx::Error> {
+    let mut db = row(pool).await?;
+    sqlx::query_scalar(
+        "UPDATE installation SET asked = $1, asked_at = clock_timestamp() RETURNING asked_at",
+    )
+    .bind(release)
+    .fetch_one(&mut *db)
+    .await
+}
+
 /// The upgrade to `release` starts. Until [`runs`] or [`failed`], it counts
 /// as cut short.
 pub async fn trying(pool: &PgPool, release: &str, backup: Option<&str>) -> Result<(), sqlx::Error> {
@@ -123,7 +144,7 @@ pub async fn failed(
     Ok(())
 }
 
-/// Makes sure the table and its row are there.
+/// Makes sure the table, its row and its newer columns are there.
 async fn row(pool: &PgPool) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, sqlx::Error> {
     let mut db = pool.acquire().await?;
     let there: bool = sqlx::query_scalar("SELECT to_regclass('public.installation') IS NOT NULL")
@@ -131,6 +152,20 @@ async fn row(pool: &PgPool) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>
         .await?;
     if !there {
         create(&mut db).await?;
+    }
+    // Looked for first: altering the table waits for a dump to finish.
+    let asked: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pg_attribute
+                        WHERE attrelid = 'public.installation'::regclass AND attname = 'asked_at')",
+    )
+    .fetch_one(&mut *db)
+    .await?;
+    if !asked {
+        sqlx::query(
+            "ALTER TABLE installation ADD COLUMN asked text, ADD COLUMN asked_at timestamptz",
+        )
+        .execute(&mut *db)
+        .await?;
     }
     Ok(db)
 }

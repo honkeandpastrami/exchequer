@@ -1,12 +1,16 @@
 //! Against a stand-in backup manager. Needs `just db-up`.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use axum::Json;
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::post;
 use serde_json::{Value, json};
 use sqlx::migrate::{Migration, Migrator};
+use tokio::sync::Mutex;
+
+use backup_client::Reason;
+use store::installation::Tried;
 
 use super::*;
 
@@ -14,45 +18,45 @@ use super::*;
 #[derive(Clone, Default)]
 struct Manager {
     made: Arc<Mutex<u32>>,
+    /// When the newest was made.
+    at: Arc<Mutex<Option<OffsetDateTime>>>,
+    /// How long each takes to write.
+    slow: std::time::Duration,
     fails: bool,
 }
 
 impl Manager {
-    fn newest(&self) -> Value {
-        let n = *self.made.lock().unwrap();
-        // Dated ahead: what the tests did before it isn't a change since.
-        json!({ "file": format!("{n}.dump"), "at": "2100-01-01T00:00:00Z", "bytes": 1,
+    /// Like the real one: finishes even if whoever asked is gone, and shares
+    /// a backup made since `since`.
+    async fn back_up(&self, since: OffsetDateTime) -> Value {
+        let mut at = self.at.lock().await;
+        if at.is_none_or(|at| at < since) {
+            *at = Some(OffsetDateTime::now_utc());
+            tokio::time::sleep(self.slow).await;
+            *self.made.lock().await += 1;
+        }
+        let n = *self.made.lock().await;
+        json!({ "file": format!("{n}.dump"), "at": "2026-03-01T00:00:00Z", "bytes": 1,
                 "schema": 33, "location": "local" })
     }
 
     async fn client(&self) -> Client {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let (asked, told) = (self.clone(), self.clone());
-        let app = axum::Router::new()
-            .route(
-                "/status",
-                get(move || async move {
-                    Json(
-                        json!({ "local": { "newest": told.newest(), "last_failure": null,
-                        "count": 1, "bytes": 1, "max_age_days": 1, "max_bytes": 1 },
-                        "backups": [told.newest()] }),
-                    )
-                }),
-            )
-            .route(
-                "/backups",
-                post(move |Json(r): Json<Value>| async move {
-                    assert_eq!(r["reason"], "migration");
-                    if asked.fails {
-                        let failed = json!({ "at": "2026-03-01T00:00:00Z",
-                            "reason": "migration", "error": "disk full" });
-                        return (StatusCode::INTERNAL_SERVER_ERROR, Json(failed));
-                    }
-                    *asked.made.lock().unwrap() += 1;
-                    (StatusCode::OK, Json(asked.newest()))
-                }),
-            );
+        let asked = self.clone();
+        let app = axum::Router::new().route(
+            "/backups",
+            post(move |Json(r): Json<backup_client::Request>| async move {
+                assert_eq!(r.reason, Reason::Migration);
+                if asked.fails {
+                    let failed = json!({ "at": "2026-03-01T00:00:00Z",
+                        "reason": "migration", "error": "disk full" });
+                    return (StatusCode::INTERNAL_SERVER_ERROR, Json(failed));
+                }
+                let done = tokio::spawn(async move { asked.back_up(r.since.unwrap()).await });
+                (StatusCode::OK, Json(done.await.unwrap()))
+            }),
+        );
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         Client::new(&url)
     }
@@ -176,7 +180,7 @@ async fn nothing_runs_without_a_backup(pool: PgPool) {
     assert_eq!(backup, "1.dump");
     // Nothing pending, nothing to back up.
     upgrade_to(&pool, 34, "3", Some(client)).finish().await;
-    assert_eq!(*works.made.lock().unwrap(), 1);
+    assert_eq!(*works.made.lock().await, 1);
 }
 
 /// A restart shows the failure again; *Try again* tries, with the same backup.
@@ -197,7 +201,7 @@ async fn a_failed_upgrade_waits_to_be_asked(pool: PgPool) {
     press(&u.gate).await;
     assert_eq!(settled(&u).await, failed(Why::Migration, "1"));
     assert!(tried(&pool).await.unwrap().at > first.at, "tried");
-    assert_eq!(*m.made.lock().unwrap(), 1);
+    assert_eq!(*m.made.lock().await, 1);
 
     // Another release isn't held back by it.
     upgrade_to(&pool, 34, "3", Some(m.client().await))
@@ -254,36 +258,35 @@ async fn waits_for_the_database() {
     assert_eq!(fails(&u).await, Phase::NoDatabase);
 }
 
-/// A failed try's backup serves the next one, unless something changed.
+/// A restarted server shares the backup its first start asked for, also one
+/// still being written, unless something changed.
 #[sqlx::test(migrations = false)]
-async fn a_failed_try_shares_its_backup(pool: PgPool) {
+async fn a_restart_shares_its_backup(pool: PgPool) {
     upgrade_to(&pool, 34, "1", None).finish().await;
-    let m = Manager::default();
+    let m = Manager {
+        slow: std::time::Duration::from_millis(500),
+        ..Manager::default()
+    };
     let client = m.client().await;
-    *m.made.lock().unwrap() = 1;
-    installation::failed(&pool, "2", Some("1.dump"), "check")
-        .await
-        .unwrap();
-    let before = tried(&pool).await;
-    let backup = async |release, schema| {
+    let backup = async |release| {
         let u = upgrade_to(&pool, 34, release, Some(client.clone()));
-        let Ok(file) = u.back_up(schema, before.as_ref()).await else {
+        let Ok(file) = u.back_up().await else {
             panic!("no backup");
         };
         file
     };
-    assert_eq!(backup("2", 33).await, "1.dump");
-    // Another release, or a backup of another schema.
-    assert_eq!(backup("3", 33).await, "2.dump");
-    assert_eq!(backup("2", 34).await, "3.dump");
-    // Something changed since.
-    *m.made.lock().unwrap() = 1;
+    let cut = tokio::time::timeout(std::time::Duration::from_millis(250), backup("2")).await;
+    assert!(cut.is_err(), "stopped while it's being written");
+    assert_eq!(*m.made.lock().await, 0);
+    assert_eq!(backup("2").await, "1.dump");
+    assert_eq!(backup("2").await, "1.dump");
+    assert_eq!(backup("3").await, "2.dump", "another release");
     sqlx::query(
         "INSERT INTO audit_log (id, at, action, entity, entity_id)
-         VALUES (gen_random_uuid(), '2100-01-02', 'create', 'party', gen_random_uuid())",
+         VALUES (gen_random_uuid(), now(), 'create', 'party', gen_random_uuid())",
     )
     .execute(&pool)
     .await
     .unwrap();
-    assert_eq!(backup("2", 33).await, "2.dump");
+    assert_eq!(backup("3").await, "3.dump", "something changed");
 }

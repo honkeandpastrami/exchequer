@@ -223,7 +223,7 @@ fn setting(name: &str, default: u32) -> Result<u32, String> {
 
 async fn backup(State(m): State<Arc<Manager>>, Json(r): Json<Request>) -> Response {
     // On its own task: it finishes even if whoever asked stops waiting.
-    let done = tokio::spawn(async move { m.backup(r.reason).await }).await;
+    let done = tokio::spawn(async move { m.backup(r.reason, r.since).await }).await;
     match done {
         Ok(Ok(b)) => Json(b).into_response(),
         Ok(Err(f)) => (StatusCode::INTERNAL_SERVER_ERROR, Json(f)).into_response(),
@@ -280,8 +280,20 @@ async fn status(State(m): State<Arc<Manager>>) -> Response {
 }
 
 impl Manager {
-    async fn backup(&self, reason: Reason) -> Result<Backup, Failed> {
+    async fn backup(
+        &self,
+        reason: Reason,
+        since: Option<OffsetDateTime>,
+    ) -> Result<Backup, Failed> {
+        // Whoever asked for the one being written may have restarted, and be
+        // asking again: it's looked for once that's done.
         let _one = self.dumping.lock().await;
+        if let Some(since) = since
+            && let Some(b) = self.made_for_migration(since).await
+        {
+            tracing::info!(file = b.file, "already backed up");
+            return Ok(b);
+        }
         let made = tokio::time::timeout(DUMP_TIMEOUT, self.dump(reason))
             .await
             .unwrap_or_else(|_| {
@@ -319,6 +331,17 @@ impl Manager {
                 Err(failed)
             }
         }
+    }
+
+    /// The newest backup, if it was made for a migration since `since` and the
+    /// database still has its schema.
+    async fn made_for_migration(&self, since: OffsetDateTime) -> Option<Backup> {
+        let newest = self.local.entries().ok()?.into_iter().next()?;
+        // Names are by the second.
+        (newest.before_migration
+            && newest.backup.at.unix_timestamp() >= since.unix_timestamp()
+            && self.postgres.schema().await.ok()? == newest.backup.schema)
+            .then_some(newest.backup)
     }
 
     async fn dump(&self, reason: Reason) -> Result<Backup, String> {

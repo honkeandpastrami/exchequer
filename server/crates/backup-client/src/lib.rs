@@ -38,6 +38,10 @@ pub enum Reason {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Request {
     pub reason: Reason,
+    /// Before a migration: a backup made for one since then will do, if it's
+    /// the newest and has the database's schema.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub since: Option<OffsetDateTime>,
 }
 
 /// A stored backup.
@@ -169,10 +173,20 @@ impl Client {
     /// Backs up now, and waits until it's done or has failed. A manager that
     /// doesn't answer is tried again for 2 minutes.
     pub async fn backup(&self, reason: Reason) -> Result<Backup, Error> {
+        self.ask(reason, None).await
+    }
+
+    /// The backup to make before a migration: one made for it since `since`,
+    /// waiting for it if it's still being written, or else a new one.
+    pub async fn backup_for_migration(&self, since: OffsetDateTime) -> Result<Backup, Error> {
+        self.ask(Reason::Migration, Some(since)).await
+    }
+
+    async fn ask(&self, reason: Reason, since: Option<OffsetDateTime>) -> Result<Backup, Error> {
         let mut silent_since = None;
         loop {
             let client = self.clone();
-            let tried = blocking(move || client.post_backup(reason)).await;
+            let tried = blocking(move || client.post_backup(reason, since)).await;
             match tried {
                 Err(Error::Unreachable(_))
                     if silent_since.get_or_insert_with(Instant::now).elapsed() < RESTARTING =>
@@ -260,8 +274,8 @@ impl Client {
         .await
     }
 
-    fn post_backup(&self, reason: Reason) -> Result<Backup, Error> {
-        let body = serde_json::to_vec(&Request { reason }).map_err(unreachable)?;
+    fn post_backup(&self, reason: Reason, since: Option<OffsetDateTime>) -> Result<Backup, Error> {
+        let body = serde_json::to_vec(&Request { reason, since }).map_err(unreachable)?;
         let r = self
             .agent
             .post(format!("{}/backups", self.url))
