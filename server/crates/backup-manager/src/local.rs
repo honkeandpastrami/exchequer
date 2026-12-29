@@ -106,7 +106,8 @@ impl Local {
             .ok_or_else(|| io::Error::other("misnamed dump"))
     }
 
-    fn entries(&self) -> io::Result<Vec<Entry>> {
+    /// Every backup, newest first.
+    pub fn entries(&self) -> io::Result<Vec<Entry>> {
         entries(&self.dir)
     }
 
