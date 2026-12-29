@@ -782,3 +782,28 @@ async fn recurring_changes_nothing_there_is(pool: PgPool) {
         .unwrap();
     assert_eq!(paid, 0);
 }
+
+/// What was recorded before every answer was (0045) stays, as what was shown.
+#[sqlx::test(migrations = false)]
+async fn recorded_suggestions_were_shown(pool: PgPool) {
+    upgrade_to(&pool, 44).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO suggester (id, kind, name, version)
+             VALUES ('00000000-0000-0000-0000-000000000001', 'local', 'lexical-knn', '3');
+         INSERT INTO suggestion_outcome (id, suggester_id, label, confidence)
+             VALUES ('00000000-0000-0000-0000-000000000002',
+                     '00000000-0000-0000-0000-000000000001', 'category', 700);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    upgrade_to(&pool, 45).await.unwrap();
+
+    let got: (bool, Option<String>) =
+        sqlx::query_as("SELECT shown, chosen_by FROM suggestion_outcome")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(got, (true, None));
+}

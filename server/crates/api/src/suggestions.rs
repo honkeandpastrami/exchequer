@@ -4,10 +4,11 @@
 //! the ledger changes, then remote AI if configured, shown the local
 //! method's evidence.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use sqlx::PgConnection;
-use store::imports::{AccountSuggestion, RowRow, StatementRow, SuggestionRow};
+use store::imports::{AccountSuggestion, RowRow, StatementRow, SuggestionRow, UnshownRow};
 use suggest::{
     Candidate, Due, Facts, History, Label, Method, Row, Statement, StatementKind, Suggester, Value,
     stack,
@@ -331,7 +332,8 @@ pub(crate) async fn account(
 }
 
 /// Suggests the labels of a statement's rows, replacing what was suggested
-/// before; labels you chose are facts, never suggested. With `keep`, a
+/// before; labels you chose are facts, never suggested, and what was
+/// suggested for them stays, to be recorded with your choice. With `keep`, a
 /// confident suggestion stays too, and counts as a fact for the rest. True
 /// if a suggestion changed.
 pub(crate) async fn labels(
@@ -351,9 +353,16 @@ pub(crate) async fn labels(
         store::imports::rows(&mut *db, import_id, Some(statement), None, None, i64::MAX).await?;
     let keys: Vec<(i16, i32)> = staged.iter().map(|r| (statement, r.position)).collect();
     let before = store::imports::suggestions(&mut *db, import_id, &keys).await?;
+    let chosen: HashSet<(i32, &str)> = staged
+        .iter()
+        .flat_map(|r| r.chosen.iter().map(|c| (r.position, c.as_str())))
+        .collect();
     let mut kept: Vec<&SuggestionRow> = before
         .iter()
-        .filter(|s| keep && s.confidence >= store::imports::CONFIDENT)
+        .filter(|s| {
+            chosen.contains(&(s.position, s.label.as_str()))
+                || (keep && s.confidence >= store::imports::CONFIDENT)
+        })
         .collect();
     let recurring = crate::recurring::due_dates(db).await?;
     let mut candidates = candidates(db, import_id, statement).await?;
@@ -372,11 +381,14 @@ pub(crate) async fn labels(
             kept.retain(|k| {
                 k.position != r.position
                     || k.label != Label::Recurring.as_str()
+                    || chosen.contains(&(k.position, k.label.as_str()))
                     || due.iter().any(|d| Some(d.recurring) == k.value)
             });
             let mut row = row(r, account, c, due);
             for k in kept.iter().filter(|k| k.position == r.position) {
-                if let Some(l) = Label::ALL.into_iter().find(|l| l.as_str() == k.label) {
+                if let Some(l) = Label::ALL.into_iter().find(|l| l.as_str() == k.label)
+                    && row.facts.get(l).is_none()
+                {
                     row.facts.set(l, kept_value(k, l));
                 }
             }
@@ -391,22 +403,25 @@ pub(crate) async fn labels(
     })
     .await
     .map_err(|_| Problem::internal())?;
+    let mut unshown: Vec<UnshownRow> = store::imports::unshown(&mut *db, import_id)
+        .await?
+        .into_iter()
+        .filter(|u| {
+            u.statement == statement
+                && (chosen.contains(&(u.position, u.label.as_str()))
+                    || kept
+                        .iter()
+                        .any(|k| k.position == u.position && k.label == u.label))
+        })
+        .collect();
     let mut ids: Vec<Option<Uuid>> = vec![None; levels.len()];
     let mut items: Vec<SuggestionRow> = kept.into_iter().cloned().collect();
-    for (r, p) in staged.iter().zip(picks) {
-        for l in Label::ALL {
-            let Some(pick) = p.get(l) else { continue };
-            // A purpose names someone and a category something; "none" is
-            // neither. Most rows pay nothing recurring: it goes unsaid.
-            if l != Label::Counterparty && pick.guess.value.id().is_none() {
-                continue;
-            }
-            if items
-                .iter()
-                .any(|k| k.position == r.position && k.label == l.as_str())
-            {
-                continue;
-            }
+    for (r, mut p) in staged.iter().zip(picks) {
+        let others = std::mem::take(&mut p.others);
+        let picked = Label::ALL
+            .into_iter()
+            .filter_map(|l| p.get(l).map(|pick| (l, pick.clone(), true)));
+        for (l, pick, best) in picked.chain(others.into_iter().map(|(l, o)| (l, o, false))) {
             let id = match ids[pick.level] {
                 Some(id) => id,
                 None => {
@@ -415,18 +430,34 @@ pub(crate) async fn labels(
                     id
                 }
             };
-            items.push(SuggestionRow {
-                statement,
-                position: r.position,
-                label: l.as_str().to_owned(),
-                value: pick.guess.value.id(),
-                account_id: pick.guess.value.account(),
-                suggester_id: id,
-                confidence: per_mille(pick.guess.confidence),
-                reason: pick.guess.reason.chars().take(500).collect(),
-            });
+            let value = pick.guess.value;
+            let confidence = per_mille(pick.guess.confidence);
+            // A purpose names someone and a category something; "none" is
+            // neither. Most rows pay nothing recurring: it goes unsaid.
+            if best && (l == Label::Counterparty || value.id().is_some()) {
+                items.push(SuggestionRow {
+                    statement,
+                    position: r.position,
+                    label: l.as_str().to_owned(),
+                    value: value.id(),
+                    account_id: value.account(),
+                    suggester_id: id,
+                    confidence,
+                    reason: pick.guess.reason.chars().take(500).collect(),
+                });
+            } else {
+                unshown.push(UnshownRow {
+                    statement,
+                    position: r.position,
+                    label: l.as_str().to_owned(),
+                    suggester_id: id,
+                    value: value.id().or(value.account()),
+                    confidence,
+                });
+            }
         }
     }
+    store::imports::set_unshown(db, import_id, statement, &unshown).await?;
     let sorted = |v: &[SuggestionRow]| {
         let mut v = v.to_vec();
         v.sort_by(|a, b| (a.position, &a.label).cmp(&(b.position, &b.label)));

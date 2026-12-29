@@ -76,6 +76,15 @@ fn columns(record: &::csv::StringRecord) -> Option<Columns> {
     })
 }
 
+/// The description column's text, from a row's fields by column.
+pub(crate) fn description(raw: &Map<String, Value>) -> Option<&str> {
+    DESCRIPTION
+        .iter()
+        .find_map(|alias| raw.iter().find(|(k, _)| k.to_lowercase() == *alias))
+        .and_then(|(_, v)| v.as_str())
+        .filter(|s| !s.is_empty())
+}
+
 fn reader(text: &str) -> ::csv::Reader<&[u8]> {
     ::csv::ReaderBuilder::new()
         .has_headers(false)

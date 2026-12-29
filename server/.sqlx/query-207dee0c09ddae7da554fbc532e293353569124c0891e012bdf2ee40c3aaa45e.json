@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT statement, position, label, suggester_id, value, confidence\n         FROM staged_unshown WHERE import_id = $1\n         ORDER BY statement, position, label, suggester_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "statement",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "staged_unshown",
+            "name": "statement"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "position",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "staged_unshown",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "staged_unshown",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "suggester_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "staged_unshown",
+            "name": "suggester_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "value",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "staged_unshown",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "confidence",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "staged_unshown",
+            "name": "confidence"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "207dee0c09ddae7da554fbc532e293353569124c0891e012bdf2ee40c3aaa45e"
+}

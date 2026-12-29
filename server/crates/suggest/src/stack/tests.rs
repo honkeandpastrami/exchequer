@@ -116,6 +116,9 @@ fn later_levels_get_settled_labels_as_facts() {
         p.category.as_ref().map(|p| (p.level, p.guess.value)),
         Some((2, Value::Id(Uuid::from_u128(3))))
     );
+    // The answer it beat is kept too.
+    let beaten: Vec<(Label, usize)> = p.others.iter().map(|(l, o)| (*l, o.level)).collect();
+    assert_eq!(beaten, [(Label::Category, 1)]);
     assert!(p.purpose.is_none());
     let seen = second.seen.lock().unwrap();
     assert_eq!(seen[0].counterparty, Some(Value::Id(Uuid::from_u128(1))));

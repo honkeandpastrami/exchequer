@@ -25,6 +25,8 @@ pub struct Picks {
     pub category: Option<Pick<Value>>,
     pub purpose: Option<Pick<Value>>,
     pub recurring: Option<Pick<Value>>,
+    /// The answers a surer one was picked over.
+    pub others: Vec<(Label, Pick<Value>)>,
 }
 
 impl Picks {
@@ -103,16 +105,16 @@ pub fn labels(levels: &[&dyn Suggester], rows: &[Row], accounts: &[Account]) -> 
                     continue;
                 }
                 let Some(g) = p.get(l) else { continue };
+                let pick = Pick {
+                    level,
+                    guess: g.clone(),
+                };
                 let slot = out[i].slot(l);
-                if slot
-                    .as_ref()
-                    .is_none_or(|old| g.confidence > old.guess.confidence)
-                {
-                    *slot = Some(Pick {
-                        level,
-                        guess: g.clone(),
-                    });
-                }
+                let other = match slot {
+                    Some(old) if pick.guess.confidence <= old.guess.confidence => Some(pick),
+                    _ => slot.replace(pick),
+                };
+                out[i].others.extend(other.map(|o| (l, o)));
             }
         }
     }
@@ -127,6 +129,7 @@ pub fn labels(levels: &[&dyn Suggester], rows: &[Row], accounts: &[Account]) -> 
         if other.is_some_and(|v| !labeled(accounts, r.account, r.amount, v)) {
             for l in [Label::Category, Label::Purpose, Label::Recurring] {
                 *p.slot(l) = None;
+                p.others.retain(|o| o.0 != l);
             }
         }
     }

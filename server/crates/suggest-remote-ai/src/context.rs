@@ -157,6 +157,33 @@ fn spread<T>(items: &[T], n: usize) -> Vec<&T> {
     (0..n).map(|i| &items[i * items.len() / n]).collect()
 }
 
+/// The bank's own fields that say what kind of transaction it is
+/// (`Type`, `Category`, a merchant category code), normalized.
+#[must_use]
+pub fn bank_fields(raw: &Json) -> Json {
+    let mut out = serde_json::Map::new();
+    if let Some(fields) = raw.as_object() {
+        for (k, v) in fields {
+            let lower = k.to_lowercase();
+            if !["type", "category", "mcc", "sic"]
+                .iter()
+                .any(|w| lower.contains(w))
+            {
+                continue;
+            }
+            let v = match v {
+                Json::String(s) => s.clone(),
+                Json::Number(n) => n.to_string(),
+                _ => continue,
+            };
+            if !v.trim().is_empty() && out.len() < 5 {
+                out.insert(k.chars().take(40).collect(), json!(text(&v)));
+            }
+        }
+    }
+    Json::Object(out)
+}
+
 /// The ledger, summarized for questions.
 pub struct Context {
     catalog: Catalog,
@@ -327,32 +354,6 @@ impl Context {
         j
     }
 
-    /// The bank's own fields that say what kind of transaction it is
-    /// (`Type`, `Category`, a merchant category code), normalized.
-    fn bank_fields(raw: &Json) -> Json {
-        let mut out = serde_json::Map::new();
-        if let Some(fields) = raw.as_object() {
-            for (k, v) in fields {
-                let lower = k.to_lowercase();
-                if !["type", "category", "mcc", "sic"]
-                    .iter()
-                    .any(|w| lower.contains(w))
-                {
-                    continue;
-                }
-                let v = match v {
-                    Json::String(s) => s.clone(),
-                    Json::Number(n) => n.to_string(),
-                    _ => continue,
-                };
-                if !v.trim().is_empty() && out.len() < 5 {
-                    out.insert(k.chars().take(40).collect(), json!(text(&v)));
-                }
-            }
-        }
-        Json::Object(out)
-    }
-
     /// "The same amount, with the same text, in N of the last 6 months."
     fn recurs(&self, row: &Row) -> Option<String> {
         let same = self.by_key.get(&normalize::key(&row.description))?;
@@ -507,7 +508,7 @@ impl Context {
             "amount": money(row.amount),
             "direction": direction(row.amount),
         });
-        let fields = Self::bank_fields(&row.raw);
+        let fields = bank_fields(&row.raw);
         if fields.as_object().is_some_and(|f| !f.is_empty()) {
             r["bank_fields"] = fields;
         }

@@ -28,7 +28,7 @@ mod prompts;
 #[cfg(test)]
 mod tests;
 
-pub use context::{AccountInfo, Catalog, PartyInfo};
+pub use context::{AccountInfo, Catalog, PartyInfo, bank_fields};
 use context::{Context, Options};
 
 /// The version of the questions: their wording, options and state.

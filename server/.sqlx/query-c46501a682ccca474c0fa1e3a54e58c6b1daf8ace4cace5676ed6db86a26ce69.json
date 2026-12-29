@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO suggestion_outcome (id, suggester_id, label, suggested, confidence,\n                                         committed, transaction_id, suggested_decision,\n                                         committed_decision, shown, chosen_by, parts)\n         SELECT u.id, u.suggester, u.label, u.suggested, u.confidence, u.committed,\n                u.transaction, u.suggested_decision, u.committed_decision, u.shown, u.chosen_by,\n                CASE WHEN u.parts IS NOT NULL\n                     THEN ARRAY(SELECT p.part::uuid FROM jsonb_array_elements_text(u.parts)\n                                                         WITH ORDINALITY AS p(part, n)\n                                ORDER BY p.n) END\n         FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::uuid[], $5::int2[], $6::uuid[],\n                     $7::uuid[], $8::text[], $9::text[], $10::bool[], $11::text[], $12::jsonb[])\n              AS u(id, suggester, label, suggested, confidence, committed, transaction,\n                   suggested_decision, committed_decision, shown, chosen_by, parts)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "TextArray",
+        "UuidArray",
+        "Int2Array",
+        "UuidArray",
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "BoolArray",
+        "TextArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c46501a682ccca474c0fa1e3a54e58c6b1daf8ace4cace5676ed6db86a26ce69"
+}

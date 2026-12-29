@@ -6328,6 +6328,32 @@
         ]
       }
     },
+    "/api/v1/suggesters/labeled": {
+      "get": {
+        "tags": [
+          "suggesters"
+        ],
+        "summary": "The labeled transactions local AI learns from, and every answer AI gave for\na committed row, with what was committed. Your accounts' numbers are their\nlast four only; the bank's texts are as the bank wrote them.",
+        "operationId": "suggesters_labeled",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Labeled"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/tags": {
       "get": {
         "tags": [
@@ -9854,6 +9880,342 @@
           }
         }
       },
+      "Labeled": {
+        "type": "object",
+        "description": "What local AI learns from, and how its and remote AI's answers turned out:\nto try other methods on, away from the server.",
+        "required": [
+          "accounts",
+          "counterparties",
+          "categories",
+          "parties",
+          "recurring",
+          "examples",
+          "answers"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabeledAccount"
+            }
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabeledAnswer"
+            },
+            "description": "Oldest first."
+          },
+          "cash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The built-in Cash, a counterparty."
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Named"
+            }
+          },
+          "counterparties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Named"
+            }
+          },
+          "examples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabeledExample"
+            },
+            "description": "By date. A transfer is there twice, once from each account."
+          },
+          "parties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabeledParty"
+            }
+          },
+          "recurring": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabeledRecurring"
+            }
+          }
+        }
+      },
+      "LabeledAccount": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "owner",
+          "liquid",
+          "archived",
+          "numbers"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "liquid": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "numbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The last four of each number it's known by."
+          },
+          "owner": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "LabeledAnswer": {
+        "type": "object",
+        "required": [
+          "transaction",
+          "label",
+          "level",
+          "name",
+          "version",
+          "confidence",
+          "shown"
+        ],
+        "properties": {
+          "chosen_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`person` or `agent`, if one set what was committed."
+          },
+          "committed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "confidence": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Per mille."
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string",
+            "description": "The suggester's level, name and version."
+          },
+          "name": {
+            "type": "string"
+          },
+          "parts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            },
+            "description": "For a row added in parts: what each was given."
+          },
+          "shown": {
+            "type": "boolean",
+            "description": "Whether it was the suggestion shown."
+          },
+          "suggested": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "transaction": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "LabeledDue": {
+        "type": "object",
+        "required": [
+          "date",
+          "expected"
+        ],
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "paid_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The transaction that paid it."
+          }
+        }
+      },
+      "LabeledExample": {
+        "type": "object",
+        "required": [
+          "transaction",
+          "account",
+          "date",
+          "amount",
+          "description",
+          "bank_fields"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "string",
+            "description": "Signed: positive into the account."
+          },
+          "bank_description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The bank's own text, if it came with a bank row."
+          },
+          "bank_fields": {
+            "type": "object",
+            "description": "The bank's fields that say what kind of transaction it is."
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "counterparty": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "date": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "recurring": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "transaction": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transfer_account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For a transfer: the other account."
+          }
+        }
+      },
+      "LabeledParty": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "LabeledRecurring": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "income",
+          "commodity",
+          "dues"
+        ],
+        "properties": {
+          "commodity": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabeledDue"
+            }
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "income": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "LastBackup": {
         "type": "object",
         "required": [
@@ -10110,6 +10472,22 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "Named": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },

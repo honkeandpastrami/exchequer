@@ -608,8 +608,8 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
             .as_array()
             .unwrap()
             .iter()
-            .all(|s| s["label"] != "category"),
-        "{row}"
+            .any(|s| s["label"] == "category" && s["value"] == json!(dining)),
+        "what it was suggested is kept, to record: {row}"
     );
 }
 
@@ -873,4 +873,167 @@ async fn confirmed_rows_make_an_import_ready_until_they_change(pool: PgPool) {
     // Rows not in the import are refused.
     let r = review(json!([{ "statement": 0, "position": 9 }]), true).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+}
+
+/// Two levels' answers, stored as if they had been given: remote AI's shown,
+/// local AI's not.
+async fn answers(pool: &PgPool, id: &str, position: i32, shown: &str, unshown: &str) {
+    let local = suggester(pool, "local", "lexical-knn").await;
+    let remote = suggester(pool, "remote", "decision-model").await;
+    let mut db = pool.acquire().await.unwrap();
+    let id = uuid(id);
+    let keys = [(0, 0), (0, 1)];
+    let mut s = store::imports::suggestions(&mut *db, id, &keys)
+        .await
+        .unwrap();
+    s.retain(|s| s.position != position || s.label != "category");
+    s.push(label(position, "category", Some(shown), remote, 700));
+    store::imports::set_suggestions(&mut db, id, 0, &s)
+        .await
+        .unwrap();
+    let mut u = store::imports::unshown(&mut *db, id).await.unwrap();
+    u.push(store::imports::UnshownRow {
+        statement: 0,
+        position,
+        label: "category".into(),
+        suggester_id: local,
+        value: Some(uuid(unshown)),
+        confidence: 500,
+    });
+    store::imports::set_unshown(&mut db, id, 0, &u)
+        .await
+        .unwrap();
+}
+
+async fn refresh(pool: &PgPool, h: &H, id: &str) {
+    let etag = read(pool, h, id).await.etag();
+    let r = call(pool, "POST", format!("/api/v1/staging/{id}/refresh"))
+        .token(&h.t)
+        .if_match(&etag)
+        .send()
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn every_answer_is_recorded_with_your_correction(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let (dining, salary, _) = history(&pool, &h).await;
+    let r = call(
+        &pool,
+        "POST",
+        format!("/api/v1/staging/files?account_id={}", h.alex_checking),
+    )
+    .token(&h.t)
+    .bytes(CSV.as_bytes().to_vec())
+    .send()
+    .await;
+    let id = r.id();
+    answers(&pool, &id, 0, &h.shopping, &dining).await;
+    answers(&pool, &id, 1, &h.shopping, &salary).await;
+    patch(
+        &pool,
+        &h,
+        format!("/api/v1/staging/{id}/rows/0/0"),
+        json!({ "counterparty_id": h.store, "category_id": dining, "purpose_id": h.alex }),
+    )
+    .await;
+    // The second goes to two categories.
+    let part = |amount: &str, category: &str| {
+        json!({ "amount": amount, "counterparty_id": h.store, "category_id": category,
+                "purpose_id": h.alex })
+    };
+    patch(
+        &pool,
+        &h,
+        format!("/api/v1/staging/{id}/rows/0/1"),
+        json!({ "splits": [part("30.00", &dining), part("50.00", &h.shopping)] }),
+    )
+    .await;
+    // Suggesting again asks nothing about what you chose, and forgets nothing.
+    refresh(&pool, &h, &id).await;
+    let r = commit(&pool, &h, &id).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    let r = h
+        .send(&pool, "GET", "/api/v1/suggesters/labeled", None)
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let mine: Vec<Value> = r.body["answers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["label"] == "category" && a["committed"] != Value::Null)
+        .map(|a| {
+            json!([
+                a["level"],
+                a["shown"],
+                a["suggested"],
+                a["committed"],
+                a["chosen_by"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        mine,
+        [
+            json!(["remote", true, h.shopping, dining, "person"]),
+            json!(["local", false, dining, dining, "person"]),
+        ],
+        "{}",
+        r.body["answers"]
+    );
+    let coffee = r.body["examples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["bank_description"] == "COFFEE")
+        .unwrap();
+    assert_eq!(
+        (&coffee["date"], &coffee["amount"], &coffee["category"]),
+        (&json!("2026-03-01"), &json!("-4.50"), &json!(dining))
+    );
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_correction_beats_a_confident_suggestion_for_the_rest(pool: PgPool) {
+    let h = H::new(&pool).await;
+    history(&pool, &h).await;
+    let csv = "Date,Description,Amount\n03/01/2026,CORNER CAFE 77,-4.50\n";
+    let r = call(
+        &pool,
+        "POST",
+        format!("/api/v1/staging/files?account_id={}", h.alex_credit),
+    )
+    .token(&h.t)
+    .bytes(csv.as_bytes().to_vec())
+    .send()
+    .await;
+    let id = r.id();
+    let remote = suggester(&pool, "remote", "decision-model").await;
+    let mut db = pool.acquire().await.unwrap();
+    // Sure it's a transfer, which has no category or purpose: wrong.
+    let mut wrong = label(0, "counterparty", None, remote, 950);
+    wrong.account_id = Some(uuid(&h.alex_checking));
+    store::imports::set_suggestions(&mut db, uuid(&id), 0, &[wrong])
+        .await
+        .unwrap();
+    drop(db);
+    patch(
+        &pool,
+        &h,
+        format!("/api/v1/staging/{id}/rows/0/0"),
+        json!({ "counterparty_id": h.store }),
+    )
+    .await;
+    refresh(&pool, &h, &id).await;
+    let row = rows(&pool, &h, &id).await.remove(0);
+    assert_eq!(row["counterparty_id"], json!(h.store));
+    let labels: Vec<&Value> = row["suggestions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| &s["label"])
+        .collect();
+    assert_eq!(labels, ["category", "counterparty", "purpose"], "{row}");
 }

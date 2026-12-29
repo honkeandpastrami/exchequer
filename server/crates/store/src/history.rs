@@ -75,6 +75,59 @@ pub async fn examples(db: impl PgExecutor<'_>) -> Result<Vec<ExampleRow>, sqlx::
     .await
 }
 
+/// The bank's row a transaction came with, in one of its accounts: the first
+/// recorded.
+#[derive(Debug, Clone)]
+pub struct BankRow {
+    pub transaction_id: Uuid,
+    pub account_id: Uuid,
+    pub raw: serde_json::Value,
+}
+
+pub async fn bank_rows(db: impl PgExecutor<'_>) -> Result<Vec<BankRow>, sqlx::Error> {
+    sqlx::query_as!(
+        BankRow,
+        "SELECT DISTINCT ON (f.transaction_id, f.account_id) f.transaction_id, f.account_id, r.raw
+         FROM import_fingerprint f
+         JOIN imported_row r USING (account_id, fingerprint)
+         ORDER BY f.transaction_id, f.account_id, r.imported_at, r.fingerprint"
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// An answer AI gave for a row's label, and what was committed.
+#[derive(Debug, Clone)]
+pub struct AnswerRow {
+    pub transaction_id: Uuid,
+    pub label: String,
+    pub kind: String,
+    pub name: String,
+    pub version: String,
+    pub suggested: Option<Uuid>,
+    /// Per mille.
+    pub confidence: i16,
+    pub committed: Option<Uuid>,
+    pub parts: Option<Vec<Option<Uuid>>>,
+    pub shown: bool,
+    pub chosen_by: Option<String>,
+}
+
+pub async fn answers(db: impl PgExecutor<'_>) -> Result<Vec<AnswerRow>, sqlx::Error> {
+    sqlx::query_as!(
+        AnswerRow,
+        r#"SELECT o.transaction_id AS "transaction_id!", o.label, s.kind, s.name, s.version,
+                  o.suggested, o.confidence, o.committed,
+                  o.parts AS "parts: Vec<Option<Uuid>>", o.shown, o.chosen_by
+           FROM suggestion_outcome o
+           JOIN suggester s ON s.id = o.suggester_id
+           WHERE o.transaction_id IS NOT NULL
+           ORDER BY o.committed_at, o.id"#
+    )
+    .fetch_all(db)
+    .await
+}
+
 pub async fn accounts(db: impl PgExecutor<'_>) -> Result<Vec<AccountRow>, sqlx::Error> {
     sqlx::query_as!(
         AccountRow,
