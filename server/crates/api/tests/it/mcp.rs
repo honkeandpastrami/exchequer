@@ -926,7 +926,7 @@ async fn recurring_is_staged_and_read(pool: PgPool) {
     assert_eq!(all["items"][0]["name"], "Rent");
     let year = json!({ "from": "2026-01-01", "to": "2026-03-31" });
     let report = agent.call("get_recurring", year).await;
-    assert_eq!(report["periods"][0]["recurring"], "80.00", "{report}");
+    assert_eq!(report["periods"][0]["paid"], "80.00", "{report}");
     assert_eq!(report["dues"][0]["recurring"], "Rent");
     let none = json!({ "recurring": ["none"], "group_by": ["recurring"] });
     let rest = agent.call("summarize_transactions", none).await;

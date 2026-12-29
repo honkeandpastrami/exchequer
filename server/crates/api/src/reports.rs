@@ -361,7 +361,7 @@ pub struct RecurringParams {
     bucket: Option<BucketName>,
 }
 
-/// One period's income or expenses, in one commodity. All positive.
+/// One period's recurring income or expenses, in one commodity. All positive.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RecurringPeriod {
     /// Its first day.
@@ -371,12 +371,8 @@ pub struct RecurringPeriod {
     /// The due dates that count in it, added up.
     #[schema(value_type = String)]
     expected: Amount,
-    /// What was paid or received for something recurring.
     #[schema(value_type = String)]
-    recurring: Amount,
-    /// Every other income or expense.
-    #[schema(value_type = String)]
-    other: Amount,
+    paid: Amount,
 }
 
 /// A due date in the report.
@@ -399,8 +395,8 @@ pub struct RecurringReport {
     dues: Vec<RecurringReportDue>,
 }
 
-/// Recurring income and expenses by period, next to all the other: what was
-/// expected and paid, and for periods to come, what's expected.
+/// Recurring income and expenses by period: what was expected and paid, and for
+/// periods to come, what's expected.
 #[utoipa::path(get, path = "/reports/recurring", tag = "reports", security(("bearer" = [])),
     params(RecurringParams),
     responses((status = OK, body = RecurringReport),
@@ -429,19 +425,17 @@ async fn recurring(
     )
     .await?;
     let sum = |a: Amount, b: Amount| a.checked_add(b).map_err(|_| Problem::internal());
-    // Expected, recurring, other.
-    let mut periods: BTreeMap<(Date, Uuid, bool), [Amount; 3]> = BTreeMap::new();
+    // Expected, paid.
+    let mut periods: BTreeMap<(Date, Uuid, bool), [Amount; 2]> = BTreeMap::new();
     for r in rows {
+        if r.recurring_id.flatten().is_none() {
+            continue;
+        }
         let start = r.bucket.ok_or_else(Problem::internal)?;
         let income = r.kind == Some(KindName::Income);
         let sums = periods.entry((start, r.commodity_id, income)).or_default();
-        let which = if r.recurring_id.flatten().is_some() {
-            1
-        } else {
-            2
-        };
         let amount = if income { r.amount } else { -r.amount };
-        sums[which] = sum(sums[which], amount)?;
+        sums[1] = sum(sums[1], amount)?;
     }
     let mut dues = Vec::new();
     for t in tracked(&mut db, None).await? {
@@ -474,7 +468,7 @@ async fn recurring(
         .into_iter()
         .map(|((start, commodity_id, income), sums)| {
             let scale = *scale.get(&commodity_id).ok_or_else(Problem::internal)?;
-            let [expected, recurring, other] = sums.map(|a| money(a, scale));
+            let [expected, paid] = sums.map(|a| money(a, scale));
             Ok(RecurringPeriod {
                 start,
                 commodity_id,
@@ -484,8 +478,7 @@ async fn recurring(
                     RecurringKind::Expense
                 },
                 expected,
-                recurring,
-                other,
+                paid,
             })
         })
         .collect::<Result<_, Problem>>()?;

@@ -1,7 +1,7 @@
 //! What's expected again and again, and the transactions that paid it.
 
 use rust_decimal::Decimal;
-use sqlx::PgExecutor;
+use sqlx::{PgConnection, PgExecutor};
 use time::Date;
 use uuid::Uuid;
 
@@ -14,6 +14,9 @@ pub struct RecurringRow {
     pub commodity_id: Uuid,
     pub amount: Decimal,
     pub amount_from: Date,
+    /// Those set before `amount`, oldest first, and from when.
+    pub past_amounts: Vec<Decimal>,
+    pub past_amounts_from: Vec<Date>,
     pub every: i16,
     /// `day`, `week`, `month` or `year`.
     pub unit: String,
@@ -25,6 +28,29 @@ pub struct RecurringRow {
     pub version: i64,
 }
 
+impl RecurringRow {
+    /// Every amount set, and from when, oldest first.
+    #[must_use]
+    pub fn amounts(&self) -> Vec<(Date, Decimal)> {
+        let past = self.past_amounts_from.iter().zip(&self.past_amounts);
+        past.map(|(from, amount)| (*from, *amount))
+            .chain([(self.amount_from, self.amount)])
+            .collect()
+    }
+
+    /// Expects `amount` from this day on, whatever was set for later. What was
+    /// set for before it stays.
+    pub fn set_amount(&mut self, amount: Decimal, from: Date) {
+        if (amount, from) == (self.amount, self.amount_from) {
+            return;
+        }
+        let mut past = self.amounts();
+        past.retain(|(f, _)| *f < from);
+        (self.past_amounts_from, self.past_amounts) = past.into_iter().unzip();
+        (self.amount, self.amount_from) = (amount, from);
+    }
+}
+
 /// All of them, by name; or only `ids`.
 pub async fn list(
     db: impl PgExecutor<'_>,
@@ -32,7 +58,10 @@ pub async fn list(
 ) -> Result<Vec<RecurringRow>, sqlx::Error> {
     sqlx::query_as!(
         RecurringRow,
-        "SELECT * FROM recurring WHERE $1::uuid[] IS NULL OR id = ANY($1) ORDER BY lower(name), id",
+        r#"SELECT id, name, kind, commodity_id, amount, amount_from,
+                  past_amounts AS "past_amounts: Vec<Decimal>", past_amounts_from, every, unit,
+                  first_due, ends, counterparty_id, category_id, purpose_id, version
+           FROM recurring WHERE $1::uuid[] IS NULL OR id = ANY($1) ORDER BY lower(name), id"#,
         ids
     )
     .fetch_all(db)
@@ -40,32 +69,26 @@ pub async fn list(
 }
 
 /// Locked until the transaction ends.
-pub async fn lock(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<RecurringRow>, sqlx::Error> {
-    sqlx::query_as!(
-        RecurringRow,
-        "SELECT * FROM recurring WHERE id = $1 FOR UPDATE",
-        id
-    )
-    .fetch_optional(db)
-    .await
+pub async fn lock(db: &mut PgConnection, id: Uuid) -> Result<Option<RecurringRow>, sqlx::Error> {
+    sqlx::query!("SELECT id FROM recurring WHERE id = $1 FOR UPDATE", id)
+        .fetch_optional(&mut *db)
+        .await?;
+    Ok(list(db, Some(&[id])).await?.pop())
 }
 
 /// Inserts a new one, or replaces an existing one (bumping its version).
 /// `r.version` isn't read.
-pub async fn upsert(
-    db: impl PgExecutor<'_>,
-    r: &RecurringRow,
-) -> Result<RecurringRow, sqlx::Error> {
-    sqlx::query_as!(
-        RecurringRow,
+pub async fn upsert(db: &mut PgConnection, r: &RecurringRow) -> Result<RecurringRow, sqlx::Error> {
+    sqlx::query!(
         "INSERT INTO recurring (id, name, kind, commodity_id, amount, amount_from, every, unit,
-                                first_due, ends, counterparty_id, category_id, purpose_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                                first_due, ends, counterparty_id, category_id, purpose_id,
+                                past_amounts, past_amounts_from)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          ON CONFLICT (id) DO UPDATE
          SET name = $2, kind = $3, commodity_id = $4, amount = $5, amount_from = $6, every = $7,
              unit = $8, first_due = $9, ends = $10, counterparty_id = $11, category_id = $12,
-             purpose_id = $13, version = recurring.version + 1
-         RETURNING *",
+             purpose_id = $13, past_amounts = $14, past_amounts_from = $15,
+             version = recurring.version + 1",
         r.id,
         r.name,
         r.kind,
@@ -79,9 +102,13 @@ pub async fn upsert(
         r.counterparty_id,
         r.category_id,
         r.purpose_id,
+        &r.past_amounts,
+        &r.past_amounts_from,
     )
-    .fetch_one(db)
-    .await
+    .execute(&mut *db)
+    .await?;
+    let written = list(db, Some(&[r.id])).await?.pop();
+    written.ok_or(sqlx::Error::RowNotFound)
 }
 
 pub async fn delete(db: impl PgExecutor<'_>, id: Uuid) -> Result<(), sqlx::Error> {

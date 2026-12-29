@@ -9,6 +9,11 @@ CREATE TABLE recurring (
     -- payment says otherwise: then, what was last paid.
     amount          numeric NOT NULL CHECK (amount > 0),
     amount_from     date NOT NULL,
+    -- The amounts set before it, oldest first, and from when: past due dates
+    -- still expect them.
+    past_amounts      numeric[] NOT NULL DEFAULT '{}',
+    past_amounts_from date[] NOT NULL DEFAULT '{}'
+        CHECK (cardinality(past_amounts_from) = cardinality(past_amounts)),
     -- Due on `first_due` and every so many units after it.
     every           smallint NOT NULL CHECK (every BETWEEN 1 AND 366),
     unit            text NOT NULL CHECK (unit IN ('day', 'week', 'month', 'year')),

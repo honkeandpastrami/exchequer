@@ -7,6 +7,7 @@ import { addDays, addMonths, dayName } from '../dates';
 import { minus, negate, sign, sum } from '../money';
 import type { Reference } from '../reference';
 import { cleanQuantity } from './editor';
+import { bucketEnd } from './reports';
 
 export type Item = Schemas['RecurringState'];
 type Due = Schemas['RecurringDue'];
@@ -76,34 +77,19 @@ export function priceChange(r: Item): { from: string; to: string; date: string }
 	return undefined;
 }
 
-/** Its state as a row's status says it. */
-export function standingOf(r: Item): { tone: Tone; state: string; words: string } {
-	const next = nextDue(r);
-	const on = next ? dayName(next.date) : '';
-	if (r.standing === 'ended')
-		return {
-			tone: 'off',
-			state: 'Ended',
-			words: r.ends ? `Ended ${dayName(r.ends)}` : 'Ended'
-		};
-	if (r.standing === 'looks_ended') {
-		const last = payments(r).at(-1);
-		const since = last ? `last paid ${dayName(last.date)}` : 'never paid';
-		return { tone: 'warning', state: 'Looks ended', words: `Looks ended, ${since}` };
-	}
-	if (r.standing === 'late') return { tone: 'error', state: 'Late', words: `Late, due ${on}` };
-	if (next?.status === 'unknown')
-		return { tone: 'open', state: 'Not imported yet', words: `Due ${on}, not imported yet` };
-	return { tone: 'ok', state: 'On time', words: next ? `Next due ${on}` : 'Nothing due' };
+/** What its row is marked as, when it isn't simply due next. */
+export function markOf(r: Item): { tone: Tone; label: string } | undefined {
+	if (r.standing === 'ended') return { tone: 'off', label: 'Ended' };
+	return r.standing === 'current' ? undefined : { tone: 'error', label: 'Late' };
 }
 
-const order: Schemas['RecurringStanding'][] = ['late', 'current', 'looks_ended', 'ended'];
+const rank = (r: Item) => ({ late: 0, looks_ended: 0, current: 1, ended: 2 })[r.standing];
 
-/** Late ones first, then by what's due next; those over last. */
+/** Late ones first, then by what's due next; ended ones last. */
 export const byDue = (items: Item[]): Item[] =>
 	[...items].sort(
 		(a, b) =>
-			order.indexOf(a.standing) - order.indexOf(b.standing) ||
+			rank(a) - rank(b) ||
 			(nextDue(a)?.date ?? '').localeCompare(nextDue(b)?.date ?? '') ||
 			a.name.localeCompare(b.name)
 	);
@@ -188,9 +174,16 @@ export function recurringEdit(before: RecurringDraft, d: RecurringDraft): Schema
 
 // ------------------------------------------------------------- Report ----
 
-/** One period's income or expenses: paid for something recurring, still to
- * be, and all the other. */
-export type Flow = { paid: string; due: string; expected: string; other: string };
+/** One period's recurring income or expenses. */
+export type Flow = {
+	paid: string;
+	expected: string;
+	/** Paid, and what's still due. */
+	all: string;
+	/** Whether what was paid is known: it's over, and nothing due by then waits
+	 * for an import. */
+	known: boolean;
+};
 export type Period = { start: string; income: Flow; expense: Flow; left: string };
 
 const open = (d: Pick<Due, 'status'>) => d.status !== 'paid' && d.status !== 'skipped';
@@ -206,13 +199,14 @@ function everyPeriod(starts: string[], bucket: 'month' | 'week'): string[] {
 	return out;
 }
 
-/** The report by period, oldest first, in one commodity. What's left is all
- * the income less all the expenses, counting what's still due. */
+/** The report by period, oldest first, in one commodity. What's left is the
+ * income less the expenses, counting what's still due. */
 export function periodsOf(
 	report: Schemas['RecurringReport'],
 	commodity: string,
 	bucket: 'month' | 'week',
-	ref: Reference
+	ref: Reference,
+	today: string
 ): Period[] {
 	const none = `0.${'0'.repeat(ref.commodities.get(commodity)?.precision ?? 2)}`.replace(/\.$/, '');
 	const starts = [...new Set(report.periods.map((p) => p.start))].sort();
@@ -221,22 +215,22 @@ export function periodsOf(
 			const p = report.periods.find(
 				(p) => p.start === start && p.kind === kind && p.commodity_id === commodity
 			);
-			const due = report.dues.filter((d) => {
+			const unpaid = report.dues.filter((d) => {
 				const item = ref.recurring.get(d.recurring_id);
-				return (
-					d.start === start && open(d) && item?.kind === kind && item.commodity_id === commodity
-				);
+				return open(d) && item?.kind === kind && item.commodity_id === commodity;
 			});
+			const due = unpaid.filter((d) => d.start === start);
+			const waits = unpaid.some((d) => d.status === 'unknown' && d.start <= start);
+			const paid = p?.paid ?? none;
 			return {
-				paid: p?.recurring ?? none,
-				due: sum([none, ...due.map((d) => d.expected)]),
+				paid,
 				expected: p?.expected ?? none,
-				other: p?.other ?? none
+				all: sum([paid, ...due.map((d) => d.expected)]),
+				known: bucketEnd(start, bucket, today) < today && !waits
 			};
 		};
 		const [income, expense] = [flow('income'), flow('expense')];
-		const all = (f: Flow) => sum([f.paid, f.due, f.other]);
-		return { start, income, expense, left: minus(all(income), all(expense)) };
+		return { start, income, expense, left: minus(income.all, expense.all) };
 	});
 }
 
@@ -265,7 +259,7 @@ export function cellOf(
 export const dueMarks: Record<Due['status'], { tone: Tone; label: string }> = {
 	paid: { tone: 'ok', label: 'Paid' },
 	upcoming: { tone: 'open', label: 'Expected' },
-	unknown: { tone: 'open', label: 'Not imported yet' },
+	unknown: { tone: 'open', label: 'Expected' },
 	late: { tone: 'error', label: 'Late' },
 	skipped: { tone: 'off', label: 'Skipped' }
 };

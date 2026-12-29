@@ -10,10 +10,10 @@
 	import Chart from '#lib/charts/Chart.svelte';
 	import Amount from '#lib/components/Amount.svelte';
 	import Button from '#lib/components/Button.svelte';
+	import Mark from '#lib/components/Mark.svelte';
 	import Failure from '#lib/components/Failure.svelte';
 	import RecurringFields from '#lib/components/RecurringFields.svelte';
 	import RowForm from '#lib/components/RowForm.svelte';
-	import RowStatus from '#lib/components/RowStatus.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import TransactionRow from '#lib/components/TransactionRow.svelte';
 	import Values from '#lib/components/Values.svelte';
@@ -26,6 +26,7 @@
 	import {
 		byDue,
 		expected,
+		markOf,
 		newRecurring,
 		nextDue,
 		payments,
@@ -34,7 +35,6 @@
 		recurringEdit,
 		recurringProblems,
 		scheduleName,
-		standingOf,
 		type Item,
 		type RecurringDraft
 	} from '#lib/views/recurring.ts';
@@ -234,12 +234,12 @@
 
 {#snippet row(i: Item, r: Reference)}
 	{@const code = r.commodities.get(i.commodity_id)?.code}
-	{@const s = standingOf(i)}
+	{@const mark = markOf(i)}
 	{@const last = payments(i).at(-1)}
 	{@const price = priceChange(i)}
 	{#snippet description()}{i.name}{/snippet}
 	{#snippet amount()}<Amount value={signed(i, expected(i))} {code} />{/snippet}
-	{#snippet status()}<RowStatus tone={s.tone} state={s.state} words={s.words} />{/snippet}
+	{#snippet status()}{#if mark}<Mark {...mark} />{/if}{/snippet}
 	{#snippet payment(p: Schemas['RecurringPayment'])}
 		<a href={resolve('/transactions/[id]', { id: p.transaction_id })}>
 			{dayName(p.date)}
@@ -282,11 +282,11 @@
 	<TransactionRow
 		label={i.name}
 		date={nextDue(i)?.date}
-		tone={s.tone}
+		tone={mark?.tone}
 		muted={i.standing === 'ended'}
 		{description}
 		{amount}
-		{status}
+		status={mark ? status : undefined}
 		{values}
 		{actions}
 		form={form?.edits?.item.id === i.id ? rowForm : undefined}

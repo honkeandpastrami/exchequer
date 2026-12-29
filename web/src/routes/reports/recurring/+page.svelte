@@ -1,6 +1,6 @@
 <script lang="ts">
-	// Recurring income and expenses next to all the other, by month or week:
-	// what was paid, and what's expected ahead.
+	// Recurring income and expenses by month or week: what was paid, and what's
+	// expected, past and ahead.
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -13,9 +13,9 @@
 	import OneRow from '#lib/components/OneRow.svelte';
 	import PageHeading from '#lib/components/PageHeading.svelte';
 	import Section from '#lib/components/Section.svelte';
-	import { addMonths, dayName, lastDay, monthName, thisMonth } from '#lib/dates.ts';
+	import { addMonths, dayName, lastDay, monthName, thisMonth, today } from '#lib/dates.ts';
 	import { transactionsPath, type Filter } from '#lib/filters.ts';
-	import { minus, sign, sum } from '#lib/money.ts';
+	import { minus, sign } from '#lib/money.ts';
 	import { hashQuery, withParam } from '#lib/query.ts';
 	import { reference, sorted, type Reference } from '#lib/reference.ts';
 	import { usd } from '#lib/settlement-currency.ts';
@@ -56,7 +56,7 @@
 		const first = usd(r)?.id;
 		const commodity =
 			[wanted, first].find((c) => c && ids.includes(c)) ?? (ids[0] as string | undefined);
-		const periods = commodity ? periodsOf(report, commodity, bucket, r) : [];
+		const periods = commodity ? periodsOf(report, commodity, bucket, r, today()) : [];
 		const due = new Set(report.dues.map((d) => d.recurring_id));
 		const items = sorted(r.recurring).filter((i) => due.has(i.id) && i.commodity_id === commodity);
 		return { ids, commodity, periods, items };
@@ -116,19 +116,21 @@
 	</OneRow>
 
 	{#if v.periods.length}
-		{@const all = (f: Flow) => sum([f.paid, f.due])}
-		<section class="card">
-			<Chart
-				kind="columns"
-				labels={v.periods.map((p) => label(p.start))}
-				series={[
-					{ name: 'Income', values: v.periods.map((p) => sum([all(p.income), p.income.other])) },
-					{ name: 'Recurring expenses', values: v.periods.map((p) => all(p.expense)) },
-					{ name: 'Other expenses', values: v.periods.map((p) => p.expense.other) }
-				]}
-				{code}
-			/>
-		</section>
+		{#each kinds as k (k)}
+			{#if v.items.some((i) => i.kind === k)}
+				<section class="card">
+					<h2>{titles[k]}</h2>
+					<Chart
+						labels={v.periods.map((p) => label(p.start))}
+						series={[
+							{ name: 'Expected', values: v.periods.map((p) => p[k].expected), dashed: true },
+							{ name: 'Paid', values: v.periods.map((p) => (p[k].known ? p[k].paid : null)) }
+						]}
+						{code}
+					/>
+				</section>
+			{/if}
+		{/each}
 
 		<Section label="By period" tag="section">
 			{#snippet children(look)}
@@ -138,10 +140,7 @@
 							<thead>
 								<tr>
 									<th>{bucket === 'month' ? 'Month' : 'Week'}</th>
-									<th class="num">Recurring income</th>
-									<th class="num">Other income</th>
-									<th class="num">Recurring expenses</th>
-									<th class="num">Other expenses</th>
+									{#each kinds as k (k)}<th class="num">{titles[k]}</th>{/each}
 									<th class="num">Left</th>
 								</tr>
 							</thead>
@@ -150,8 +149,7 @@
 									<tr>
 										<td class="name">{label(p.start)}</td>
 										{#each kinds as k (k)}
-											<td class="num">{@render recurring(p[k], p.start, k, v.commodity)}</td>
-											<td class="num">{@render other(p[k], p.start, k, v.commodity)}</td>
+											<td class="num">{@render flow(p[k], p.start, k, v.commodity)}</td>
 										{/each}
 										<td class="num strong"><Amount value={p.left} /></td>
 									</tr>
@@ -168,12 +166,8 @@
 							</h3>
 							<dl>
 								{#each kinds as k (k)}
-									<dt>Recurring {k === 'income' ? 'income' : 'expenses'}</dt>
-									<dd>{@render recurring(p[k], p.start, k, v.commodity)}</dd>
-									{#if !none(p[k].other)}
-										<dt>Other {k === 'income' ? 'income' : 'expenses'}</dt>
-										<dd>{@render other(p[k], p.start, k, v.commodity)}</dd>
-									{/if}
+									<dt>{titles[k]}</dt>
+									<dd>{@render flow(p[k], p.start, k, v.commodity)}</dd>
 								{/each}
 							</dl>
 						</div>
@@ -238,7 +232,7 @@
 	<Failure {error} />
 {/await}
 
-{#snippet recurring(
+{#snippet flow(
 	f: Flow,
 	start: string,
 	kind: Schemas['RecurringKind'],
@@ -254,19 +248,6 @@
 	{/if}
 {/snippet}
 
-{#snippet other(
-	f: Flow,
-	start: string,
-	kind: Schemas['RecurringKind'],
-	commodity: string | undefined
-)}
-	{#if !none(f.other)}
-		<a href={link(start, commodity, { kind: [kind], recurring: false })}>
-			<Amount value={f.other} />
-		</a>
-	{/if}
-{/snippet}
-
 {#snippet cell(c: Cell | undefined, item: string, start: string)}
 	{#if c?.paid}
 		<a href={link(start, undefined, { recurring_id: [item] })}><Amount value={c.paid} /></a>
@@ -274,7 +255,7 @@
 	{#if c?.status && c.expected}
 		{@const m = dueMarks[c.status]}
 		<div class="muted">
-			<Mark tone={m.tone} label={m.label} quiet={c.status === 'upcoming'} />
+			<Mark tone={m.tone} label={m.label} quiet={m.tone === 'open'} />
 			<Amount value={c.expected} />
 		</div>
 	{/if}

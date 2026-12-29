@@ -41,6 +41,9 @@ a reason to change this doc, not to make an exception.
 - A status is a symbol plus a word, never colour alone.
 - Only meaningful choices are offered.
 
+- A chart's shape follows its question: lines for how amounts move over time, stacked
+  columns for the parts of a total period by period, horizontal bars to rank categories.
+
 ## 6. Clear controls
 
 - Every action is a control that says what it does; nothing is a hidden side effect of
@@ -79,11 +82,11 @@ a reason to change this doc, not to make an exception.
 - One date system, from `web/src/lib/components/dates/`; a page never adds a date control of
   its own (lint enforces it).
 
-  | What the page needs | Component |
-  |---|---|
+  | What the page needs            | Component     |
+  | ------------------------------ | ------------- |
   | Its current day, month or year | `DateStepper` |
-  | A run of months | `MonthRange` |
-  | A day in a form or a filter | `DateField` |
+  | A run of months                | `MonthRange`  |
+  | A day in a form or a filter    | `DateField`   |
 
 - Every date shown has one format: `Aug 14, 2026`, `Aug 2026`, `2026`,
   `Sep 2025 – Aug 2026`.

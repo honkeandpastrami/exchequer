@@ -167,13 +167,25 @@ pub struct Due {
     pub payment: Option<usize>,
 }
 
+/// What's expected on `due`: what was `last` paid, or the amount set since,
+/// of those `set` by hand (from when each is, oldest first). `None` if there
+/// was neither yet.
+#[must_use]
+pub fn expected<T: Copy>(set: &[(Date, T)], last: Option<(Date, T)>, due: Date) -> Option<T> {
+    let set = set.iter().rev().find(|(from, _)| *from <= due).copied();
+    match (last, set) {
+        (Some(paid), Some(set)) => Some(if paid.0 >= set.0 { paid.1 } else { set.1 }),
+        (paid, set) => paid.or(set).map(|(_, amount)| amount),
+    }
+}
+
 /// What it is and what's known of it.
 #[derive(Debug, Clone, Copy)]
 pub struct Expectation<'a> {
     pub schedule: Schedule,
-    /// Expected on the due dates from `amount_from` on.
-    pub amount: Amount,
-    pub amount_from: Date,
+    /// The amounts set by hand, and from when each is expected: at least one,
+    /// oldest first.
+    pub amounts: &'a [(Date, Amount)],
     /// Sorted by date.
     pub payments: &'a [Payment],
     /// The last day the records of the account it's paid from reach.
@@ -200,16 +212,11 @@ impl Expectation<'_> {
         let mut latest: Option<(Date, Amount)> = None;
         let mut out = Vec::with_capacity(dates.len());
         for (i, date) in dates.into_iter().enumerate() {
-            let expected = match latest {
-                Some((when, amount)) if when >= self.amount_from || date < self.amount_from => {
-                    amount
-                }
+            let expected = expected(self.amounts, latest, date)
                 // Before there was anything to expect.
-                None if date < self.amount_from => {
-                    by_due[i].map_or(self.amount, |p| self.payments[p].amount)
-                }
-                _ => self.amount,
-            };
+                .or_else(|| by_due[i].map(|p| self.payments[p].amount))
+                .or_else(|| self.amounts.first().map(|(_, a)| *a))
+                .unwrap_or_default();
             let status = if by_due[i].is_some() {
                 Status::Paid
             } else if last_paid.is_some_and(|l| l > i) {

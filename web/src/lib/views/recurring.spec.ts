@@ -5,6 +5,7 @@ import {
 	byDue,
 	cellOf,
 	expected,
+	markOf,
 	newRecurring,
 	otherThanExpected,
 	periodsOf,
@@ -13,7 +14,6 @@ import {
 	recurringEdit,
 	recurringProblems,
 	scheduleName,
-	standingOf,
 	type Item
 } from './recurring';
 
@@ -87,17 +87,12 @@ describe('a recurring expense or income', () => {
 		expect(otherThanExpected(item(), '2026-01-04', '-45.00')).toBe('40.00');
 	});
 
-	it('says whether it is late, not imported yet or over', () => {
-		const said = (more: Partial<Item>) => standingOf(item(more)).words;
-		expect(said({})).toBe('Next due Mar 5, 2026');
-		expect(said({ standing: 'late', dues: [due('2026-03-05', '45.00', 'late')] })).toBe(
-			'Late, due Mar 5, 2026'
-		);
-		expect(said({ dues: [due('2026-03-05', '45.00', 'unknown')] })).toBe(
-			'Due Mar 5, 2026, not imported yet'
-		);
-		expect(said({ standing: 'looks_ended' })).toBe('Looks ended, last paid Feb 5, 2026');
-		expect(said({ standing: 'ended', ends: '2026-02-28', dues: [] })).toBe('Ended Feb 28, 2026');
+	it('is marked only when it is late or over', () => {
+		const said = (standing: Item['standing']) => markOf(item({ standing }))?.label;
+		expect(said('current')).toBeUndefined();
+		expect(said('late')).toBe('Late');
+		expect(said('looks_ended')).toBe('Late');
+		expect(said('ended')).toBe('Ended');
 	});
 
 	it('lists late ones first and ended ones last', () => {
@@ -108,9 +103,10 @@ describe('a recurring expense or income', () => {
 				at('over', 'ended', '2026-01-01'),
 				at('next', 'current', '2026-03-09'),
 				at('sooner', 'current', '2026-03-02'),
-				at('late', 'late', '2026-02-01')
+				at('late', 'late', '2026-02-01'),
+				at('later', 'looks_ended', '2026-01-15')
 			]).map((i) => i.id)
-		).toEqual(['late', 'sooner', 'next', 'over']);
+		).toEqual(['later', 'late', 'sooner', 'next', 'over']);
 	});
 });
 
@@ -148,16 +144,14 @@ describe('the report', () => {
 				commodity_id: 'usd',
 				kind: 'income',
 				expected: '900.00',
-				recurring: '900.00',
-				other: '10.00'
+				paid: '900.00'
 			},
 			{
 				start: '2026-02-01',
 				commodity_id: 'usd',
 				kind: 'expense',
 				expected: '85.00',
-				recurring: '45.00',
-				other: '100.00'
+				paid: '45.00'
 			}
 		],
 		dues: [
@@ -169,14 +163,18 @@ describe('the report', () => {
 	};
 
 	it('leaves the income less everything paid and still due', () => {
-		const [p] = periodsOf(report, 'usd', 'month', ref([item(), pay]));
-		expect(p.expense).toEqual({
-			paid: '45.00',
-			due: '40.00',
-			expected: '85.00',
-			other: '100.00'
-		});
-		expect(p.left).toBe('725.00');
+		const [p] = periodsOf(report, 'usd', 'month', ref([item(), pay]), '2026-02-10');
+		expect(p.expense).toEqual({ paid: '45.00', expected: '85.00', all: '85.00', known: false });
+		expect(p.left).toBe('815.00');
+	});
+
+	it('knows what was paid once a period is over and imported', () => {
+		const known = (today: string, dues = report.dues.slice(0, 2)) =>
+			periodsOf({ ...report, dues }, 'usd', 'month', ref([item(), pay]), today)[0].expense.known;
+		expect(known('2026-02-28')).toBe(false);
+		expect(known('2026-03-01')).toBe(true);
+		const waits = at('gym', '2026-02-01', due('2026-02-20', '40.00', 'unknown'));
+		expect(known('2026-03-01', [waits])).toBe(false);
 	});
 
 	it('keeps the periods with nothing between others', () => {
@@ -192,7 +190,8 @@ describe('the report', () => {
 				},
 				'usd',
 				by,
-				ref([])
+				ref([]),
+				'2027-03-01'
 			).map((x) => x.start);
 		expect(starts('2026-12-01', '2027-02-01', 'month')).toEqual([
 			'2026-12-01',
@@ -204,7 +203,7 @@ describe('the report', () => {
 			'2027-01-04',
 			'2027-01-11'
 		]);
-		expect(periodsOf({ dues: [], periods: [] }, 'usd', 'week', ref([]))).toEqual([]);
+		expect(periodsOf({ dues: [], periods: [] }, 'usd', 'week', ref([]), '2027-03-01')).toEqual([]);
 	});
 
 	it('shows an item in a period as paid and not paid', () => {

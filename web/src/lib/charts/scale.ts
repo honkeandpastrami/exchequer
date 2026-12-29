@@ -3,8 +3,11 @@
 
 import Big from 'big.js';
 
-/** One line, or one set of columns, with a value per x label. */
+/** One line, or one part of every column, with a value per x label. */
 export type Series = { name: string; values: string[] };
+
+/** What a chart takes: also a line with none (`null`) here and there. */
+export type Plotted = { name: string; values: (string | null)[]; dashed?: boolean };
 
 /** One labeled bar; `href` is already resolved. */
 export type Bar = {
@@ -56,6 +59,27 @@ export function axis(values: string[], count = 5): Axis {
 	for (let t = first; t.lte(last); t = t.plus(step)) ticks.push(t.toFixed(decimals));
 	return { lo: first, hi: last, ticks };
 }
+
+const plus = (a: string, b: string) => new Big(a).plus(b).toFixed();
+
+/** Each series' part of every column, from where to where: each on top of
+ * those before it, negative ones downwards from zero. */
+export function stacks(series: Plotted[]): { from: string; to: string }[][] {
+	const tops: string[] = [];
+	const bottoms: string[] = [];
+	return series.map((s) =>
+		s.values.map((v, i) => {
+			const side = new Big(v ?? 0).lt(0) ? bottoms : tops;
+			const from = side[i] ?? '0';
+			side[i] = plus(from, v ?? '0');
+			return { from, to: side[i] };
+		})
+	);
+}
+
+/** What every series has at `i`, added up. */
+export const totalAt = (series: Plotted[], i: number): string =>
+	series.reduce((sum, s) => plus(sum, s.values[i] ?? '0'), '0');
 
 /** Where `value` falls on `a`, from 0 (its low end) to `size`. */
 export function position(value: string, a: Axis, size: number): number {

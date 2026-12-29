@@ -4504,7 +4504,7 @@
         "tags": [
           "reports"
         ],
-        "summary": "Recurring income and expenses by period, next to all the other: what was\nexpected and paid, and for periods to come, what's expected.",
+        "summary": "Recurring income and expenses by period: what was expected and paid, and for\nperiods to come, what's expected.",
         "operationId": "reports_recurring",
         "parameters": [
           {
@@ -12334,7 +12334,7 @@
               "null"
             ],
             "format": "date",
-            "description": "Today if omitted and the amount changes."
+            "description": "Today if omitted and the amount changes. Due dates before it still\nexpect what they did."
           },
           "category_id": {
             "type": [
@@ -12431,14 +12431,13 @@
       },
       "RecurringPeriod": {
         "type": "object",
-        "description": "One period's income or expenses, in one commodity. All positive.",
+        "description": "One period's recurring income or expenses, in one commodity. All positive.",
         "required": [
           "start",
           "commodity_id",
           "kind",
           "expected",
-          "recurring",
-          "other"
+          "paid"
         ],
         "properties": {
           "commodity_id": {
@@ -12452,13 +12451,8 @@
           "kind": {
             "$ref": "#/components/schemas/RecurringKind"
           },
-          "other": {
-            "type": "string",
-            "description": "Every other income or expense."
-          },
-          "recurring": {
-            "type": "string",
-            "description": "What was paid or received for something recurring."
+          "paid": {
+            "type": "string"
           },
           "start": {
             "type": "string",

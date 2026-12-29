@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 
-use ledger::recurring::{Schedule, Unit, align};
+use ledger::recurring::{Schedule, Unit, align, expected};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use suggest::{CERTAIN, Guess, Identity, Kind, Value};
@@ -45,8 +45,8 @@ pub struct Item {
     pub income: bool,
     pub commodity: Uuid,
     pub schedule: Schedule,
-    pub amount: Decimal,
-    pub amount_from: Date,
+    /// The amounts set by hand, and from when, oldest first.
+    pub amounts: Vec<(Date, Decimal)>,
     /// `None`: not said.
     pub counterparty: Option<Uuid>,
     pub category: Option<Uuid>,
@@ -141,9 +141,9 @@ impl Known {
                 let last = payments[..payments.partition_point(|p| p.date < *due)].last();
                 Open {
                     due: *due,
-                    expected: last
-                        .filter(|l| l.date >= i.amount_from || *due < i.amount_from)
-                        .map_or(i.amount, |l| l.amount),
+                    expected: expected(&i.amounts, last.map(|l| (l.date, l.amount)), *due)
+                        .or_else(|| i.amounts.first().map(|(_, a)| *a))
+                        .unwrap_or_default(),
                 }
             })
             .collect()
@@ -462,7 +462,8 @@ pub fn past(item: &Item, payments: &[Paid], today: Date) -> Vec<usize> {
         .filter(|(i, _)| !taken.contains(i))
         .map(|(_, d)| d)
         .collect();
-    walk(&item.schedule, &dues, item.amount, payments, |p| {
+    let amount = item.amounts.last().map_or(Decimal::ZERO, |(_, a)| *a);
+    walk(&item.schedule, &dues, amount, payments, |p| {
         p.income == item.income
             && p.commodity == item.commodity
             && match (item.counterparty, p.side) {

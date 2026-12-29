@@ -110,6 +110,21 @@ async fn a_new_price_is_what_is_expected_next(pool: PgPool) {
         ]
     );
 
+    // Setting it for before says so of those due since, and then a later
+    // amount changes none of them.
+    let set = json!({ "amount": "18.00", "amount_from": ago(5) });
+    change(&pool, &h, "PATCH", &path, set).await;
+    let edit = json!({ "amount": "21.00" });
+    change(&pool, &h, "PATCH", &path, edit).await;
+    assert_eq!(
+        dues(&one(&pool, &h, &video).await)[1..],
+        [
+            due("paid", "15.49", Some("17.99")),
+            due("unknown", "18.00", None),
+            due("upcoming", "21.00", None)
+        ]
+    );
+
     // The transactions it's paid by can be listed.
     let q = format!("recurring_id={video}&from={}&to={}", ago(59), ago(59));
     assert_eq!(h.totals(&pool, &q).await, h.usd_total(&json!("-15.49")));
@@ -319,10 +334,9 @@ async fn by_period(pool: PgPool) {
             .sum()
     };
     let is = |d: rust_decimal::Decimal, s: &str| assert_eq!(d, s.parse().unwrap());
-    is(sum("expense", "recurring"), "17.99");
-    is(sum("expense", "other"), "100.00");
+    is(sum("expense", "paid"), "17.99");
     is(sum("income", "expected"), "3000.00");
-    is(sum("income", "recurring"), "0");
+    is(sum("income", "paid"), "0");
     let dues = r.body["dues"].as_array().unwrap();
     let salaries: Vec<_> = dues
         .iter()

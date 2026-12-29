@@ -129,8 +129,7 @@ pub fn list() -> Vec<Tool> {
             "What's expected to be paid or received again and again, each with its due dates: what \
              was expected and what was paid. A due date that's `unknown` has passed, but its \
              account has no transactions that recent yet. With `from` and `to`, past or future: \
-             income and expenses by period, `expected`, `recurring` and `other`, all positive, and \
-             the due dates in it.",
+             what was `expected` and `paid` by period, both positive, and the due dates in it.",
         ),
         tool::<SettlementOf>(
             "get_settlement",

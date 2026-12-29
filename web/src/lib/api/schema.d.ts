@@ -900,8 +900,8 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Recurring income and expenses by period, next to all the other: what was
-		 *     expected and paid, and for periods to come, what's expected.
+		 * Recurring income and expenses by period: what was expected and paid, and for
+		 *     periods to come, what's expected.
 		 */
 		get: operations['reports_recurring'];
 		put?: never;
@@ -3388,7 +3388,8 @@ export interface components {
 			amount?: string | null;
 			/**
 			 * Format: date
-			 * @description Today if omitted and the amount changes.
+			 * @description Today if omitted and the amount changes. Due dates before it still
+			 *     expect what they did.
 			 */
 			amount_from?: string | null;
 			/** Format: uuid */
@@ -3420,17 +3421,14 @@ export interface components {
 			/** Format: uuid */
 			transaction_id: string;
 		};
-		/** @description One period's income or expenses, in one commodity. All positive. */
+		/** @description One period's recurring income or expenses, in one commodity. All positive. */
 		RecurringPeriod: {
 			/** Format: uuid */
 			commodity_id: string;
 			/** @description The due dates that count in it, added up. */
 			expected: string;
 			kind: components['schemas']['RecurringKind'];
-			/** @description Every other income or expense. */
-			other: string;
-			/** @description What was paid or received for something recurring. */
-			recurring: string;
+			paid: string;
 			/**
 			 * Format: date
 			 * @description Its first day.

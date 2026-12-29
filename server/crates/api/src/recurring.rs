@@ -289,7 +289,8 @@ pub struct RecurringEdit {
     /// Positive.
     #[schema(value_type = Option<String>)]
     amount: Option<Amount>,
-    /// Today if omitted and the amount changes.
+    /// Today if omitted and the amount changes. Due dates before it still
+    /// expect what they did.
     amount_from: Option<Date>,
     every: Option<u16>,
     unit: Option<RecurringUnit>,
@@ -404,10 +405,15 @@ impl Tracked {
                 amount: Amount::from_decimal(p.amount),
             })
             .collect();
+        let amounts: Vec<(Date, Amount)> = self
+            .row
+            .amounts()
+            .into_iter()
+            .map(|(from, a)| (from, Amount::from_decimal(a)))
+            .collect();
         Ok(Expectation {
             schedule: schedule(&self.row)?,
-            amount: Amount::from_decimal(self.row.amount),
-            amount_from: self.row.amount_from,
+            amounts: &amounts,
             payments: &payments,
             known_to: self.known_to,
         }
@@ -464,8 +470,7 @@ impl Tracked {
             income,
             commodity: r.commodity_id,
             schedule: schedule(r)?,
-            amount: r.amount,
-            amount_from: r.amount_from,
+            amounts: r.amounts(),
             counterparty: r.counterparty_id,
             category: r.category_id,
             purpose: r.purpose_id,
@@ -610,6 +615,8 @@ pub(crate) async fn create_in(
         amount_from: req
             .amount_from
             .unwrap_or(if req.match_past { today } else { req.first_due }),
+        past_amounts: Vec::new(),
+        past_amounts_from: Vec::new(),
         every: i16::try_from(req.every).unwrap_or(i16::MAX),
         unit: req.unit.as_str().to_owned(),
         first_due: req.first_due,
@@ -648,13 +655,13 @@ pub(crate) async fn update_in(
     if let Some(n) = &req.name {
         valid_name(n)?.clone_into(&mut row.name);
     }
-    if let Some(a) = req.amount
-        && a.as_decimal() != row.amount
-    {
-        row.amount = a.as_decimal();
-        row.amount_from = today;
-    }
-    row.amount_from = req.amount_from.unwrap_or(row.amount_from);
+    let amount = req.amount.map_or(row.amount, |a| a.as_decimal());
+    let since = if amount == row.amount {
+        row.amount_from
+    } else {
+        today
+    };
+    row.set_amount(amount, req.amount_from.unwrap_or(since));
     if let Some(e) = req.every {
         row.every = i16::try_from(e).unwrap_or(i16::MAX);
     }

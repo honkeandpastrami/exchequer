@@ -11,6 +11,11 @@ fn monthly(first: Date) -> Schedule {
     }
 }
 
+/// Set once, when it's first due.
+fn set(s: &Schedule) -> [(Date, Amount); 1] {
+    [(s.first, "15.49".parse().unwrap())]
+}
+
 fn paid(date: Date, amount: &str) -> Payment {
     Payment {
         date,
@@ -18,11 +23,15 @@ fn paid(date: Date, amount: &str) -> Payment {
     }
 }
 
-fn expects(schedule: Schedule, payments: &[Payment], known_to: Option<Date>) -> Expectation<'_> {
+fn expects<'a>(
+    schedule: Schedule,
+    amounts: &'a [(Date, Amount)],
+    payments: &'a [Payment],
+    known_to: Option<Date>,
+) -> Expectation<'a> {
     Expectation {
         schedule,
-        amount: "15.49".parse().unwrap(),
-        amount_from: schedule.first,
+        amounts,
         payments,
         known_to,
     }
@@ -104,19 +113,35 @@ fn what_was_last_paid_is_expected_next_until_its_set() {
         paid(date!(2026 - 01 - 01), "15.49"),
         paid(date!(2026 - 02 - 01), "17.99"),
     ];
-    let mut e = expects(s, &payments, None);
     let today = date!(2026 - 02 - 10);
-    let expected = |e: &Expectation| -> Vec<String> {
-        e.dues(today, date!(2026 - 04 - 30))
+    let expected = |payments: &[Payment], later: &[(Date, &str)]| -> Vec<String> {
+        let mut amounts = set(&s).to_vec();
+        amounts.extend(later.iter().map(|(d, a)| (*d, a.parse().unwrap())));
+        expects(s, &amounts, payments, None)
+            .dues(today, date!(2026 - 04 - 30))
             .iter()
             .map(|d| d.expected.to_string())
             .collect()
     };
-    assert_eq!(expected(&e), ["15.49", "15.49", "17.99", "17.99"]);
-    // Set again: from then on.
-    e.amount = "20.00".parse().unwrap();
-    e.amount_from = date!(2026 - 03 - 15);
-    assert_eq!(expected(&e), ["15.49", "15.49", "17.99", "20.00"]);
+    assert_eq!(
+        expected(&payments, &[]),
+        ["15.49", "15.49", "17.99", "17.99"]
+    );
+    // Set again: from then on, whatever is set after that.
+    let march = (date!(2026 - 03 - 15), "20.00");
+    assert_eq!(
+        expected(&payments, &[march]),
+        ["15.49", "15.49", "17.99", "20.00"]
+    );
+    let february = (date!(2026 - 02 - 01), "16.00");
+    assert_eq!(
+        expected(&payments, &[february, march]),
+        ["15.49", "16.00", "17.99", "20.00"]
+    );
+    assert_eq!(
+        expected(&[], &[february, march]),
+        ["15.49", "16.00", "16.00", "20.00"]
+    );
 }
 
 #[test]
@@ -125,7 +150,7 @@ fn its_late_only_once_the_records_go_past_it() {
     let payments = [paid(date!(2026 - 01 - 01), "15.49")];
     let today = date!(2026 - 02 - 20);
     let status = |known: Option<Date>| {
-        let dues = expects(s, &payments, known).dues(today, today);
+        let dues = expects(s, &set(&s), &payments, known).dues(today, today);
         (dues[1].status, standing(&s, &dues, today))
     };
     assert_eq!(status(None), (Status::Unknown, Standing::Current));
@@ -145,10 +170,10 @@ fn a_few_missed_in_a_row_look_ended_and_one_skipped_does_not() {
     let today = date!(2026 - 04 - 20);
     let known = Some(today);
     let one = [paid(date!(2026 - 01 - 01), "15.49")];
-    let dues = expects(s, &one, known).dues(today, today);
+    let dues = expects(s, &set(&s), &one, known).dues(today, today);
     assert_eq!(standing(&s, &dues, today), Standing::LooksEnded);
     let again = [one[0], paid(date!(2026 - 04 - 01), "15.49")];
-    let dues = expects(s, &again, known).dues(today, today);
+    let dues = expects(s, &set(&s), &again, known).dues(today, today);
     assert_eq!(dues[1].status, Status::Skipped);
     assert_eq!(standing(&s, &dues, today), Standing::Current);
 }
@@ -164,8 +189,8 @@ fn it_ends_when_its_last_due_date_is_paid() {
         paid(date!(2026 - 02 - 01), "15.49"),
     ];
     let today = date!(2026 - 02 - 01);
-    let dues = expects(s, &payments, None).dues(today, today);
+    let dues = expects(s, &set(&s), &payments, None).dues(today, today);
     assert_eq!(standing(&s, &dues, today), Standing::Ended);
-    let dues = expects(s, &payments[..1], None).dues(today, today);
+    let dues = expects(s, &set(&s), &payments[..1], None).dues(today, today);
     assert_eq!(standing(&s, &dues, today), Standing::Current);
 }
