@@ -62,6 +62,20 @@ describe('by category', () => {
 		expect(r.total).toBe('980.50');
 	});
 
+	it('tells the recurring part', () => {
+		const r = byCategory(
+			[
+				...rows,
+				row({ bucket: '2026-01-01', category_id: 'food', recurring_id: 'x', amount: '-9.00' })
+			],
+			USD,
+			['2026-01', '2026-02'],
+			true
+		);
+		expect(r.recurring).toEqual(['9.00', '0.00']);
+		expect(r.categories.map((c) => c.recurring)).toEqual(['0.00', '9.00', '0.00']);
+	});
+
 	it('keeps the sign for income', () => {
 		const r = byCategory(rows, USD, ['2026-02'], false);
 		expect(r.total).toBe('-940.50');

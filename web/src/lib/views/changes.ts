@@ -23,6 +23,15 @@ import {
 	openingIssues,
 	type OpeningDraft
 } from './opening-balances';
+import {
+	newRecurring,
+	recurringDraft,
+	recurringEdit,
+	recurringKinds,
+	recurringProblems,
+	scheduleName,
+	type RecurringDraft
+} from './recurring';
 import type { Quantity } from './transactions';
 
 type Body = { set?: Snapshot | null; before?: Snapshot | null; after?: Snapshot | null };
@@ -111,6 +120,21 @@ function fields(entity: Entity, s: Snapshot, ref: Reference): [string, string][]
 					`${formatAmount(x.amount)} USD`
 				])
 			];
+		case 'recurring': {
+			const name = (m: Map<string, { name: string }>, id: unknown) =>
+				id ? (m.get(str(id))?.name ?? '?') : '';
+			return [
+				['Kind', recurringKinds[s.kind as Schemas['RecurringKind']] ?? ''],
+				['Amount', money(s.amount, s.commodity_id, ref)],
+				['Repeats', scheduleName(s as unknown as Schemas['Recurring'])],
+				['First due', dayName(str(s.first_due))],
+				['Ends', s.ends ? dayName(str(s.ends)) : ''],
+				[s.kind === 'income' ? 'From' : 'To', name(ref.counterparties, s.counterparty_id)],
+				['Category', name(ref.categories, s.category_id)],
+				['For', name(ref.parties, s.purpose_id)],
+				['Past payments', s.match_past ? 'Matched' : '']
+			];
+		}
 		default:
 			return [];
 	}
@@ -173,7 +197,8 @@ export function withStaged(ref: Reference, changes: StagedChange[]): Reference {
 		accounts: add(ref.accounts, 'account'),
 		counterparties: add(ref.counterparties, 'counterparty'),
 		categories: add(ref.categories, 'category'),
-		tags: add(ref.tags, 'tag')
+		tags: add(ref.tags, 'tag'),
+		recurring: add(ref.recurring, 'recurring')
 	};
 }
 
@@ -184,6 +209,7 @@ const REFERS: Record<string, keyof Reference> = {
 	purpose_id: 'parties',
 	owner_id: 'parties',
 	party_id: 'parties',
+	recurring_id: 'recurring',
 	commodity_id: 'commodities',
 	base_id: 'commodities',
 	quote_id: 'commodities'
@@ -259,6 +285,7 @@ export type ChangeDraft = {
 	amount: string;
 	reconcile: boolean;
 	stipends: Schemas['Stipend'][];
+	recurring: RecurringDraft;
 };
 
 export function changeDraft(c: StagedChange, usd: string): ChangeDraft {
@@ -282,7 +309,8 @@ export function changeDraft(c: StagedChange, usd: string): ChangeDraft {
 		commodity: str(s.commodity_id) || usd,
 		amount: str(s.amount),
 		reconcile: typeof s.reconcile === 'boolean' ? s.reconcile : list(s.reconciled).length > 0,
-		stipends: list<Schemas['Stipend']>(s.stipends).map((x) => ({ ...x }))
+		stipends: list<Schemas['Stipend']>(s.stipends).map((x) => ({ ...x })),
+		recurring: { ...recurringDraft(s, usd), matchPast: !!s.match_past }
 	};
 }
 
@@ -306,6 +334,8 @@ export function changeProblems(c: StagedChange, d: ChangeDraft, ref: Reference):
 			return d.stipends.flatMap((x) =>
 				amount(`Stipend for ${ref.parties.get(x.party_id)?.name ?? '?'}`, x.amount)
 			);
+		case 'recurring':
+			return recurringProblems(d.recurring);
 		default:
 			return [];
 	}
@@ -363,6 +393,10 @@ export function changeSet(c: StagedChange, d: ChangeDraft): Record<string, unkno
 			return {
 				stipends: d.stipends.map((x) => ({ ...x, amount: cleanQuantity(x.amount) }))
 			};
+		case 'recurring':
+			return creates
+				? newRecurring(d.recurring)
+				: recurringEdit(changeDraft(c, d.commodity).recurring, d.recurring);
 		default:
 			return { name };
 	}

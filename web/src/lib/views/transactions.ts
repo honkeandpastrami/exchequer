@@ -68,6 +68,12 @@ export function categoryNames(splits: Split[], ref: Reference): string[] {
 	return ids.map((id) => ref.categories.get(id)?.name ?? 'Unknown category');
 }
 
+/** Distinct names of the recurring expenses and income the splits pay. */
+export function recurringNames(splits: Pick<Split, 'recurring_id'>[], ref: Reference): string[] {
+	const ids = [...new Set(splits.map((s) => s.recurring_id).filter((id) => id != null))];
+	return ids.map((id) => ref.recurring.get(id)?.name ?? '?');
+}
+
 /**
  * The balance after each transaction, newest first, from what each one moved
  * (`matched` of one account's history). `opening` is the balance per

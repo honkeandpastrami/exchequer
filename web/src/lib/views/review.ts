@@ -60,7 +60,9 @@ function shown(row: Row, label: Schemas['Label']): { value: string | null } | un
 				? row.counterparty_id
 				: label === 'category'
 					? row.category_id
-					: row.purpose_id;
+					: label === 'purpose'
+						? row.purpose_id
+						: row.recurring_id;
 		return { value: v ?? null };
 	}
 	if (st.kind === 'suggested') return { value: st.suggestion.value ?? null };
@@ -80,6 +82,7 @@ export function rowDraft(row: Row, bank: Bank, ref: Reference): RowDraft {
 					quantity: p.amount,
 					category: p.category_id ?? UNSET,
 					purpose: p.purpose_id ?? UNSET,
+					recurring: p.recurring_id ?? '',
 					description: p.description ?? ''
 				})
 			)
@@ -101,7 +104,8 @@ export function rowDraft(row: Row, bank: Bank, ref: Reference): RowDraft {
 			line(row, bank, other, {
 				quantity: whole(row),
 				category: label('category'),
-				purpose: label('purpose')
+				purpose: label('purpose'),
+				recurring: shown(row, 'recurring')?.value ?? ''
 			})
 		]
 	};
@@ -142,6 +146,7 @@ export function rowUpdate(row: Row, after: RowDraft, ref: Reference): Schemas['R
 						: {}),
 				category_id: (p.category && value(s.category)) || null,
 				purpose_id: (p.purpose && value(s.purpose)) || null,
+				recurring_id: (p.purpose && s.recurring) || null,
 				description: s.description.trim() || null
 			};
 		});
@@ -157,6 +162,8 @@ export function rowUpdate(row: Row, after: RowDraft, ref: Reference): Schemas['R
 		Object.assign(out, sideUpdate(other, ref));
 	if (p.category && a.category && a.category !== UNSET) out.category_id = a.category;
 	if (p.purpose && a.purpose && a.purpose !== UNSET) out.purpose_id = a.purpose;
+	// With nothing recurring yet, there was nothing to answer.
+	if (p.purpose && ref.recurring.size) out.recurring_id = a.recurring || null;
 	return out;
 }
 

@@ -23,7 +23,8 @@ const ref: Reference = {
 	]),
 	counterparties: new Map([['grocer', { id: 'grocer', name: 'Grocer' }]]),
 	categories: new Map([['food', { id: 'food', name: 'Food' }]]),
-	tags: new Map()
+	tags: new Map(),
+	recurring: new Map()
 };
 const split = (
 	from: string,

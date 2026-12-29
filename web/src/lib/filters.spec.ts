@@ -49,4 +49,14 @@ describe('filters', () => {
 		expect(body.kinds).toEqual(['expense']);
 		expect(body.text).toBe('rent');
 	});
+	it('keeps what is recurring, and what is not', () => {
+		for (const q of ['recurring=true', 'recurring=false', 'recurring_id=r1&recurring_id=none'])
+			expect(serialize(parse(new URLSearchParams(q)))).toBe(q);
+		expect(parse(new URLSearchParams('recurring=maybe'))).toEqual({});
+		expect(without({ recurring: false }, 'recurring')).toEqual({});
+		expect(queryBody({ recurring_id: ['none', 'r1'] }, () => undefined).recurring_ids).toEqual([
+			null,
+			'r1'
+		]);
+	});
 });

@@ -124,7 +124,8 @@ type Suggestion = Schemas['LabelSuggestion'];
 export const labelNames: Record<Label, string> = {
 	counterparty: 'To',
 	category: 'Category',
-	purpose: 'For'
+	purpose: 'For',
+	recurring: 'Recurring'
 };
 
 export const sourceNames: Record<Schemas['SuggesterKind'], string> = {

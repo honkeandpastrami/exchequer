@@ -12,8 +12,15 @@
 	let {
 		end,
 		span,
+		max,
 		onchange
-	}: { end: string; span: number; onchange: (end: string, span: number) => void } = $props();
+	}: {
+		end: string;
+		span: number;
+		/** The last month it reaches, this one by default. */
+		max?: string;
+		onchange: (end: string, span: number) => void;
+	} = $props();
 
 	const spans = [3, 6, 12, 24, 60];
 	const now = thisMonth();
@@ -25,7 +32,7 @@
 			<DateStepper
 				value={end}
 				granularity="month"
-				max={now}
+				max={max ?? now}
 				by={span}
 				label={rangeName(addMonths(end, 1 - span), end)}
 				widest="Mmm 0000 – Mmm 0000"

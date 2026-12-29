@@ -53,7 +53,8 @@ const ref: Reference = {
 		['cash-shop', { id: 'cash-shop', name: 'Cash' }]
 	]),
 	categories: new Map(),
-	tags: new Map()
+	tags: new Map(),
+	recurring: new Map()
 };
 
 const split = (from: string, to: string, more: Partial<SplitDraft> = {}): SplitDraft => {
@@ -222,6 +223,7 @@ describe('editor request', () => {
 			to: { counterparty_id: 'grocer', commodity_id: 'usd', quantity: '1000.00' },
 			category_id: 'food',
 			purpose_id: 'p-sam',
+			recurring_id: null,
 			settles: null,
 			description: null
 		});
@@ -267,6 +269,7 @@ describe('editor request', () => {
 					to: tx.splits[0].to,
 					category_id: null,
 					purpose_id: null,
+					recurring_id: null,
 					settles: null,
 					description: null
 				}

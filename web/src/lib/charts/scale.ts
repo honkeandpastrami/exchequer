@@ -7,7 +7,13 @@ import Big from 'big.js';
 export type Series = { name: string; values: string[] };
 
 /** One labeled bar; `href` is already resolved. */
-export type Bar = { key: string; label: string; value: string; href?: string };
+export type Bar = {
+	key: string;
+	label: string;
+	value: string;
+	href?: string;
+	/** The part of it drawn darker. */ part?: string;
+};
 
 export type Axis = { lo: Big; hi: Big; ticks: string[] };
 

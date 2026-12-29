@@ -17,6 +17,7 @@
 	import DateField from './dates/DateField.svelte';
 	import Field from './Field.svelte';
 	import OpeningBalances from './OpeningBalances.svelte';
+	import RecurringFields from './RecurringFields.svelte';
 	import RowForm from './RowForm.svelte';
 
 	let {
@@ -47,7 +48,7 @@
 	);
 	const code = (id: string) => ref.commodities.get(id)?.code ?? '?';
 	const party = (id: string) => ref.parties.get(id)?.name ?? '?';
-	const named = $derived(!['price', 'balance_check', 'settlement'].includes(c.entity));
+	const named = $derived(!['price', 'balance_check', 'settlement', 'recurring'].includes(c.entity));
 
 	async function onsave() {
 		tried = true;
@@ -204,6 +205,8 @@
 		<Field label="Reconcile" id="{uid}-reconcile">
 			<input id="{uid}-reconcile" type="checkbox" bind:checked={d.reconcile} />
 		</Field>
+	{:else if c.entity === 'recurring'}
+		<RecurringFields bind:draft={d.recurring} {ref} {creates} />
 	{:else if c.entity === 'settlement'}
 		<p class="month">{monthName(monthOf(c.id))}</p>
 		{#each d.stipends as s, i (s.party_id)}

@@ -10,7 +10,7 @@ import type { Reference } from '../reference';
 
 export type Chip = {
 	/** The filter it removes. */
-	key: ListKey | 'from' | 'to' | 'q' | 'settles' | 'unpriced' | 'import_batch_id';
+	key: ListKey | 'from' | 'to' | 'q' | 'settles' | 'unpriced' | 'recurring' | 'import_batch_id';
 	/** The value of a list it removes. */
 	value?: string;
 	label: string;
@@ -49,6 +49,11 @@ export function chips(f: Filter, ref: Reference, currency = 'USD'): Chip[] {
 			c.tag = true;
 	list('commodity_id', (id) => ref.commodities.get(id)?.code ?? UNKNOWN);
 	list('tag_id', (id) => ref.tags.get(id)?.name ?? UNKNOWN);
+	list('recurring_id', (id) =>
+		id === NONE ? 'Not recurring' : (ref.recurring.get(id)?.name ?? UNKNOWN)
+	);
+	if (f.recurring !== undefined)
+		out.push({ key: 'recurring', label: f.recurring ? 'Recurring' : 'Not recurring' });
 	if (f.settles && f.party_id) {
 		const line = f.line ? `, ${lineKinds[f.line].toLowerCase()}s` : '';
 		out.push({

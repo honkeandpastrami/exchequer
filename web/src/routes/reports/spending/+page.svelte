@@ -12,6 +12,7 @@
 	import OneRow from '#lib/components/OneRow.svelte';
 	import PageHeading from '#lib/components/PageHeading.svelte';
 	import Section from '#lib/components/Section.svelte';
+	import { minus, sum } from '#lib/money.ts';
 	import { lastDay, monthName, monthsBetween } from '#lib/dates.ts';
 	import { NONE, queryBody, transactionsPath, type Filter } from '#lib/filters.ts';
 	import { hashQuery, withParam } from '#lib/query.ts';
@@ -48,7 +49,11 @@
 			reference(),
 			api
 				.POST('/api/v1/query', {
-					body: { ...queryBody(filter, () => undefined), bucket: 'month', group_by: ['category'] }
+					body: {
+						...queryBody(filter, () => undefined),
+						bucket: 'month',
+						group_by: ['category', 'recurring']
+					}
 				})
 				.then(ok)
 		]);
@@ -70,12 +75,16 @@
 	const name = (r: Reference, id: string | null) =>
 		id ? (r.categories.get(id)?.name ?? '?') : 'Uncategorized';
 	/** The transactions behind one figure: a category's (`null`: none), a month's, or both. */
-	const link = (commodity: string | undefined, at: { category?: string | null; month?: string }) =>
+	const link = (
+		commodity: string | undefined,
+		at: { category?: string | null; month?: string; recurring?: boolean }
+	) =>
 		resolve(
 			transactionsPath({
 				...filter,
 				...(commodity ? { commodity_id: [commodity] } : {}),
 				...(at.category !== undefined ? { category_id: [at.category ?? NONE] } : {}),
+				...(at.recurring !== undefined ? { recurring: at.recurring } : {}),
 				...(at.month ? { from: `${at.month}-01`, to: lastDay(at.month) } : {})
 			})
 		);
@@ -119,12 +128,19 @@
 
 	{#if v.totals && v.totals.categories.length}
 		{@const t = v.totals}
+		{@const recurring = sum(t.recurring)}
+		{@const split = d.ref.recurring.size > 0}
 		<section class="card">
 			<h2>Per month</h2>
 			<Chart
 				kind="columns"
 				labels={months.map(monthName)}
-				series={[{ name: kind === 'expense' ? 'Spending' : 'Income', values: t.monthly }]}
+				series={split
+					? [
+							{ name: 'Recurring', values: t.recurring },
+							{ name: 'Other', values: t.monthly.map((m, i) => minus(m, t.recurring[i])) }
+						]
+					: [{ name: kind === 'expense' ? 'Spending' : 'Income', values: t.monthly }]}
 				{code}
 			/>
 		</section>
@@ -132,12 +148,27 @@
 			<h2>
 				Total <a href={link(v.commodity, {})}><Amount value={t.total} {code} /></a>
 			</h2>
+			{#if split}
+				<p class="parts">
+					<span>
+						<span class="swatch"></span>Recurring
+						<a href={link(v.commodity, { recurring: true })}><Amount value={recurring} {code} /></a>
+					</span>
+					<span>
+						<span class="swatch other"></span>Other
+						<a href={link(v.commodity, { recurring: false })}>
+							<Amount value={minus(t.total, recurring)} {code} />
+						</a>
+					</span>
+				</p>
+			{/if}
 			<BarList
 				{code}
 				bars={t.categories.map((c) => ({
 					key: c.category ?? '',
 					label: name(d.ref, c.category),
 					value: c.total,
+					...(split ? { part: c.recurring } : {}),
 					href: link(v.commodity, { category: c.category })
 				}))}
 			/>
@@ -243,6 +274,22 @@
 	.block dd {
 		margin: 0;
 		text-align: right;
+	}
+	.parts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-4);
+		margin: 0 0 var(--space-3);
+	}
+	.swatch {
+		display: inline-block;
+		width: 0.7em;
+		height: 0.7em;
+		margin-right: var(--space-1);
+		background: var(--chart-1);
+	}
+	.swatch.other {
+		background: var(--chart-2);
 	}
 	.table {
 		padding: 0;

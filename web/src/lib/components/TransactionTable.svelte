@@ -14,7 +14,12 @@
 	import type { Filter } from '../filters';
 	import { adjustments } from '../labels';
 	import { reference, type Reference } from '../reference';
-	import { categoryNames, quantities, runningBalances } from '../views/transactions';
+	import {
+		categoryNames,
+		quantities,
+		recurringNames,
+		runningBalances
+	} from '../views/transactions';
 	import Failure from './Failure.svelte';
 	import LegName from './LegName.svelte';
 	import Quantities from './Quantities.svelte';
@@ -193,6 +198,7 @@
 	after: ReturnType<typeof runningBalances>[number] | undefined
 )}
 	{@const categories = categoryNames(tx.splits, r)}
+	{@const recurring = recurringNames(tx.splits, r)}
 	{#snippet description()}
 		<div>{tx.description}</div>
 		{#each tx.tags as t (t)}<span class="tag small">{t}</span>{/each}
@@ -220,6 +226,11 @@
 			{#if categories.length}
 				<dt>{categories.length === 1 ? 'Category' : 'Categories'}</dt>
 				<dd>{categories.join(', ')}</dd>
+				<dd class="aside"></dd>
+			{/if}
+			{#if recurring.length}
+				<dt>Recurring</dt>
+				<dd>{recurring.join(', ')}</dd>
 				<dd class="aside"></dd>
 			{/if}
 			{#if after}

@@ -30,7 +30,8 @@ const ref: Reference = {
 	]),
 	counterparties: new Map(),
 	categories: new Map(),
-	tags: new Map()
+	tags: new Map(),
+	recurring: new Map()
 };
 
 describe('accounts with their owners', () => {

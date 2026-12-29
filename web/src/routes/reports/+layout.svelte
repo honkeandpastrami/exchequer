@@ -8,6 +8,7 @@
 	const tabs = [
 		{ href: resolve('/reports/balances'), label: 'Balance history', route: '/reports/balances' },
 		{ href: resolve('/reports/spending'), label: 'By category', route: '/reports/spending' },
+		{ href: resolve('/reports/recurring'), label: 'Recurring', route: '/reports/recurring' },
 		{ href: resolve('/reports/pool'), label: 'Household pool', route: '/reports/pool' }
 	];
 </script>
