@@ -5,7 +5,7 @@
 use crate::common;
 
 use axum::http::StatusCode;
-use common::household::{H, edge};
+use common::household::{H, statement_of};
 use common::{Response, call};
 use serde_json::json;
 use sqlx::PgPool;
@@ -18,7 +18,7 @@ async fn settlement_is_in_usd(pool: PgPool) {
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body["currency_id"], json!(h.usd));
-    assert_eq!(r.body["edges"].as_array().unwrap().len(), 2);
+    assert_eq!(r.body["parties"].as_array().unwrap().len(), 2);
 
     // Parties have no currency.
     let path = format!("/api/v1/parties/{}", h.household);
@@ -53,7 +53,7 @@ async fn statement_and_implied_stipend(pool: PgPool) {
     let household = json!({ "purpose_id": h.household, "category_id": h.shopping });
     let store = ("counterparty_id", h.store.as_str());
 
-    // June: Alex buys groceries for the Household; Studio gets funding.
+    // June: Alex buys groceries for the Household.
     let r = h
         .tx(
             &pool,
@@ -89,8 +89,7 @@ async fn statement_and_implied_stipend(pool: PgPool) {
         .put_params(
             &pool,
             "2026-06",
-            json!({ "stipends": [{ "party_id": h.alex, "amount": "500.00" }],
-                    "funders": [{ "business_id": h.studio, "funder_id": h.household }] }),
+            json!({ "stipends": [{ "party_id": h.alex, "amount": "500.00" }] }),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -100,8 +99,7 @@ async fn statement_and_implied_stipend(pool: PgPool) {
         .send(&pool, "GET", "/api/v1/settlements/2026-06/statement", None)
         .await
         .body;
-    let alex = edge(&st, &h.alex);
-    assert_eq!(alex["parent_id"], json!(h.household));
+    let alex = statement_of(&st, &h.alex);
     assert_eq!(alex["claims"], "-100.00");
     assert_eq!(alex["stipend"], "500.00");
     assert_eq!(alex["due"], "-600.00");
@@ -141,16 +139,17 @@ async fn statement_and_implied_stipend(pool: PgPool) {
     assert_eq!(months.len(), 3);
     assert!(months[0].get("params_from").is_none());
     assert_eq!(months[2]["params_from"], "2026-06");
-    assert_eq!(edge(&months[2], &h.alex)["stipend"], "500.00");
-    assert!(edge(&months[1], &h.alex).get("lines").is_none());
+    assert_eq!(statement_of(&months[2], &h.alex)["stipend"], "500.00");
+    assert!(statement_of(&months[1], &h.alex).get("lines").is_none());
 
     // Parameters are checked.
     for bad in [
         json!({ "stipends": [{ "party_id": h.studio, "amount": "1" }] }),
         json!({ "stipends": [{ "party_id": h.alex, "amount": "-1" }] }),
         json!({ "stipends": [{ "party_id": h.alex, "amount": "1.001" }] }),
-        json!({ "funders": [{ "business_id": h.alex, "funder_id": h.household }] }),
-        json!({ "funders": [{ "business_id": h.studio, "funder_id": h.studio }] }),
+        json!({ "stipends": [{ "party_id": h.household, "amount": "1" }] }),
+        // The Household funds every business.
+        json!({ "funders": [{ "business_id": h.studio, "funder_id": h.household }] }),
     ] {
         let r = h.put_params(&pool, "2026-07", bad.clone()).await;
         assert_eq!(
@@ -195,7 +194,7 @@ async fn settles_and_investment_proceeds(pool: PgPool) {
         .send(&pool, "GET", "/api/v1/settlements/2026-03/statement", None)
         .await
         .body;
-    assert_eq!(edge(&st, &h.alex)["paid"], "-70.00");
+    assert_eq!(statement_of(&st, &h.alex)["paid"], "-70.00");
 
     // Money out of Alex's brokerage into Alex's account is Household income
     // Alex holds: a claim like any other.
@@ -212,7 +211,7 @@ async fn settles_and_investment_proceeds(pool: PgPool) {
         .send(&pool, "GET", "/api/v1/settlements/2026-05/statement", None)
         .await
         .body;
-    let alex = edge(&st, &h.alex);
+    let alex = statement_of(&st, &h.alex);
     assert!(alex.get("in_transit").is_none() && alex.get("to_settle").is_none());
     assert_eq!(alex["claims"], "1000.00");
     // The Household's 70 owed nothing, so Alex owes it back too.
@@ -224,7 +223,7 @@ async fn july_alex(h: &H, pool: &PgPool) -> serde_json::Value {
         .send(pool, "GET", "/api/v1/settlements/2026-07/statement", None)
         .await
         .body;
-    edge(&st, &h.alex).clone()
+    statement_of(&st, &h.alex).clone()
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
@@ -248,8 +247,7 @@ async fn corrections_carry_forward(pool: PgPool) {
     h.put_params(
         &pool,
         "2026-06",
-        json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }],
-                "funders": [{ "business_id": h.studio, "funder_id": h.household }] }),
+        json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }] }),
     )
     .await;
     assert_eq!(
@@ -304,28 +302,19 @@ async fn close_and_reopen(pool: PgPool) {
         { "from": h.leg(h.acct(&h.alex_credit), "81.00"), "to": h.leg(store, "81.00"),
           "purpose_id": h.alex, "category_id": h.shopping }] });
 
-    // Closing needs every person's stipend and every business's funder.
-    let r = h.post_month(&pool, "2026-06", "close").await;
-    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
-    h.put_params(
-        &pool,
-        "2026-06",
-        json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }] }),
-    )
-    .await;
+    // Closing needs every person's stipend.
     let r = h.post_month(&pool, "2026-06", "close").await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert!(
         r.body["detail"]
             .as_str()
             .unwrap()
-            .contains("funder for Studio")
+            .contains("stipend for Alex")
     );
     h.put_params(
         &pool,
         "2026-06",
-        json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }],
-                "funders": [{ "business_id": h.studio, "funder_id": h.household }] }),
+        json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }] }),
     )
     .await;
     let r = h.post_month(&pool, "2026-06", "close").await;

@@ -205,8 +205,7 @@ async fn what_refuses_an_opening_balance(pool: PgPool) {
     delete(&h, &pool, &path).await;
 
     // A closed month: neither out of it nor into it.
-    let params = json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }],
-                         "funders": [{ "business_id": h.studio, "funder_id": h.household }] });
+    let params = json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }] });
     for month in ["2026-01", "2026-02"] {
         let r = h.put_params(&pool, month, params.clone()).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.body);

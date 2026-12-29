@@ -4237,7 +4237,7 @@
         "tags": [
           "settlements"
         ],
-        "summary": "Statements for a range of months, without their lines: the history used\nto check migrated data (each edge's `implied_stipend`).",
+        "summary": "Statements for a range of months, without their lines: the history used\nto check migrated data (each party's `implied_stipend`).",
         "operationId": "settlements_history",
         "parameters": [
           {
@@ -4355,7 +4355,7 @@
         "tags": [
           "settlements"
         ],
-        "summary": "Set a month's stipends and funders. `If-Match` is the ETag from GET\n(`\"0\"` for a month never set).",
+        "summary": "Set a month's stipends. `If-Match` is the ETag from GET\n(`\"0\"` for a month never set).",
         "operationId": "settlements_put",
         "parameters": [
           {
@@ -4458,7 +4458,7 @@
         "tags": [
           "settlements"
         ],
-        "summary": "Close a month: edits to transactions dated in it are refused until it's\nreopened. Needs every person's stipend and every business's funder set\nfor the month itself.",
+        "summary": "Close a month: edits to transactions dated in it are refused until it's\nreopened. Needs every person's stipend set for the month itself.",
         "operationId": "settlements_close",
         "parameters": [
           {
@@ -4624,7 +4624,7 @@
         "tags": [
           "settlements"
         ],
-        "summary": "The month's statement: each edge's claims, stipend, due, paid,\noutstanding and lines. Always computed from current data.",
+        "summary": "The month's statement: each party's claims, stipend, due, paid,\noutstanding and lines. Always computed from current data.",
         "operationId": "settlements_statement",
         "parameters": [
           {
@@ -6449,7 +6449,7 @@
           {
             "name": "party_id",
             "in": "query",
-            "description": "With `settles`: the party whose statement it is (the child of its\nedge).",
+            "description": "With `settles`: the party whose statement it is.",
             "required": false,
             "schema": {
               "type": "string",
@@ -8796,68 +8796,6 @@
           }
         }
       },
-      "Edge": {
-        "type": "object",
-        "description": "One edge of the settlement tree (a child and its parent) for one month.\nPositive amounts go from the child to the parent.",
-        "required": [
-          "child_id",
-          "parent_id",
-          "claims",
-          "stipend",
-          "due",
-          "paid",
-          "carried",
-          "outstanding",
-          "implied_stipend"
-        ],
-        "properties": {
-          "carried": {
-            "type": "string",
-            "description": "`outstanding` at the end of the previous month: past differences,\nincluding corrections to closed months, carried into this one."
-          },
-          "child_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "claims": {
-            "type": "string",
-            "description": "Regular claims across the edge this month."
-          },
-          "due": {
-            "type": "string",
-            "description": "`claims − stipend`."
-          },
-          "implied_stipend": {
-            "type": "string",
-            "description": "`claims − paid`: the stipend that would explain the payments made."
-          },
-          "lines": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/Line"
-            }
-          },
-          "outstanding": {
-            "type": "string",
-            "description": "`carried + due − paid`: everything up to the end of this month, the\ntransfer to make (positive: the child pays)."
-          },
-          "paid": {
-            "type": "string",
-            "description": "Regular payments that settle this month."
-          },
-          "parent_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "stipend": {
-            "type": "string",
-            "description": "What the parent owes the child as stipends this month."
-          }
-        }
-      },
       "EditAction": {
         "type": "string",
         "description": "What to do to a change.",
@@ -8967,25 +8905,6 @@
           },
           "credential": {
             "description": "The browser's `PublicKeyCredential`, as JSON (binary fields base64url)."
-          }
-        },
-        "additionalProperties": false
-      },
-      "Funder": {
-        "type": "object",
-        "description": "Who funds a business for the month: the household or a person.",
-        "required": [
-          "business_id",
-          "funder_id"
-        ],
-        "properties": {
-          "business_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "funder_id": {
-            "type": "string",
-            "format": "uuid"
           }
         },
         "additionalProperties": false
@@ -9493,7 +9412,7 @@
             }
           }
         ],
-        "description": "An item on an edge. Positive amounts go from the child to the parent."
+        "description": "An item on a party's statement. Positive amounts go from the party to the\nhousehold."
       },
       "LineKind": {
         "type": "string",
@@ -11085,6 +11004,63 @@
           "business"
         ]
       },
+      "PartyStatement": {
+        "type": "object",
+        "description": "One party's month with the household. Every party settles with the\nhousehold only: what it paid for another, the household owes it, and the\nother owes the household. Positive amounts go from the party to the\nhousehold.",
+        "required": [
+          "party_id",
+          "claims",
+          "stipend",
+          "due",
+          "paid",
+          "carried",
+          "outstanding",
+          "implied_stipend"
+        ],
+        "properties": {
+          "carried": {
+            "type": "string",
+            "description": "`outstanding` at the end of the previous month: past differences,\nincluding corrections to closed months, carried into this one."
+          },
+          "claims": {
+            "type": "string",
+            "description": "Regular claims this month."
+          },
+          "due": {
+            "type": "string",
+            "description": "`claims − stipend`."
+          },
+          "implied_stipend": {
+            "type": "string",
+            "description": "`claims − paid`: the stipend that would explain the payments made."
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            }
+          },
+          "outstanding": {
+            "type": "string",
+            "description": "`carried + due − paid`: everything up to the end of this month, the\ntransfer to make (positive: the party pays)."
+          },
+          "paid": {
+            "type": "string",
+            "description": "Regular payments that settle this month."
+          },
+          "party_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stipend": {
+            "type": "string",
+            "description": "What the household owes the party as a stipend this month."
+          }
+        }
+      },
       "PartyUpdate": {
         "type": "object",
         "properties": {
@@ -12192,8 +12168,7 @@
         "required": [
           "month",
           "closed",
-          "stipends",
-          "funders"
+          "stipends"
         ],
         "properties": {
           "closed": {
@@ -12205,12 +12180,6 @@
               "null"
             ],
             "format": "date-time"
-          },
-          "funders": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Funder"
-            }
           },
           "month": {
             "type": "string",
@@ -12234,13 +12203,6 @@
       "SettlementParams": {
         "type": "object",
         "properties": {
-          "funders": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Funder"
-            },
-            "description": "Businesses left out are funded by the household."
-          },
           "stipends": {
             "type": "array",
             "items": {
@@ -12797,7 +12759,7 @@
           "month",
           "closed",
           "currency_id",
-          "edges",
+          "parties",
           "unpriced",
           "fetching"
         ],
@@ -12808,12 +12770,6 @@
           "currency_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "edges": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Edge"
-            }
           },
           "fetching": {
             "type": "boolean",
@@ -12828,6 +12784,13 @@
               "string",
               "null"
             ]
+          },
+          "parties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartyStatement"
+            },
+            "description": "Every party but the household."
           },
           "unpriced": {
             "type": "array",
@@ -13193,7 +13156,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "With `settles`: the party whose statement it is (the child of its\nedge)."
+            "description": "With `settles`: the party whose statement it is."
           },
           "purpose_id": {
             "type": "array",

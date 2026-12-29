@@ -297,9 +297,9 @@ async fn household_pool(
         .statement(month.previous())
         .map_err(|_| Problem::internal())?;
     let prior: BTreeMap<Uuid, Amount> = before
-        .edges
+        .parties
         .iter()
-        .map(|e| (*e.child.as_uuid(), e.outstanding))
+        .map(|e| (*e.party.as_uuid(), e.outstanding))
         .collect();
     let kinds: BTreeMap<Uuid, String> = store::parties::all(&mut *db)
         .await?
@@ -308,8 +308,8 @@ async fn household_pool(
         .collect();
     let mut stipends = Vec::new();
     let mut business_funding = Vec::new();
-    for e in &now.edges {
-        let id = *e.child.as_uuid();
+    for e in &now.parties {
+        let id = *e.party.as_uuid();
         match kinds.get(&id).map(String::as_str) {
             Some("person") => stipends.push(PartyAmount {
                 party_id: id,

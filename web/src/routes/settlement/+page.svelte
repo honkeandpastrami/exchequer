@@ -15,7 +15,7 @@
 	import { hashQuery } from '#lib/query.ts';
 	import { reference } from '#lib/reference.ts';
 	import { SETTLEMENT_CODE } from '#lib/settlement-currency.ts';
-	import { byEdge, type EdgeHistory } from '#lib/views/settlement.ts';
+	import { byParty, type PartyHistory } from '#lib/views/settlement.ts';
 
 	const current = thisMonth();
 	let year = $derived(hashQuery(page.url).get('year') ?? current.slice(0, 4));
@@ -29,7 +29,7 @@
 				.then(ok)
 				.then(fetched)
 		]);
-		return { ref, edges: byEdge(history, ref.parties), unpriced: history.unpriced, to };
+		return { ref, parties: byParty(history, ref.parties), unpriced: history.unpriced, to };
 	}
 
 	const data = latest(
@@ -68,11 +68,11 @@
 
 {#if data.value}
 	{@const d = data.value}
-	{#each d.edges as e (e.key)}
-		<Section label="{e.child?.name ?? '?'} → {e.parent?.name ?? '?'}" tag="section">
+	{#each d.parties as p (p.id)}
+		<Section label={p.party?.name ?? '?'} tag="section">
 			{#snippet children(look)}
 				<div class="card">
-					<h2>{e.child?.name ?? '?'} → {e.parent?.name ?? '?'}</h2>
+					<h2>{p.party?.name ?? '?'}</h2>
 					{#if look === 'wide'}
 						<table>
 							<thead>
@@ -83,7 +83,7 @@
 								</tr>
 							</thead>
 							<tbody>
-								{#each e.months as m (m.month)}
+								{#each p.months as m (m.month)}
 									<tr>
 										<td>
 											<a href={resolve('/settlement/[month]', { month: m.month })}>
@@ -99,7 +99,7 @@
 							</tbody>
 						</table>
 					{:else}
-						{#each e.months as m (m.month)}
+						{#each p.months as m (m.month)}
 							<div class="month">
 								<h3>
 									<a href={resolve('/settlement/[month]', { month: m.month })}>
@@ -120,7 +120,7 @@
 			{/snippet}
 		</Section>
 	{:else}
-		<p class="muted">No settlement edges in {year}.</p>
+		<p class="muted">No settlement in {year}.</p>
 	{/each}
 	{#if d.unpriced.length}
 		<p>
@@ -132,16 +132,16 @@
 {/if}
 
 {#snippet figure(
-	m: EdgeHistory['months'][number],
+	m: PartyHistory['months'][number],
 	key: (typeof columns)[number][0],
 	line: 'claim' | 'payment' | null
 )}
 	{#if line}
-		<a href={resolve(transactionsPath({ settles: m.month, party_id: m.edge.child_id, line }))}>
-			<Amount value={m.edge[key]} />
+		<a href={resolve(transactionsPath({ settles: m.month, party_id: m.statement.party_id, line }))}>
+			<Amount value={m.statement[key]} />
 		</a>
 	{:else}
-		<Amount value={m.edge[key]} />
+		<Amount value={m.statement[key]} />
 	{/if}
 {/snippet}
 

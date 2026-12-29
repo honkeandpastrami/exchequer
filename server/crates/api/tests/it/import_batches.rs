@@ -212,8 +212,7 @@ async fn a_migration_batch_is_found_and_undone_together(pool: PgPool) {
     h.put_params(
         &pool,
         "2026-05",
-        json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }],
-                "funders": [{ "business_id": h.studio, "funder_id": h.household }] }),
+        json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }] }),
     )
     .await;
     assert_eq!(

@@ -42,7 +42,7 @@ pub enum Entity {
     Tag,
     Transaction,
     BalanceCheck,
-    /// A month's stipends and funders. Its ID is the month:
+    /// A month's stipends. Its ID is the month:
     /// `00000000-0000-0000-0000-000000202606` for June 2026.
     Settlement,
 }
@@ -95,7 +95,7 @@ impl Entity {
                 "external_refs",
                 "splits",
             ],
-            Self::Settlement => &["stipends", "funders"],
+            Self::Settlement => &["stipends"],
             _ => &[],
         }
     }
@@ -971,10 +971,13 @@ pub(crate) async fn unchanged(
     let Ok(entity) = Entity::parse(&e.entity) else {
         return Ok(());
     };
-    // An account's numbers go with it.
+    // An account's numbers go with it. A month had funders once.
     let strip = |mut v: Value| {
         if let Some(o) = v.as_object_mut() {
             o.remove("numbers");
+            if entity == Entity::Settlement {
+                o.remove("funders");
+            }
         }
         v
     };

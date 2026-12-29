@@ -118,7 +118,7 @@ describe('staged changes', () => {
 	it('names a settlement by its month', () => {
 		const id = '00000000-0000-0000-0000-000000202606';
 		expect(monthOf(id)).toBe('2026-06');
-		const stipends = (amount: string) => ({ stipends: [{ party_id: 'sam', amount }], funders: [] });
+		const stipends = (amount: string) => ({ stipends: [{ party_id: 'sam', amount }] });
 		const c = change({
 			entity: 'settlement',
 			id,

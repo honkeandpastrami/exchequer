@@ -293,6 +293,30 @@ async fn undo_never_loses_a_later_change(pool: PgPool) {
     );
 }
 
+/// A set committed while months had funders can still be undone.
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_month_with_funders_is_undone(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let set = Set::new(&pool, &h).await;
+    let stipends = json!({ "stipends": [{ "party_id": h.alex, "amount": "100.00" }] });
+    let month = "00000000-0000-0000-0000-000000202603";
+    set.edit(json!([update("settlement", month, &stipends)]))
+        .await;
+    assert_eq!(set.commit().await.status, StatusCode::OK);
+    sqlx::query("UPDATE audit_log SET after = after || $1 WHERE entity = 'settlement'")
+        .bind(json!({ "funders": [{ "business_id": h.studio, "funder_id": h.alex }] }))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let ops = h.send(&pool, "GET", "/api/v1/history", None).await.body;
+    let undo = format!("/api/v1/history/{}/undo", ops["items"][0]["id"]);
+    let r = h.send(&pool, "POST", &undo, None).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let path = "/api/v1/settlements/2026-03";
+    let now = h.send(&pool, "GET", path, None).await.body;
+    assert_eq!(now["stipends"], json!([]));
+}
+
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn what_changed_since_is_seen_before_committing(pool: PgPool) {
     let h = H::new(&pool).await;

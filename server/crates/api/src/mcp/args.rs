@@ -381,8 +381,6 @@ pub struct SettlementChange {
     pub month: String,
     /// The whole list: what the household owes each person for the month.
     pub stipends: Option<Vec<StipendOf>>,
-    /// The whole list. The household funds the businesses left out.
-    pub funders: Option<Vec<FunderOf>>,
     /// Takes what the set does to the month back out of the set.
     #[serde(default)]
     pub discard: bool,
@@ -394,13 +392,6 @@ pub struct StipendOf {
     pub party: String,
     /// In USD, a decimal string.
     pub amount: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct FunderOf {
-    pub business: String,
-    pub funder: String,
 }
 
 /// Which account a statement of the file is for. Its rows are matched and

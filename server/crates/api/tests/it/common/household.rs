@@ -197,11 +197,11 @@ pub fn query_string(filter: &Value) -> String {
     out.join("&")
 }
 
-pub fn edge<'a>(statement: &'a Value, child: &str) -> &'a Value {
-    statement["edges"]
+pub fn statement_of<'a>(statement: &'a Value, party: &str) -> &'a Value {
+    statement["parties"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|e| e["child_id"] == child)
+        .find(|e| e["party_id"] == party)
         .unwrap()
 }

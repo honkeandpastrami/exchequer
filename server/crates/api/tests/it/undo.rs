@@ -291,8 +291,7 @@ async fn a_closed_month_stays_closed(pool: PgPool) {
     h.put_params(
         &pool,
         "2026-03",
-        json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }],
-                "funders": [{ "business_id": h.studio, "funder_id": h.household }] }),
+        json!({ "stipends": [{ "party_id": h.alex, "amount": "0" }] }),
     )
     .await;
     assert_eq!(

@@ -27,24 +27,22 @@ const settlement = (more: Partial<Schemas['Settlement']> = {}): Schemas['Settlem
 	month: '2026-03',
 	closed: false,
 	stipends: [],
-	funders: [],
 	...more
 });
 
 describe('settlement parameters', () => {
-	it('starts from what is in force, households funding by default', () => {
+	it('starts from what is in force', () => {
 		const s = settlement({
 			params_from: '2026-01',
 			stipends: [{ party_id: 'alex', amount: '650.00' }]
 		});
 		expect(draftFrom(s, ref)).toEqual({
-			stipends: { alex: '650.00', sam: '' },
-			funders: { studio: 'home' }
+			stipends: { alex: '650.00', sam: '' }
 		});
 	});
 
 	it('asks for every stipend and checks the amounts', () => {
-		const d = { stipends: { alex: '1,000.5', sam: '' }, funders: { studio: 'home' } };
+		const d = { stipends: { alex: '1,000.5', sam: '' } };
 		expect(paramProblems(d, ref)).toEqual(['Stipend for SAM is missing (0 is fine).']);
 		d.stipends.sam = '-3';
 		expect(paramProblems(d, ref)).toEqual(['Stipend for SAM: "-3" isn\'t an amount.']);
@@ -56,14 +54,13 @@ describe('settlement parameters', () => {
 			stipends: [
 				{ party_id: 'alex', amount: '1000.5' },
 				{ party_id: 'sam', amount: '0' }
-			],
-			funders: [{ business_id: 'studio', funder_id: 'home' }]
+			]
 		});
 	});
 
 	it('needs the USD commodity', () => {
 		const noUsd = { ...ref, commodities: new Map() };
-		expect(paramProblems({ stipends: {}, funders: {} }, noUsd)).toHaveLength(1);
+		expect(paramProblems({ stipends: {} }, noUsd)).toHaveLength(1);
 	});
 
 	it('treats carried-forward parameters as not saved for the month', () => {
@@ -71,8 +68,7 @@ describe('settlement parameters', () => {
 			stipends: [
 				{ party_id: 'alex', amount: '650.00' },
 				{ party_id: 'sam', amount: '0.00' }
-			],
-			funders: [{ business_id: 'studio', funder_id: 'sam' }]
+			]
 		};
 		const carried = settlement({ params_from: '2026-01', ...stored });
 		expect(unsaved(draftFrom(carried, ref), carried, ref)).toBe(true);
@@ -82,7 +78,7 @@ describe('settlement parameters', () => {
 		expect(unsaved(d, own, ref)).toBe(false);
 		d.stipends.alex = '650';
 		expect(unsaved(d, own, ref)).toBe(false);
-		d.funders.studio = 'home';
+		d.stipends.alex = '651';
 		expect(unsaved(d, own, ref)).toBe(true);
 	});
 });

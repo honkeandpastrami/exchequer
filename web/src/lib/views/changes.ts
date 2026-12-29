@@ -109,10 +109,6 @@ function fields(entity: Entity, s: Snapshot, ref: Reference): [string, string][]
 				...list<Schemas['Stipend']>(s.stipends).map((x): [string, string] => [
 					`Stipend for ${party(x.party_id)}`,
 					`${formatAmount(x.amount)} USD`
-				]),
-				...list<Schemas['Funder']>(s.funders).map((x): [string, string] => [
-					`Funder of ${party(x.business_id)}`,
-					party(x.funder_id)
 				])
 			];
 		default:
@@ -188,8 +184,6 @@ const REFERS: Record<string, keyof Reference> = {
 	purpose_id: 'parties',
 	owner_id: 'parties',
 	party_id: 'parties',
-	business_id: 'parties',
-	funder_id: 'parties',
 	commodity_id: 'commodities',
 	base_id: 'commodities',
 	quote_id: 'commodities'
@@ -265,7 +259,6 @@ export type ChangeDraft = {
 	amount: string;
 	reconcile: boolean;
 	stipends: Schemas['Stipend'][];
-	funders: Schemas['Funder'][];
 };
 
 export function changeDraft(c: StagedChange, usd: string): ChangeDraft {
@@ -289,8 +282,7 @@ export function changeDraft(c: StagedChange, usd: string): ChangeDraft {
 		commodity: str(s.commodity_id) || usd,
 		amount: str(s.amount),
 		reconcile: typeof s.reconcile === 'boolean' ? s.reconcile : list(s.reconciled).length > 0,
-		stipends: list<Schemas['Stipend']>(s.stipends).map((x) => ({ ...x })),
-		funders: list<Schemas['Funder']>(s.funders).map((x) => ({ ...x }))
+		stipends: list<Schemas['Stipend']>(s.stipends).map((x) => ({ ...x }))
 	};
 }
 
@@ -369,8 +361,7 @@ export function changeSet(c: StagedChange, d: ChangeDraft): Record<string, unkno
 				: { reconcile: d.reconcile };
 		case 'settlement':
 			return {
-				stipends: d.stipends.map((x) => ({ ...x, amount: cleanQuantity(x.amount) })),
-				funders: d.funders
+				stipends: d.stipends.map((x) => ({ ...x, amount: cleanQuantity(x.amount) }))
 			};
 		default:
 			return { name };

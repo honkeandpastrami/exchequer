@@ -39,8 +39,8 @@ The kind is derived from the two sides, never stored:
 
 ## Who owes whom
 
-Parties form a tree. Each person settles with the Household. Each business settles with its
-**funder**, the Household or a person, set per month.
+Every party, person or business, settles with the Household, never with another party. The
+Household funds every business.
 
 Amounts are in USD, at the last known price on the transaction's date. A split with no price
 is listed and left out.
@@ -53,16 +53,15 @@ is listed and left out.
 | Transfer between liquid accounts of different owners | None: it's a **settlement payment**, and pays claims |
 | Anything else | None |
 
-A claim counts on every edge of the tree between the two parties. If Sam pays for something
-for Studio, and the Household funds Studio, then Studio owes the Household and the Household
-owes Sam.
+Between two parties, a claim or a payment counts once for each, with the Household. If Sam
+pays for something for Studio, then Studio owes the Household and the Household owes Sam.
 
 ## The monthly statement
 
-For each edge, between a child and its parent, in month M:
+For each party, in month M:
 
 ```
-due         = claims in M              (above 0: the child pays the parent)
+due         = claims in M              (above 0: the party pays the Household)
 paid        = settlement payments for M
 carried     = outstanding at the end of M − 1
 outstanding = carried + due − paid
@@ -71,5 +70,5 @@ outstanding = carried + due − paid
 - A payment settles the month before the one it's made in, unless its split names another.
 - A business needn't settle to zero: what's outstanding is its net funding.
 - Closing a month refuses edits to it, against accidents. It can always be reopened.
-- Closing freezes no amounts. A later fix to a closed month changes what's carried into the
-  months after it.
+- Closing freezes no amounts: these rules apply to closed months too, and a later fix to one
+  changes what's carried into the months after it.
