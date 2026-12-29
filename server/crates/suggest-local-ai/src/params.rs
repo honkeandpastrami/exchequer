@@ -2,6 +2,8 @@
 //! their circumstances weigh, and its calibration. Changing one changes
 //! what the method suggests: it's then a new version of it.
 
+use time::Duration;
+
 /// Neighbors that vote.
 pub const K: usize = 15;
 /// Less similar texts don't count as neighbors.
@@ -38,3 +40,24 @@ pub const CALIBRATION_STATEMENT_ROWS: usize = 20;
 /// Without calibration data, a score's confidence is the score times this,
 /// per mille: well below confident.
 pub const UNCALIBRATED: f32 = 500.0;
+
+/// Recurring: the farthest from its due date a payment is suggested as its.
+pub const WINDOW_DAYS: i64 = 30;
+/// Fewer matches than this say nothing about how good guesses are.
+pub const CALIBRATION_MATCHES: usize = 20;
+/// Without calibration, a perfect score's confidence, per mille: short of
+/// confident.
+pub const UNCALIBRATED_MATCH: f32 = 890.0;
+/// Below this score a payment isn't it: no later level is asked.
+pub const WORTH_ASKING: f32 = 0.25;
+/// How far a payment can be from the last one's amount and still be a price
+/// change, when others compete for the due date.
+pub const NEAR_AMOUNT: f32 = 0.35;
+/// The same, when it's the only one around.
+pub const ONLY_AMOUNT: f32 = 0.7;
+/// The matches guesses are measured on: the last year's.
+pub const CALIBRATION: Duration = Duration::days(365);
+/// How many intervals back a payment can still say which due dates are paid.
+pub const NEARBY: i64 = 6;
+/// The payments a new one is compared with: the last ones.
+pub const RECENT: usize = 12;

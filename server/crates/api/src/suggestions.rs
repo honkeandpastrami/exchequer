@@ -2,23 +2,46 @@
 //! The levels are suggesters ([`suggest::Suggester`]), in order: the
 //! configured local method, trained on the ledger as it is and kept until
 //! the ledger changes, then remote AI if configured, shown the local
-//! method's evidence.
+//! method's evidence. Which recurring expense or income a row pays is a
+//! question of its own ([`Matcher`]), and its answer helps with the rest.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use sqlx::PgConnection;
-use store::imports::{AccountSuggestion, RowRow, StatementRow, SuggestionRow};
+use store::imports::{AccountSuggestion, RowRow, StagedSplit, StatementRow, SuggestionRow};
 use suggest::{
-    Candidate, Facts, History, Label, Method, Row, Statement, StatementKind, Suggester, Value,
-    stack,
+    CERTAIN, CONFIDENT, Candidate, Facts, Guess, History, Identity, Kind, Label, Method, Row,
+    Statement, StatementKind, Suggester, Value, stack,
 };
+use suggest_local_ai::recurring::{Matcher, Paid};
+use suggest_remote_ai::Due;
+use time::Date;
 use uuid::Uuid;
 
 use crate::problem::Problem;
+use crate::recurring;
 
 /// A trained suggester, and what it was trained on (the method's ID and
 /// the history's snapshot).
 type Trained = Option<(String, Arc<dyn Suggester>)>;
+
+/// The least sure an item is suggested: short of it, a row pays nothing
+/// recurring.
+const LIKELY: u16 = 500;
+
+/// The levels, ready to suggest.
+#[derive(Default)]
+pub(crate) struct Levels {
+    /// For every label but `recurring`, in order.
+    stack: Vec<Arc<dyn Suggester>>,
+    /// What's recurring, and what paid it; `None` if there's nothing.
+    recurring: Option<Arc<Matcher>>,
+    /// Whether the matcher's own guesses count: with local AI off, it only
+    /// says what remote AI is asked about.
+    local: bool,
+    remote: Option<Arc<suggest_remote_ai::Level>>,
+}
 
 /// The suggestion stack's configuration, and the trained local method.
 #[derive(Clone)]
@@ -62,11 +85,11 @@ impl Suggestions {
     }
 
     /// The levels, in order, trained on the ledger as it is now.
-    pub(crate) async fn levels(
-        &self,
-        db: &mut PgConnection,
-    ) -> Result<Vec<Arc<dyn Suggester>>, Problem> {
-        let mut levels: Vec<Arc<dyn Suggester>> = Vec::new();
+    pub(crate) async fn levels(&self, db: &mut PgConnection) -> Result<Levels, Problem> {
+        let mut levels = Levels {
+            local: self.local.is_some(),
+            ..Levels::default()
+        };
         if self.local.is_none() && self.remote.is_none() {
             return Ok(levels);
         }
@@ -91,7 +114,7 @@ impl Suggestions {
             })
             .await
             .map_err(|_| Problem::internal())?;
-            levels.push(model.clone());
+            levels.stack.push(model.clone());
             local = Some(model);
         }
         if let Some(r) = self.remote.clone() {
@@ -99,10 +122,34 @@ impl Suggestions {
             let level = tokio::task::spawn_blocking(move || r.level(&history, &catalog, local))
                 .await
                 .map_err(|_| Problem::internal())?;
-            levels.push(Arc::new(level));
+            let level = Arc::new(level);
+            levels.stack.push(level.clone());
+            levels.remote = Some(level);
         }
+        levels.recurring = matcher(db).await?;
         Ok(levels)
     }
+}
+
+/// The recurring matcher, going by the ledger as it is now.
+async fn matcher(db: &mut PgConnection) -> Result<Option<Arc<Matcher>>, Problem> {
+    let tracked = recurring::tracked(&mut *db, None).await?;
+    if tracked.is_empty() {
+        return Ok(None);
+    }
+    let names = recurring::names(&mut *db).await?;
+    let items: Vec<_> = tracked
+        .iter()
+        .map(|t| t.item(&names))
+        .collect::<Result<_, _>>()?;
+    let others: Vec<Paid> = store::recurring::loose(&mut *db)
+        .await?
+        .iter()
+        .map(recurring::paid)
+        .collect();
+    tokio::task::spawn_blocking(move || Some(Arc::new(Matcher::train(items, &others))))
+        .await
+        .map_err(|_| Problem::internal())
 }
 
 /// Your accounts, as suggesters see them.
@@ -172,8 +219,7 @@ pub(crate) async fn catalog(db: &mut PgConnection) -> Result<suggest_remote_ai::
 }
 
 /// The suggester's ID, recorded the first time it's seen.
-async fn suggester_id(db: &mut PgConnection, s: &dyn Suggester) -> Result<Uuid, Problem> {
-    let i = s.identity();
+async fn suggester_id(db: &mut PgConnection, i: &Identity) -> Result<Uuid, Problem> {
     Ok(store::imports::suggester(db, i.kind.as_str(), &i.name, &i.version, &i.details).await?)
 }
 
@@ -255,7 +301,7 @@ fn per_mille(c: u16) -> i16 {
 /// what was suggested before.
 pub(crate) async fn account(
     db: &mut PgConnection,
-    levels: &[Arc<dyn Suggester>],
+    levels: &Levels,
     import_id: Uuid,
     file_name: Option<&str>,
     s: &StatementRow,
@@ -277,7 +323,7 @@ pub(crate) async fn account(
         }),
         rows: rows.iter().map(|r| row(r, None, Vec::new())).collect(),
     };
-    let owned = levels.to_vec();
+    let owned = levels.stack.clone();
     let pick = tokio::task::spawn_blocking(move || {
         let refs: Vec<&dyn Suggester> = owned.iter().map(AsRef::as_ref).collect();
         stack::account(&refs, &statement)
@@ -287,7 +333,7 @@ pub(crate) async fn account(
     let suggestion = match pick {
         Some(p) => Some(AccountSuggestion {
             account_id: p.guess.value,
-            suggester_id: suggester_id(db, levels[p.level].as_ref()).await?,
+            suggester_id: suggester_id(db, levels.stack[p.level].identity()).await?,
             confidence: per_mille(p.guess.confidence),
             reason: p.guess.reason,
         }),
@@ -304,7 +350,7 @@ pub(crate) async fn account(
 /// if a suggestion changed.
 pub(crate) async fn labels(
     db: &mut PgConnection,
-    levels: &[Arc<dyn Suggester>],
+    levels: &Levels,
     import_id: Uuid,
     statement: i16,
     keep: bool,
@@ -319,17 +365,24 @@ pub(crate) async fn labels(
         store::imports::rows(&mut *db, import_id, Some(statement), None, None, i64::MAX).await?;
     let keys: Vec<(i16, i32)> = staged.iter().map(|r| (statement, r.position)).collect();
     let before = store::imports::suggestions(&mut *db, import_id, &keys).await?;
-    let kept: Vec<&SuggestionRow> = before
+    let accounts = accounts(db).await?;
+    let parts = store::imports::splits(&mut *db, import_id).await?;
+    let remote = remote_suggesters(db, &before).await?;
+    // What local AI says is recurring is worked out anew: it's quick.
+    let mut items: Vec<SuggestionRow> = before
         .iter()
         .filter(|s| keep && s.confidence >= store::imports::CONFIDENT)
+        .filter(|s| s.label != RECURRING || remote.contains(&s.suggester_id))
+        .cloned()
         .collect();
+    let mut dues = Dues::load(levels, &s, &accounts, &staged, &parts, &mut items);
     let mut candidates = candidates(db, import_id, statement).await?;
-    let rows: Vec<Row> = staged
+    let mut rows: Vec<Row> = staged
         .iter()
         .map(|r| {
             let c = candidates.remove(&r.position).unwrap_or_default();
             let mut row = row(r, account, c);
-            for k in kept.iter().filter(|k| k.position == r.position) {
+            for k in items.iter().filter(|k| k.position == r.position) {
                 if let Some(l) = Label::ALL.into_iter().find(|l| l.as_str() == k.label) {
                     row.facts.set(l, kept_value(k, l));
                 }
@@ -337,16 +390,42 @@ pub(crate) async fn labels(
             row
         })
         .collect();
-    let accounts = accounts(db).await?;
-    let owned = levels.to_vec();
+
+    // What a row surely pays says what else it is.
+    let sides: Vec<Option<Value>> = rows.iter().map(|r| r.facts.counterparty).collect();
+    for f in dues.find(&staged, &sides, CONFIDENT).await? {
+        let facts = &mut rows[f.row].facts;
+        items.extend(dues.suggestions(db, &f, &staged[f.row], facts).await?);
+    }
+
+    let owned = levels.stack.clone();
+    let asked = rows.clone();
+    let yours = accounts.clone();
     let picks = tokio::task::spawn_blocking(move || {
         let refs: Vec<&dyn Suggester> = owned.iter().map(AsRef::as_ref).collect();
-        stack::labels(&refs, &rows, &accounts)
+        stack::labels(&refs, &asked, &yours)
     })
     .await
     .map_err(|_| Problem::internal())?;
-    let mut ids: Vec<Option<Uuid>> = vec![None; levels.len()];
-    let mut items: Vec<SuggestionRow> = kept.into_iter().cloned().collect();
+
+    // Again for the rest, now that their labels may be settled.
+    for (row, p) in rows.iter_mut().zip(&picks) {
+        for l in Label::ALL {
+            if let Some(p) = p.get(l).filter(|p| p.guess.confidence >= CONFIDENT) {
+                row.facts.set(l, p.guess.value);
+            }
+        }
+    }
+    let sides: Vec<Option<Value>> = rows.iter().map(|r| r.facts.counterparty).collect();
+    let mut found = dues.find(&staged, &sides, CONFIDENT).await?;
+    found.extend(dues.ask(levels, &staged, &sides, &rows).await?);
+    found.extend(dues.find(&staged, &sides, LIKELY).await?);
+    for f in found {
+        let facts = &mut rows[f.row].facts;
+        items.extend(dues.suggestions(db, &f, &staged[f.row], facts).await?);
+    }
+
+    let mut ids: Vec<Option<Uuid>> = vec![None; levels.stack.len()];
     for (r, p) in staged.iter().zip(picks) {
         for l in Label::ALL {
             let Some(pick) = p.get(l) else { continue };
@@ -364,7 +443,7 @@ pub(crate) async fn labels(
             let id = match ids[pick.level] {
                 Some(id) => id,
                 None => {
-                    let id = suggester_id(db, levels[pick.level].as_ref()).await?;
+                    let id = suggester_id(db, levels.stack[pick.level].identity()).await?;
                     ids[pick.level] = Some(id);
                     id
                 }
@@ -393,10 +472,314 @@ pub(crate) async fn labels(
     Ok(changed)
 }
 
+/// Which of these suggestions' suggesters are remote.
+async fn remote_suggesters(
+    db: &mut PgConnection,
+    of: &[SuggestionRow],
+) -> Result<HashSet<Uuid>, Problem> {
+    let ids: Vec<Uuid> = of
+        .iter()
+        .filter(|s| s.label == RECURRING)
+        .map(|s| s.suggester_id)
+        .collect();
+    Ok(store::imports::suggesters(&mut *db, &ids)
+        .await?
+        .into_iter()
+        .filter(|s| s.kind == Kind::Remote.as_str())
+        .map(|s| s.id)
+        .collect())
+}
+
 /// A stored suggestion's value, as a fact.
 fn kept_value(s: &SuggestionRow, label: Label) -> Value {
     match (label, s.account_id) {
         (Label::Counterparty, Some(a)) => Value::Account(a),
         _ => s.value.into(),
+    }
+}
+
+// ---------------------------------------------------------- Recurring ----
+
+const RECURRING: &str = "recurring";
+
+/// The recurring expenses and income a statement's rows can pay: each due
+/// date once.
+struct Dues {
+    matcher: Option<Arc<Matcher>>,
+    /// Whether the matcher's own guesses count.
+    local: bool,
+    commodity: Uuid,
+    account: Option<Uuid>,
+    accounts: Vec<suggest::Account>,
+    /// Those a row pays already, as you chose or as suggested.
+    taken: HashSet<(Uuid, Date)>,
+    /// Rows, by position, there's nothing (more) to suggest for: they
+    /// aren't added, are split, you chose, or one is suggested.
+    done: HashSet<i32>,
+}
+
+/// What a row pays, as suggested.
+struct Found {
+    /// Its index.
+    row: usize,
+    due: Date,
+    guess: Guess<Uuid>,
+    by: Identity,
+}
+
+impl Dues {
+    /// `kept`: suggestions that stay, if what they name is still due. Those
+    /// that don't are dropped from it.
+    fn load(
+        levels: &Levels,
+        s: &StatementRow,
+        accounts: &[suggest::Account],
+        staged: &[RowRow],
+        parts: &[StagedSplit],
+        kept: &mut Vec<SuggestionRow>,
+    ) -> Self {
+        let mut out = Self {
+            matcher: levels.recurring.clone(),
+            local: levels.local,
+            commodity: s.commodity_id,
+            account: s.effective_account(),
+            accounts: accounts.to_vec(),
+            taken: HashSet::new(),
+            done: HashSet::new(),
+        };
+        let Some(matcher) = out.matcher.clone() else {
+            kept.retain(|k| k.label != RECURRING);
+            return out;
+        };
+        for r in staged {
+            let mine: Vec<Option<Uuid>> = parts
+                .iter()
+                .filter(|p| (p.statement, p.position) == (r.statement, r.position))
+                .map(|p| p.recurring_id)
+                .collect();
+            let chosen = r.chosen.iter().any(|c| c == RECURRING);
+            let added = r.decision.as_deref() != Some("omit")
+                && matches!(r.status.as_str(), "new" | "no_account");
+            if !added || chosen || !mine.is_empty() {
+                out.done.insert(r.position);
+            }
+            let pays = if mine.is_empty() {
+                vec![r.recurring_id.filter(|_| chosen)]
+            } else {
+                mine
+            };
+            for id in pays.into_iter().flatten() {
+                if let Some(due) = matcher.closest(id, r.date) {
+                    out.taken.insert((id, due));
+                }
+            }
+        }
+        kept.retain(|k| {
+            k.label != RECURRING
+                || (|| {
+                    let r = staged.iter().find(|r| r.position == k.position)?;
+                    let id = k.value?;
+                    let due = matcher.closest(id, r.date)?;
+                    (!out.done.contains(&r.position) && out.taken.insert((id, due)))
+                        .then(|| out.done.insert(r.position))
+                })()
+                .is_some()
+        });
+        out
+    }
+
+    /// A row as the matcher sees it, if something can be suggested for it.
+    /// `side`: its other side, if that's settled.
+    fn open(&self, r: &RowRow, side: Option<Value>) -> Option<Paid> {
+        let transfer =
+            side.is_some_and(|v| !suggest::labeled(&self.accounts, self.account, r.amount, v));
+        (!transfer && !self.done.contains(&r.position)).then(|| Paid {
+            date: r.date,
+            amount: r.amount.abs(),
+            description: r.description.clone(),
+            account: self.account,
+            commodity: self.commodity,
+            income: !r.amount.is_sign_negative(),
+            side,
+        })
+    }
+
+    /// What local AI finds for the rest of the rows, at least this sure.
+    async fn find(
+        &mut self,
+        staged: &[RowRow],
+        sides: &[Option<Value>],
+        least: u16,
+    ) -> Result<Vec<Found>, Problem> {
+        let Some(matcher) = self.matcher.clone().filter(|_| self.local) else {
+            return Ok(Vec::new());
+        };
+        let open: Vec<(usize, Paid)> = staged
+            .iter()
+            .zip(sides)
+            .enumerate()
+            .filter_map(|(i, (r, side))| Some((i, self.open(r, *side)?)))
+            .collect();
+        let found = tokio::task::spawn_blocking(move || {
+            open.iter()
+                .filter_map(|(row, p)| {
+                    let m = matcher.matches(p).best?;
+                    (m.guess.confidence >= least).then(|| Found {
+                        row: *row,
+                        due: m.due,
+                        guess: m.guess,
+                        by: matcher.identity().clone(),
+                    })
+                })
+                .collect()
+        })
+        .await
+        .map_err(|_| Problem::internal())?;
+        Ok(self.take(staged, found))
+    }
+
+    /// What remote AI says of the rest of the rows, where something that
+    /// could be theirs is due.
+    async fn ask(
+        &mut self,
+        levels: &Levels,
+        staged: &[RowRow],
+        sides: &[Option<Value>],
+        rows: &[Row],
+    ) -> Result<Vec<Found>, Problem> {
+        let (Some(matcher), Some(remote)) = (self.matcher.clone(), levels.remote.clone()) else {
+            return Ok(Vec::new());
+        };
+        let mut which = Vec::new();
+        let mut asked = Vec::new();
+        for (i, (r, side)) in staged.iter().zip(sides).enumerate() {
+            let Some(p) = self.open(r, *side) else {
+                continue;
+            };
+            let m = matcher.matches(&p);
+            let dues: Vec<Due> = m
+                .worth_asking
+                .iter()
+                .filter(|(id, o)| !self.taken.contains(&(*id, o.due)))
+                .filter_map(|(id, o)| {
+                    let item = matcher.item(*id)?;
+                    Some(Due {
+                        id: *id,
+                        name: item.name.clone(),
+                        due: o.due,
+                        expected: o.expected,
+                        counterparty: item.counterparty,
+                        category: item.category,
+                        payments: item
+                            .payments
+                            .iter()
+                            .map(|p| (p.date, p.amount, p.description.clone()))
+                            .collect(),
+                    })
+                })
+                .collect();
+            if dues.is_empty() {
+                continue;
+            }
+            let mut row = rows[i].clone();
+            if let Some(side) = side {
+                row.facts.set(Label::Counterparty, *side);
+            }
+            let local = m.best.map_or(0, |b| b.guess.confidence);
+            which.push((i, if self.local { local } else { 0 }));
+            asked.push((row, dues));
+        }
+        if asked.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (asked, answers) = tokio::task::spawn_blocking(move || {
+            let answers = remote.recurring(&asked);
+            (asked, answers)
+        })
+        .await
+        .map_err(|_| Problem::internal())?;
+        let by = levels.remote.as_ref().map(|r| r.identity().clone());
+        let mut found = Vec::new();
+        for ((row, local), ((_, dues), answer)) in which.into_iter().zip(asked.iter().zip(answers))
+        {
+            let Some(g) = answer.filter(|g| g.confidence >= local.max(LIKELY)) else {
+                continue;
+            };
+            let due = g.value.and_then(|id| dues.iter().find(|d| d.id == id));
+            let (Some(due), Some(by)) = (due, &by) else {
+                // Surer than local AI that it pays none.
+                self.done.insert(staged[row].position);
+                continue;
+            };
+            // Never certain about a new price.
+            let most = if due.expected == staged[row].amount.abs() {
+                CERTAIN
+            } else {
+                CERTAIN - 1
+            };
+            found.push(Found {
+                row,
+                due: due.due,
+                guess: Guess {
+                    value: due.id,
+                    confidence: g.confidence.min(most),
+                    reason: g.reason,
+                },
+                by: by.clone(),
+            });
+        }
+        Ok(self.take(staged, found))
+    }
+
+    /// Of those found, the surest for each due date.
+    fn take(&mut self, staged: &[RowRow], mut found: Vec<Found>) -> Vec<Found> {
+        found.sort_by_key(|f| (std::cmp::Reverse(f.guess.confidence), f.row));
+        found.retain(|f| self.taken.insert((f.guess.value, f.due)));
+        for f in &found {
+            self.done.insert(staged[f.row].position);
+        }
+        found
+    }
+
+    /// What's suggested for a row found to pay something: that, and if
+    /// it's sure, what the item says of the labels not settled in `facts`,
+    /// which then are.
+    async fn suggestions(
+        &self,
+        db: &mut PgConnection,
+        f: &Found,
+        r: &RowRow,
+        facts: &mut Facts,
+    ) -> Result<Vec<SuggestionRow>, Problem> {
+        let suggester = suggester_id(db, &f.by).await?;
+        let row = |label: &str, value: Uuid, reason: &str| SuggestionRow {
+            statement: r.statement,
+            position: r.position,
+            label: label.to_owned(),
+            value: Some(value),
+            account_id: None,
+            suggester_id: suggester,
+            confidence: per_mille(f.guess.confidence),
+            reason: reason.chars().take(500).collect(),
+        };
+        let mut out = vec![row(RECURRING, f.guess.value, &f.guess.reason)];
+        let item = self
+            .matcher
+            .as_ref()
+            .and_then(|m| m.item(f.guess.value))
+            .filter(|_| f.guess.confidence >= CONFIDENT);
+        if let Some(item) = item {
+            for (label, value) in [
+                (Label::Counterparty, item.counterparty),
+                (Label::Category, item.category),
+                (Label::Purpose, item.purpose),
+            ] {
+                if let Some(v) = value.filter(|_| facts.get(label).is_none()) {
+                    facts.set(label, Value::Id(v));
+                    out.push(row(label.as_str(), v, &format!("as in {}", item.name)));
+                }
+            }
+        }
+        Ok(out)
     }
 }

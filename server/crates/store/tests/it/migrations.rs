@@ -733,3 +733,52 @@ async fn funders_go_but_not_stipends(pool: PgPool) {
     .unwrap();
     assert_eq!(dropped, ["00000000-0000-0000-0000-000000000001"]);
 }
+
+/// Recurring (0044) adds to what's there and changes none of it, and what's
+/// staged still can be.
+#[sqlx::test(migrations = false)]
+async fn recurring_changes_nothing_there_is(pool: PgPool) {
+    upgrade_to(&pool, 43).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO party (id, name, kind) VALUES
+             ('00000000-0000-0000-0000-000000000001', 'Sam', 'person');
+         INSERT INTO commodity (id, code, kind, precision) VALUES
+             ('00000000-0000-0000-0000-000000000002', 'USD', 'fiat', 2);
+         INSERT INTO account (id, name, kind, owner_id, liquid) VALUES
+             ('00000000-0000-0000-0000-000000000003', 'Checking', 'checking',
+              '00000000-0000-0000-0000-000000000001', true);
+         INSERT INTO import_batch (id, kind)
+             VALUES ('00000000-0000-0000-0000-000000000004', 'manual');
+         INSERT INTO transaction (id, date, description, import_batch_id)
+             VALUES ('00000000-0000-0000-0000-000000000005', '2026-03-01', 'Rent',
+                     '00000000-0000-0000-0000-000000000004');
+         INSERT INTO split (transaction_id, position, from_account_id, from_commodity_id,
+                            from_quantity, to_commodity_id, to_quantity)
+             VALUES ('00000000-0000-0000-0000-000000000005', 0,
+                     '00000000-0000-0000-0000-000000000003',
+                     '00000000-0000-0000-0000-000000000002', 900,
+                     '00000000-0000-0000-0000-000000000002', 900);
+         INSERT INTO staged_import (id, title)
+             VALUES ('00000000-0000-0000-0000-000000000006', 'Tags');
+         INSERT INTO staged_change (import_id, entity, entity_id, position, action, body)
+             VALUES ('00000000-0000-0000-0000-000000000006', 'tag',
+                     '00000000-0000-0000-0000-000000000007', 0, 'create', '{\"name\": \"a\"}');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let there = "SELECT jsonb_build_array(
+                     (SELECT jsonb_agg(to_jsonb(s) - 'recurring_id') FROM split s),
+                     (SELECT jsonb_agg(to_jsonb(c)) FROM staged_change c))";
+    let before: serde_json::Value = sqlx::query_scalar(there).fetch_one(&pool).await.unwrap();
+
+    upgrade_to(&pool, 44).await.unwrap();
+
+    let after: serde_json::Value = sqlx::query_scalar(there).fetch_one(&pool).await.unwrap();
+    assert_eq!(after, before);
+    let paid: i64 = sqlx::query_scalar("SELECT count(recurring_id) FROM split")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(paid, 0);
+}

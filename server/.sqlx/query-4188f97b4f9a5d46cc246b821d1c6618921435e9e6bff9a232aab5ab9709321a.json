@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT statement, position, date, amount, description, native_id, fingerprint, raw,\n                status, match_transaction_id, match_kind, decision, set_description,\n                counterparty_id, transfer_account_id, category_id, purpose_id, chosen,\n                pair_import_id, pair_statement, pair_position, conflict_import_id,\n                conflict_statement, conflict_position, confirmed, match_days,\n                match_similarity, tags, agent_id, agent_fields\n         FROM staged_row\n         WHERE import_id = $1\n           AND ($2::int2 IS NULL OR statement = $2)\n           AND ($3::text IS NULL OR status = $3)\n           AND ($4::int2 IS NULL OR (statement, position) > ($4, $5::int4))\n         ORDER BY statement, position LIMIT $6",
+  "query": "SELECT statement, position, date, amount, description, native_id, fingerprint, raw,\n                status, match_transaction_id, match_kind, decision, set_description,\n                counterparty_id, transfer_account_id, category_id, purpose_id, recurring_id,\n                chosen, pair_import_id, pair_statement, pair_position, conflict_import_id,\n                conflict_statement, conflict_position, confirmed, match_days,\n                match_similarity, tags, agent_id, agent_fields\n         FROM staged_row\n         WHERE import_id = $1\n           AND ($2::int2 IS NULL OR statement = $2)\n           AND ($3::text IS NULL OR status = $3)\n           AND ($4::int2 IS NULL OR (statement, position) > ($4, $5::int4))\n         ORDER BY statement, position LIMIT $6",
   "describe": {
     "columns": [
       {
@@ -192,6 +192,17 @@
       },
       {
         "ordinal": 17,
+        "name": "recurring_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "staged_row",
+            "name": "recurring_id"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
         "name": "chosen",
         "type_info": "TextArray",
         "origin": {
@@ -202,7 +213,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "pair_import_id",
         "type_info": "Uuid",
         "origin": {
@@ -213,7 +224,7 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "pair_statement",
         "type_info": "Int2",
         "origin": {
@@ -224,7 +235,7 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 21,
         "name": "pair_position",
         "type_info": "Int4",
         "origin": {
@@ -235,7 +246,7 @@
         }
       },
       {
-        "ordinal": 21,
+        "ordinal": 22,
         "name": "conflict_import_id",
         "type_info": "Uuid",
         "origin": {
@@ -246,7 +257,7 @@
         }
       },
       {
-        "ordinal": 22,
+        "ordinal": 23,
         "name": "conflict_statement",
         "type_info": "Int2",
         "origin": {
@@ -257,7 +268,7 @@
         }
       },
       {
-        "ordinal": 23,
+        "ordinal": 24,
         "name": "conflict_position",
         "type_info": "Int4",
         "origin": {
@@ -268,7 +279,7 @@
         }
       },
       {
-        "ordinal": 24,
+        "ordinal": 25,
         "name": "confirmed",
         "type_info": "Jsonb",
         "origin": {
@@ -279,7 +290,7 @@
         }
       },
       {
-        "ordinal": 25,
+        "ordinal": 26,
         "name": "match_days",
         "type_info": "Int2",
         "origin": {
@@ -290,7 +301,7 @@
         }
       },
       {
-        "ordinal": 26,
+        "ordinal": 27,
         "name": "match_similarity",
         "type_info": "Int2",
         "origin": {
@@ -301,7 +312,7 @@
         }
       },
       {
-        "ordinal": 27,
+        "ordinal": 28,
         "name": "tags",
         "type_info": "TextArray",
         "origin": {
@@ -312,7 +323,7 @@
         }
       },
       {
-        "ordinal": 28,
+        "ordinal": 29,
         "name": "agent_id",
         "type_info": "Uuid",
         "origin": {
@@ -323,7 +334,7 @@
         }
       },
       {
-        "ordinal": 29,
+        "ordinal": 30,
         "name": "agent_fields",
         "type_info": "TextArray",
         "origin": {
@@ -362,6 +373,7 @@
       true,
       true,
       true,
+      true,
       false,
       true,
       true,
@@ -377,5 +389,5 @@
       false
     ]
   },
-  "hash": "935c28b5905bd8ffcebeed9a7b3e7947a5a0f6d75f795255109a3f06a0460af4"
+  "hash": "4188f97b4f9a5d46cc246b821d1c6618921435e9e6bff9a232aab5ab9709321a"
 }

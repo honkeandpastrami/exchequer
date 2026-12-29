@@ -229,7 +229,7 @@ fn open_labels_are_asked_and_answers_are_ledger_values() {
     let i = l.identity();
     assert_eq!(
         (i.kind, i.name.as_str(), i.version.as_str()),
-        (Kind::Remote, "decision-model", "q3")
+        (Kind::Remote, "decision-model", "q4")
     );
     assert_eq!(i.details["deployment"], "my-deployment");
 

@@ -10,7 +10,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::extract::State;
 use ledger::query::{self, Bucket, Dimension, Filter, Key, KindKey, Value};
-use ledger::{AccountId, Amount, CategoryId, CommodityId, CounterpartyId, Kind, PartyId};
+use ledger::{
+    AccountId, Amount, CategoryId, CommodityId, CounterpartyId, Kind, PartyId, RecurringId,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -76,6 +78,8 @@ pub enum GroupBy {
     Category,
     Counterparty,
     Kind,
+    /// The recurring expense or income it pays, or none.
+    Recurring,
     /// A transaction with several tags counts once per tag.
     Tag,
 }
@@ -89,6 +93,7 @@ impl From<GroupBy> for Dimension {
             GroupBy::Category => Self::Category,
             GroupBy::Counterparty => Self::Counterparty,
             GroupBy::Kind => Self::Kind,
+            GroupBy::Recurring => Self::Recurring,
             GroupBy::Tag => Self::Tag,
         }
     }
@@ -165,6 +170,9 @@ pub struct QueryRequest {
     /// Flow only.
     #[serde(default)]
     pub kinds: Vec<KindName>,
+    /// Flow only: what pays one of these recurring expenses or income.
+    #[serde(default)]
+    pub recurring_ids: Vec<Option<Uuid>>,
     /// Flow only: transactions with any of these tags.
     #[serde(default)]
     pub tags: Vec<String>,
@@ -195,6 +203,9 @@ pub struct Row {
     pub counterparty_id: Option<Option<Uuid>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<KindName>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Uuid>, nullable)]
+    pub recurring_id: Option<Option<Uuid>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, nullable)]
     pub tag: Option<Option<String>>,
@@ -274,6 +285,12 @@ impl QueryRequest {
                 .map(|i| i.map(CounterpartyId::from_uuid))
                 .collect(),
             kinds: self.kinds.iter().map(|k| (*k).into()).collect(),
+            recurring: self
+                .recurring_ids
+                .iter()
+                .map(|i| i.map(RecurringId::from_uuid))
+                .collect(),
+            is_recurring: None,
             commodities: self
                 .commodity_ids
                 .iter()
@@ -404,6 +421,7 @@ fn row(
         category_id: None,
         counterparty_id: None,
         kind: None,
+        recurring_id: None,
         tag: None,
         amount: Amount::from_decimal(d),
     };
@@ -419,6 +437,9 @@ fn row(
                 r.counterparty_id = Some(c.map(|c| *c.as_uuid()));
             }
             (GroupBy::Kind, Value::Kind(k)) => r.kind = Some(k.into()),
+            (GroupBy::Recurring, Value::Recurring(i)) => {
+                r.recurring_id = Some(i.map(|i| *i.as_uuid()));
+            }
             (GroupBy::Tag, Value::Tag(t)) => r.tag = Some(t),
             _ => return Err(Problem::internal()),
         }

@@ -28,11 +28,11 @@ mod prompts;
 #[cfg(test)]
 mod tests;
 
-pub use context::{AccountInfo, Catalog, PartyInfo};
+pub use context::{AccountInfo, Catalog, Due, PartyInfo};
 use context::{Context, Options};
 
 /// The version of the questions: their wording, options and state.
-pub const QUESTIONS: u32 = 3;
+pub const QUESTIONS: u32 = 4;
 
 /// The configured service.
 pub struct Remote {
@@ -164,12 +164,7 @@ impl Level {
     }
 
     fn row(&self, row: &Row) -> (Proposal, Outcome) {
-        let similar = self
-            .evidence
-            .as_ref()
-            .map(|e| e.similar(row, params::SIMILAR))
-            .unwrap_or_default();
-        let (state, asked) = self.context.row(row, &similar);
+        let (state, asked) = self.context.row(row, &self.evidence(row));
         let questions: Vec<Question> = asked.iter().map(|(_, o)| o.question.clone()).collect();
         let outcome = self.ask(&state, &questions);
         let mut p = Proposal::default();
@@ -180,6 +175,72 @@ impl Level {
         }
         (p, outcome)
     }
+
+    /// Asks about each of `items`, several at once: the answers, in order.
+    fn each<T: Sync, A: Default + Send>(
+        &self,
+        items: &[T],
+        ask: impl Fn(&T) -> (A, Outcome) + Sync,
+    ) -> Vec<A> {
+        let next = AtomicUsize::new(0);
+        let done: Mutex<Vec<(usize, A, Outcome)>> = Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            for _ in 0..self.concurrency.min(items.len()) {
+                s.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(r) = items.get(i) else { break };
+                        let (a, o) = ask(r);
+                        if let Ok(mut d) = done.lock() {
+                            d.push((i, a, o));
+                        }
+                    }
+                });
+            }
+        });
+        let done = done.into_inner().unwrap_or_default();
+        let count = |f: fn(&Outcome) -> bool| done.iter().filter(|d| f(&d.2)).count();
+        let (answered, refused, failed) = (
+            count(|o| matches!(o, Outcome::Answered(_))),
+            count(|o| matches!(o, Outcome::Refused)),
+            count(|o| matches!(o, Outcome::Failed)),
+        );
+        if answered + refused + failed > 0 {
+            tracing::info!(rows = items.len(), answered, refused, failed, "remote AI");
+        }
+        let mut out: Vec<A> = std::iter::repeat_with(A::default)
+            .take(items.len())
+            .collect();
+        for (i, a, _) in done {
+            out[i] = a;
+        }
+        out
+    }
+
+    /// Which of the recurring expenses or income due around its date each
+    /// row pays: a guess of `None` is that it pays none of them.
+    #[must_use]
+    pub fn recurring(&self, rows: &[(Row, Vec<Due>)]) -> Vec<Option<Guess<Option<Uuid>>>> {
+        self.each(rows, |(row, dues)| {
+            let (state, _) = self.context.row(row, &self.evidence(row));
+            let o = self.context.recurring_question(row, dues);
+            let outcome = self.ask(&state, std::slice::from_ref(&o.question));
+            let guess = match &outcome {
+                Outcome::Answered(d) => self.guess(d, &o.question, &o.values),
+                _ => None,
+            };
+            (guess, outcome)
+        })
+    }
+
+    /// The past transactions most like a row, as the level before finds
+    /// them.
+    fn evidence(&self, row: &Row) -> Vec<Uuid> {
+        self.evidence
+            .as_ref()
+            .map(|e| e.similar(row, params::SIMILAR))
+            .unwrap_or_default()
+    }
 }
 
 impl Suggester for Level {
@@ -188,38 +249,7 @@ impl Suggester for Level {
     }
 
     fn labels(&self, rows: &[Row]) -> Vec<Proposal> {
-        let next = AtomicUsize::new(0);
-        let done: Mutex<Vec<(usize, Proposal, Outcome)>> = Mutex::new(Vec::new());
-        std::thread::scope(|s| {
-            for _ in 0..self.concurrency.min(rows.len()) {
-                s.spawn(|| {
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(r) = rows.get(i) else { break };
-                        let (p, o) = self.row(r);
-                        if let Ok(mut d) = done.lock() {
-                            d.push((i, p, o));
-                        }
-                    }
-                });
-            }
-        });
-        let mut done = done.into_inner().unwrap_or_default();
-        done.sort_by_key(|d| d.0);
-        let count = |f: fn(&Outcome) -> bool| done.iter().filter(|d| f(&d.2)).count();
-        let (answered, refused, failed) = (
-            count(|o| matches!(o, Outcome::Answered(_))),
-            count(|o| matches!(o, Outcome::Refused)),
-            count(|o| matches!(o, Outcome::Failed)),
-        );
-        if answered + refused + failed > 0 {
-            tracing::info!(rows = rows.len(), answered, refused, failed, "remote AI");
-        }
-        let mut out = vec![Proposal::default(); rows.len()];
-        for (i, p, _) in done {
-            out[i] = p;
-        }
-        out
+        self.each(rows, |r| self.row(r))
     }
 
     fn account(&self, statement: &Statement) -> Option<Guess<Uuid>> {

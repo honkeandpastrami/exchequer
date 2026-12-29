@@ -4,6 +4,7 @@
 //! puts back what it removed; a set's is undone whole. For `AppState::undo_days`;
 //! then `expire` erases what was kept to undo it.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use axum::Extension;
@@ -38,7 +39,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 }
 
 /// What a delete of each of these keeps, so it can be undone.
-const KEPT: [&str; 10] = [
+const KEPT: [&str; 11] = [
     "party",
     "commodity",
     "price",
@@ -47,6 +48,7 @@ const KEPT: [&str; 10] = [
     "category",
     "counterparty",
     "tag",
+    "recurring",
     "import_batch",
     "transaction",
 ];
@@ -183,7 +185,7 @@ fn deletes_check(entries: &[Entry]) -> bool {
 /// if it can.
 fn blocker(entries: &[Entry], deleted: &[&str]) -> Option<String> {
     let fine = |e: &Entry| match (e.action.as_str(), e.entity.as_str()) {
-        (_, "transaction") => true,
+        (_, "transaction") | ("create", "recurring") => true,
         ("delete", entity) => KEPT.contains(&entity),
         // Removing one of an account's numbers, or a change to its opening
         // balances alone.
@@ -367,6 +369,14 @@ async fn undo(
         return Ok(StatusCode::NO_CONTENT);
     }
 
+    // What its transactions paid, before they pay it again.
+    let deleted = |e: &Entry| (e.action.as_str(), e.entity.as_str()) == ("delete", "recurring");
+    let restored = if entries.iter().any(deleted) {
+        Some(restore(&mut tx, id).await?)
+    } else {
+        None
+    };
+
     // Transactions it created or edited, newest change first.
     for e in entries.iter().rev().filter(|e| e.entity == "transaction") {
         match e.action.as_str() {
@@ -412,7 +422,11 @@ async fn undo(
     }
 
     // What it deleted.
-    for t in restore(&mut tx, id).await? {
+    let back = match restored {
+        Some(back) => back,
+        None => restore(&mut tx, id).await?,
+    };
+    for t in back {
         transactions::restored(&mut tx, principal, t).await?;
     }
     for (account, kind, before) in &reopened {
@@ -431,6 +445,10 @@ async fn undo(
                     e.before.as_ref(),
                 )
                 .await?;
+            }
+            // What it matched is put back above.
+            ("create", "recurring") => {
+                crate::recurring::undo_create(&mut tx, principal, e.entity_id).await?;
             }
             ("update", "account") => {
                 store::accounts::touch(&mut *tx, e.entity_id).await?;
@@ -491,8 +509,12 @@ async fn undo_set(
         .rev()
         .filter(|e| e.action != "delete")
         .collect();
+    // Of what it changed twice, what it left is the last.
+    let mut checked = HashSet::new();
     for e in &made {
-        staged::unchanged(db, e).await?;
+        if checked.insert((&e.entity, e.entity_id)) {
+            staged::unchanged(db, e).await?;
+        }
     }
     let back = restore(db, set.xact).await?;
     for e in &made {

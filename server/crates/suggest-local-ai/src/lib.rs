@@ -17,6 +17,7 @@ pub mod calibrate;
 pub mod lexical;
 pub mod normalize;
 pub mod params;
+pub mod recurring;
 
 use suggest::Method;
 

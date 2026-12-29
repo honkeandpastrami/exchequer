@@ -161,7 +161,7 @@ fn conversion(from: Side, out: (CommodityId, &str), to: Side, inn: (CommodityId,
         },
         purpose: None,
         category: None,
-        bill: None,
+        recurring: None,
         description: None,
         settles: None,
     }

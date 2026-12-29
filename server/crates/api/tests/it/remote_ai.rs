@@ -37,6 +37,7 @@ impl Decide for Fake {
                 "counterparty" => "Store",
                 "category" => "Shopping",
                 "purpose" => "Household",
+                "recurring" => "Video",
                 _ => "Alex · Alex Credit",
             };
             if q.options.iter().any(|o| o.0 == want) {
@@ -109,7 +110,7 @@ async fn remote_ai_answers_what_local_ai_leaves_unsure(pool: PgPool) {
             &json!(h.alex_credit),
             &json!("remote"),
             &json!("decision-model"),
-            &json!("q3"),
+            &json!("q4"),
             &json!("decision-model: 0.95")
         ),
         "{s}"
@@ -218,4 +219,43 @@ async fn a_backtest_can_ask_remote_ai_too(pool: PgPool) {
     // Local only, as before.
     let r = backtest("from=2026-03", api::Suggestions::default()).await;
     assert_eq!(r.body["months"][0]["levels"].as_array().unwrap().len(), 1);
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn remote_ai_is_asked_what_a_row_pays_only_of_what_is_due(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let item = json!({
+        "name": "Video", "kind": "expense", "commodity_id": h.usd, "amount": "15.49",
+        "every": 1, "unit": "month", "first_due": "2026-02-01", "counterparty_id": h.store,
+    });
+    let r = h.send(&pool, "POST", "/api/v1/recurring", Some(item)).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let fake = Arc::new(Fake::default());
+    // The second is far from any due date.
+    let csv = "Date,Description,Amount\n02/01/2026,STORE VIDEO SVC,-16.49\n\
+               02/15/2026,STORE VIDEO SVC,-16.49\n";
+    let q = format!("account_id={}", h.alex_credit);
+    let up = call(&pool, "POST", format!("/api/v1/staging/files?{q}"))
+        .token(&h.t)
+        .bytes(csv.as_bytes().to_vec())
+        .suggestions(with_remote(&fake))
+        .send()
+        .await;
+    assert_eq!(up.status, StatusCode::CREATED, "{}", up.body);
+    let asked: Vec<Question> = {
+        let all = fake.asked.lock().unwrap();
+        let all = all.iter().flat_map(|(_, q)| q.clone());
+        all.filter(|q| q.name == "recurring").collect()
+    };
+    assert_eq!(asked.len(), 1);
+    let video = asked[0].options.iter().find(|o| o.0 == "Video").unwrap();
+    assert_eq!(
+        video.1,
+        "due 2026-02-01; 15.49 expected; usually with Store; not paid before"
+    );
+    let path = format!("/api/v1/staging/{}/rows", up.id());
+    let rows = h.send(&pool, "GET", &path, None).await;
+    let rows = rows.body["items"].as_array().unwrap();
+    assert_eq!(rows[0]["recurring_id"], r.body["id"], "{}", rows[0]);
+    assert_eq!(rows[1].get("recurring_id"), None);
 }

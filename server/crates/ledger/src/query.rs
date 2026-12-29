@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use time::{Date, Duration, Month as CalendarMonth};
 
 use crate::amount::{Amount, NumberError};
-use crate::ids::{AccountId, CategoryId, CommodityId, CounterpartyId, PartyId};
+use crate::ids::{AccountId, CategoryId, CommodityId, CounterpartyId, PartyId, RecurringId};
 use crate::settlement::SplitRef;
 use crate::transaction::{Classified, Kind, Lookup, Side, Split};
 
@@ -35,6 +35,8 @@ pub struct Posting {
     pub category: Option<CategoryId>,
     /// The outside party of an income or expense.
     pub counterparty: Option<CounterpartyId>,
+    /// The recurring income or expense the split pays, where it's one.
+    pub recurring: Option<RecurringId>,
     /// The transaction's tags.
     pub tags: Vec<String>,
 }
@@ -81,6 +83,7 @@ pub fn postings(
             purpose,
             category: if inside { None } else { split.category },
             counterparty,
+            recurring: if inside { None } else { split.recurring },
             tags: tags.to_vec(),
         });
     }
@@ -103,6 +106,9 @@ pub struct Filter {
     pub categories: Vec<Option<CategoryId>>,
     pub counterparties: Vec<Option<CounterpartyId>>,
     pub kinds: Vec<Kind>,
+    pub recurring: Vec<Option<RecurringId>>,
+    /// Only what pays something recurring, or only what doesn't.
+    pub is_recurring: Option<bool>,
     pub commodities: Vec<CommodityId>,
     /// Transactions with any of these tags.
     pub tags: Vec<String>,
@@ -127,6 +133,8 @@ impl Filter {
             && any(&self.categories, &p.category)
             && any(&self.counterparties, &p.counterparty)
             && any(&self.kinds, &p.kind)
+            && any(&self.recurring, &p.recurring)
+            && self.is_recurring.is_none_or(|r| r == p.recurring.is_some())
             && any(&self.commodities, &p.commodity)
             && (self.tags.is_empty() || p.tags.iter().any(|t| self.tags.contains(t)))
     }
@@ -148,6 +156,8 @@ impl Filter {
             && self.categories.is_empty()
             && self.counterparties.is_empty()
             && self.kinds.is_empty()
+            && self.recurring.is_empty()
+            && self.is_recurring.is_none()
             && self.tags.is_empty()
             && self.text.is_none()
     }
@@ -162,6 +172,7 @@ pub enum Dimension {
     Category,
     Counterparty,
     Kind,
+    Recurring,
     /// A posting with several tags counts in each of them.
     Tag,
 }
@@ -182,6 +193,7 @@ pub enum Value {
     Category(Option<CategoryId>),
     Counterparty(Option<CounterpartyId>),
     Kind(KindKey),
+    Recurring(Option<RecurringId>),
     Tag(Option<String>),
 }
 
@@ -282,6 +294,7 @@ fn values(p: &Posting, dims: &[Dimension]) -> Vec<Vec<Value>> {
             Dimension::Category => vec![Value::Category(p.category)],
             Dimension::Counterparty => vec![Value::Counterparty(p.counterparty)],
             Dimension::Kind => vec![Value::Kind(p.kind.into())],
+            Dimension::Recurring => vec![Value::Recurring(p.recurring)],
             Dimension::Tag if p.tags.is_empty() => vec![Value::Tag(None)],
             Dimension::Tag => {
                 let unique: BTreeSet<&String> = p.tags.iter().collect();

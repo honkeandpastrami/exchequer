@@ -96,8 +96,9 @@ pub struct RowRow {
     pub transfer_account_id: Option<Uuid>,
     pub category_id: Option<Uuid>,
     pub purpose_id: Option<Uuid>,
+    pub recurring_id: Option<Uuid>,
     /// The labels set by the client (`counterparty`, `category`,
-    /// `purpose`); the others are open to suggestions.
+    /// `purpose`, `recurring`); the others are open to suggestions.
     pub chosen: Vec<String>,
     /// A transfer pair's other row: a staged row, maybe in another
     /// import.
@@ -396,8 +397,8 @@ pub async fn rows(
         RowRow,
         "SELECT statement, position, date, amount, description, native_id, fingerprint, raw,
                 status, match_transaction_id, match_kind, decision, set_description,
-                counterparty_id, transfer_account_id, category_id, purpose_id, chosen,
-                pair_import_id, pair_statement, pair_position, conflict_import_id,
+                counterparty_id, transfer_account_id, category_id, purpose_id, recurring_id,
+                chosen, pair_import_id, pair_statement, pair_position, conflict_import_id,
                 conflict_statement, conflict_position, confirmed, match_days,
                 match_similarity, tags, agent_id, agent_fields
          FROM staged_row
@@ -912,7 +913,7 @@ pub async fn set_decision(
     let done = sqlx::query!(
         "UPDATE staged_row SET decision = $4, set_description = $5, counterparty_id = $6,
                                category_id = $7, purpose_id = $8, chosen = $9,
-                               transfer_account_id = $10, tags = $11
+                               transfer_account_id = $10, tags = $11, recurring_id = $12
          WHERE import_id = $1 AND statement = $2 AND position = $3",
         import_id,
         r.statement,
@@ -925,6 +926,7 @@ pub async fn set_decision(
         &r.chosen,
         r.transfer_account_id,
         &r.tags,
+        r.recurring_id,
     )
     .execute(db)
     .await?;
@@ -1016,6 +1018,7 @@ pub struct StagedSplit {
     pub transfer_account_id: Option<Uuid>,
     pub category_id: Option<Uuid>,
     pub purpose_id: Option<Uuid>,
+    pub recurring_id: Option<Uuid>,
     pub description: Option<String>,
 }
 
@@ -1027,7 +1030,7 @@ pub async fn splits(
     sqlx::query_as!(
         StagedSplit,
         "SELECT statement, position, amount, counterparty_id, transfer_account_id,
-                category_id, purpose_id, description
+                category_id, purpose_id, recurring_id, description
          FROM staged_split WHERE import_id = $1
          ORDER BY statement, position, part",
         import_id,
@@ -1056,8 +1059,8 @@ pub async fn set_splits(
         sqlx::query!(
             "INSERT INTO staged_split (import_id, statement, position, part, amount,
                                        counterparty_id, transfer_account_id, category_id,
-                                       purpose_id, description)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                                       purpose_id, recurring_id, description)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
             import_id,
             statement,
             position,
@@ -1067,6 +1070,7 @@ pub async fn set_splits(
             s.transfer_account_id,
             s.category_id,
             s.purpose_id,
+            s.recurring_id,
             s.description,
         )
         .execute(&mut *db)
@@ -1199,7 +1203,7 @@ pub async fn suggesters(
 pub struct SuggestionRow {
     pub statement: i16,
     pub position: i32,
-    /// `counterparty`, `category` or `purpose`.
+    /// `counterparty`, `category`, `purpose` or `recurring`.
     pub label: String,
     pub value: Option<Uuid>,
     /// For the counterparty: one of your accounts (a transfer).
@@ -1221,7 +1225,7 @@ pub async fn suggestions(
     sqlx::query_as!(
         SuggestionRow,
         r#"SELECT s.statement, s.position, s.label,
-                  coalesce(s.counterparty_id, s.category_id, s.purpose_id) AS value,
+                  coalesce(s.counterparty_id, s.category_id, s.purpose_id, s.recurring_id) AS value,
                   s.account_id, s.suggester_id, s.confidence, s.reason
            FROM staged_suggestion s
            JOIN unnest($2::int2[], $3::int4[]) AS u(statement, position)
@@ -1259,12 +1263,13 @@ pub async fn set_suggestions(
     let reasons: Vec<String> = items.iter().map(|s| s.reason.clone()).collect();
     sqlx::query!(
         "INSERT INTO staged_suggestion (import_id, statement, position, label, counterparty_id,
-                                        category_id, purpose_id, account_id, suggester_id,
-                                        confidence, reason)
+                                        category_id, purpose_id, recurring_id, account_id,
+                                        suggester_id, confidence, reason)
          SELECT $1, $2, u.position, u.label,
                 CASE WHEN u.label = 'counterparty' THEN u.value END,
                 CASE WHEN u.label = 'category' THEN u.value END,
                 CASE WHEN u.label = 'purpose' THEN u.value END,
+                CASE WHEN u.label = 'recurring' THEN u.value END,
                 u.account, u.suggester, u.confidence, u.reason
          FROM unnest($3::int4[], $4::text[], $5::uuid[], $6::uuid[], $7::uuid[], $8::int2[],
                      $9::text[])
@@ -1311,7 +1316,7 @@ pub async fn set_account_suggestion(
 #[derive(Debug, Clone)]
 pub struct Outcome {
     pub suggester_id: Uuid,
-    /// `account`, `counterparty`, `category` or `purpose`.
+    /// `account`, `counterparty`, `category`, `purpose` or `recurring`.
     pub label: String,
     pub suggested: Option<Uuid>,
     pub confidence: i16,

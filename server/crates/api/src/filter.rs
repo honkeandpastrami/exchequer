@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use ledger::query::{self, Filter, Posting};
 use ledger::settlement::SplitRef;
 use ledger::{
-    AccountId, Amount, CategoryId, CommodityId, CounterpartyId, Month, PartyId, TransactionId,
+    AccountId, Amount, CategoryId, CommodityId, CounterpartyId, Month, PartyId, RecurringId,
+    TransactionId,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sqlx::PgConnection;
@@ -85,6 +86,14 @@ pub struct TransactionFilter {
     pub counterparty_id: Vec<IdOrNone>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kind: Vec<KindName>,
+    /// Paying one of these recurring expenses or income.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[param(value_type = Vec<String>)]
+    #[schema(value_type = Vec<String>)]
+    pub recurring_id: Vec<IdOrNone>,
+    /// `true`: only what pays something recurring; `false`: only the rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recurring: Option<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commodity_id: Vec<Uuid>,
     /// Transactions with one of these tags.
@@ -169,6 +178,11 @@ impl TransactionFilter {
                 .map(|i| i.map(CounterpartyId::from_uuid))
                 .collect(),
             kinds: self.kind.iter().map(|k| (*k).into()).collect(),
+            recurring: ids(&self.recurring_id)
+                .into_iter()
+                .map(|i| i.map(RecurringId::from_uuid))
+                .collect(),
+            is_recurring: self.recurring,
             commodities: self
                 .commodity_id
                 .iter()

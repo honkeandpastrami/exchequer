@@ -1,0 +1,184 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT * FROM recurring WHERE $1::uuid[] IS NULL OR id = ANY($1) ORDER BY lower(name), id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "commodity_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "commodity_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "amount",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "amount_from",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "amount_from"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "every",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "every"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "unit",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "unit"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "first_due",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "first_due"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "ends",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "ends"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "counterparty_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "counterparty_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "category_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "purpose_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "purpose_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "5a804373affc8cd83187f7638061b7d20fb4329662387adf28d5cd8cc27aa7f7"
+}

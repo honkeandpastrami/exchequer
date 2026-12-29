@@ -8,6 +8,8 @@ use time::Duration;
 pub const SIMILAR: usize = 10;
 /// Counterparty candidates offered per row.
 pub const CANDIDATES: usize = 10;
+/// Past payments shown of each recurring expense or income.
+pub const PAYMENTS: usize = 3;
 /// A statement's rows shown, spread over it.
 pub const STATEMENT_ROWS: usize = 8;
 /// What "usual" covers: the year before the ledger's latest transaction.

@@ -39,6 +39,7 @@ fn posting() -> Posting {
         purpose: Some(PartyId::new()),
         category: None,
         counterparty: Some(CounterpartyId::new()),
+        recurring: None,
         tags: vec!["trip".to_owned()],
     }
 }

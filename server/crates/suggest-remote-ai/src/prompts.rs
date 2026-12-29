@@ -22,10 +22,12 @@ const TEMPLATES: &[(&str, &str)] = templates!(
     "questions/category.j2",
     "questions/purpose.j2",
     "questions/account.j2",
+    "questions/recurring.j2",
     "options/counterparty.j2",
     "options/category.j2",
     "options/purpose.j2",
     "options/account.j2",
+    "options/recurring.j2",
     "state/recurs.j2",
 );
 
@@ -61,6 +63,7 @@ pub struct Labels {
     pub your_account: String,
     pub no_purpose: String,
     pub none_of_these: String,
+    pub nothing_recurring: String,
     pub no_counterparty_listed: String,
     pub no_account_listed: String,
     pub cannot_tell: String,
@@ -86,6 +89,7 @@ pub static LABELS: LazyLock<Labels> = LazyLock::new(|| {
         your_account: get("your_account"),
         no_purpose: get("no_purpose"),
         none_of_these: get("none_of_these"),
+        nothing_recurring: get("nothing_recurring"),
         no_counterparty_listed: get("no_counterparty_listed"),
         no_account_listed: get("no_account_listed"),
         cannot_tell: get("cannot_tell"),

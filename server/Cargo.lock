@@ -4005,6 +4005,7 @@ dependencies = [
 name = "suggest-local-ai"
 version = "0.0.0"
 dependencies = [
+ "ledger",
  "rust_decimal",
  "serde_json",
  "suggest",

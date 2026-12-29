@@ -29,6 +29,7 @@ pub mod installation;
 pub mod opening_balances;
 pub mod parties;
 pub mod prices;
+pub mod recurring;
 pub mod settlements;
 pub mod sign_in;
 pub mod staged_changes;

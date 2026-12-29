@@ -19,6 +19,7 @@ mod operations;
 mod parties;
 mod passkeys;
 mod prices;
+mod recurring;
 mod reference;
 mod remote_ai;
 mod reports;

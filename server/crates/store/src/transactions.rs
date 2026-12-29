@@ -17,7 +17,7 @@ pub struct TransactionRow {
     pub import_batch_id: Uuid,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SplitRow {
     pub transaction_id: Uuid,
     pub position: i16,
@@ -31,6 +31,7 @@ pub struct SplitRow {
     pub to_quantity: Decimal,
     pub purpose_id: Option<Uuid>,
     pub category_id: Option<Uuid>,
+    pub recurring_id: Option<Uuid>,
     pub description: Option<String>,
     /// First day of the month a settlement payment settles, if set by hand.
     pub settles: Option<Date>,
@@ -97,7 +98,7 @@ pub async fn splits_of(
         "SELECT transaction_id, position,
                 from_account_id, from_counterparty_id, from_commodity_id, from_quantity,
                 to_account_id, to_counterparty_id, to_commodity_id, to_quantity,
-                purpose_id, category_id, description, settles
+                purpose_id, category_id, recurring_id, description, settles
          FROM split WHERE transaction_id = ANY($1) ORDER BY transaction_id, position",
         ids,
     )
@@ -230,8 +231,8 @@ pub async fn upsert(db: &mut PgConnection, full: &Full) -> Result<i64, sqlx::Err
             "INSERT INTO split (transaction_id, position,
                  from_account_id, from_counterparty_id, from_commodity_id, from_quantity,
                  to_account_id, to_counterparty_id, to_commodity_id, to_quantity,
-                 purpose_id, category_id, description, settles)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+                 purpose_id, category_id, recurring_id, description, settles)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
             t.id,
             s.position,
             s.from_account_id,
@@ -244,6 +245,7 @@ pub async fn upsert(db: &mut PgConnection, full: &Full) -> Result<i64, sqlx::Err
             s.to_quantity,
             s.purpose_id,
             s.category_id,
+            s.recurring_id,
             s.description,
             s.settles,
         )
@@ -323,7 +325,7 @@ pub async fn settlement_splits(db: impl PgExecutor<'_>) -> Result<Vec<DatedSplit
         "SELECT t.date, s.transaction_id, s.position,
                 s.from_account_id, s.from_counterparty_id, s.from_commodity_id, s.from_quantity,
                 s.to_account_id, s.to_counterparty_id, s.to_commodity_id, s.to_quantity,
-                s.purpose_id, s.category_id, s.description, s.settles
+                s.purpose_id, s.category_id, s.recurring_id, s.description, s.settles
          FROM split s JOIN transaction t ON t.id = s.transaction_id
          WHERE s.purpose_id IS NOT NULL
             OR (s.from_account_id IS NOT NULL AND s.to_account_id IS NOT NULL)
@@ -348,6 +350,7 @@ pub async fn settlement_splits(db: impl PgExecutor<'_>) -> Result<Vec<DatedSplit
                 to_quantity: r.to_quantity,
                 purpose_id: r.purpose_id,
                 category_id: r.category_id,
+                recurring_id: r.recurring_id,
                 description: r.description,
                 settles: r.settles,
             },
@@ -376,7 +379,7 @@ pub async fn splits_between(
         "SELECT t.date, t.description AS tx_description, t.notes, s.transaction_id, s.position,
                 s.from_account_id, s.from_counterparty_id, s.from_commodity_id, s.from_quantity,
                 s.to_account_id, s.to_counterparty_id, s.to_commodity_id, s.to_quantity,
-                s.purpose_id, s.category_id, s.description, s.settles
+                s.purpose_id, s.category_id, s.recurring_id, s.description, s.settles
          FROM split s JOIN transaction t ON t.id = s.transaction_id
          WHERE ($1::date IS NULL OR t.date >= $1)
            AND ($2::date IS NULL OR t.date <= $2)
@@ -407,6 +410,7 @@ pub async fn splits_between(
                 to_quantity: r.to_quantity,
                 purpose_id: r.purpose_id,
                 category_id: r.category_id,
+                recurring_id: r.recurring_id,
                 description: r.description,
                 settles: r.settles,
             },

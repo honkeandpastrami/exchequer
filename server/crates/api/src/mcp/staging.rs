@@ -10,7 +10,8 @@ use uuid::Uuid;
 use super::api::{Api, Failed, Params};
 use super::args::{
     AccountChange, CheckChange, CommodityChange, Do, EditRow, EditSet, NameChange, NewSet, OneSet,
-    PartyChange, PriceChange, Resettable, Sets, SettlementChange, SplitOf, TransactionChange,
+    PartyChange, PriceChange, RecurringChange, Resettable, Sets, SettlementChange, SplitOf,
+    TransactionChange,
 };
 use super::names::{Names, Of};
 use crate::staging::MAX_FILE;
@@ -161,6 +162,9 @@ pub async fn edit(api: &Api, a: EditSet) -> Result<Value, Failed> {
         for c in all {
             changes.named(of, c)?;
         }
+    }
+    for c in a.recurring {
+        changes.recurring(c)?;
     }
     for c in a.transactions {
         changes.transaction(c)?;
@@ -350,6 +354,59 @@ impl Changes {
         self.put(Of::Account, &c.account, c.action, set)
     }
 
+    fn recurring(&mut self, c: RecurringChange) -> Result<(), Failed> {
+        let creates = c.action == Do::Create;
+        let new = |what: &str, v: Option<Value>| match v {
+            Some(_) if !creates => Err(Failed::new(format!("{what}: only with `create`"))),
+            None if creates => Err(Failed::new(format!("{what}: needed"))),
+            v => Ok(v),
+        };
+        let clearable = |of: Of, given: Option<String>| {
+            given
+                .map(|g| match g.trim() {
+                    "none" => Ok(Value::Null),
+                    g => self.names.id(of, g).map(|i| json!(i)),
+                })
+                .transpose()
+        };
+        let commodity = match c.commodity {
+            None if !creates => None,
+            given => Some(json!(self.commodity_id(given.as_deref())?)),
+        };
+        let past = c.match_past.or(creates.then_some(true));
+        let set = given(vec![
+            (
+                "name",
+                if creates {
+                    Some(c.name.clone().into())
+                } else {
+                    c.new_name.map(Value::from)
+                },
+            ),
+            ("kind", new("kind", c.kind.map(Value::from))?),
+            ("commodity_id", new("commodity", commodity)?),
+            ("amount", c.amount.map(Value::from)),
+            ("every", c.every.or(creates.then_some(1)).map(Value::from)),
+            ("unit", c.unit.map(Value::from)),
+            ("first_due", c.first_due.map(Value::from)),
+            (
+                "ends",
+                c.ends.map(|e| match e.trim() {
+                    "none" => Value::Null,
+                    e => e.into(),
+                }),
+            ),
+            (
+                "counterparty_id",
+                clearable(Of::Counterparty, c.counterparty)?,
+            ),
+            ("category_id", clearable(Of::Category, c.category)?),
+            ("purpose_id", clearable(Of::Party, c.purpose)?),
+            ("match_past", past.map(Value::from)),
+        ]);
+        self.put(Of::Recurring, &c.name, c.action, set)
+    }
+
     fn transaction(&mut self, c: TransactionChange) -> Result<(), Failed> {
         let id = one_of(c.action, c.id)?;
         let splits = c
@@ -403,6 +460,10 @@ impl Changes {
                 id(Of::Category, s.category)?.map(|i| json!(i)),
             ),
             ("purpose_id", id(Of::Party, s.purpose)?.map(|i| json!(i))),
+            (
+                "recurring_id",
+                id(Of::Recurring, s.recurring)?.map(|i| json!(i)),
+            ),
             ("description", s.description.map(Value::from)),
             ("settles", s.settles.map(Value::from)),
         ]))
@@ -514,6 +575,7 @@ fn row_update(names: &Names, r: EditRow) -> Result<Value, Failed> {
         r.transfer_account.as_deref(),
         r.category.as_deref(),
         r.purpose.as_deref(),
+        r.recurring.as_deref(),
     )? {
         set(k, v);
     }
@@ -526,6 +588,7 @@ fn row_update(names: &Names, r: EditRow) -> Result<Value, Failed> {
                 p.transfer_account.as_deref(),
                 p.category.as_deref(),
                 p.purpose.as_deref(),
+                p.recurring.as_deref(),
             )?
             .into_iter()
             .map(|(k, v)| (k.to_owned(), v))
@@ -542,7 +605,10 @@ fn row_update(names: &Names, r: EditRow) -> Result<Value, Failed> {
             Resettable::Decision => ("decision", Value::Null),
             Resettable::Tags => ("tags", json!([])),
             Resettable::Splits => ("splits", Value::Null),
-            Resettable::Counterparty | Resettable::Category | Resettable::Purpose => {
+            Resettable::Counterparty
+            | Resettable::Category
+            | Resettable::Purpose
+            | Resettable::Recurring => {
                 revert.push(f);
                 continue;
             }
@@ -564,14 +630,19 @@ fn sides(
     transfer_account: Option<&str>,
     category: Option<&str>,
     purpose: Option<&str>,
+    recurring: Option<&str>,
 ) -> Result<Vec<(&'static str, Value)>, Failed> {
     let mut out = Vec::new();
-    if let Some(c) = counterparty {
-        let id = match c.trim() {
-            "none" => None,
-            c => Some(names.id(Of::Counterparty, c)?),
+    for (key, of, given) in [
+        ("counterparty_id", Of::Counterparty, counterparty),
+        ("recurring_id", Of::Recurring, recurring),
+    ] {
+        let id = match given.map(str::trim) {
+            None => continue,
+            Some("none") => None,
+            Some(g) => Some(names.id(of, g)?),
         };
-        out.push(("counterparty_id", json!(id)));
+        out.push((key, json!(id)));
     }
     for (key, of, given) in [
         ("transfer_account_id", Of::Account, transfer_account),

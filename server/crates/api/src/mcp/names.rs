@@ -19,15 +19,17 @@ pub enum Of {
     Counterparty,
     Tag,
     Commodity,
+    Recurring,
 }
 
-const ALL: [(Of, &str); 6] = [
+const ALL: [(Of, &str); 7] = [
     (Of::Party, "/parties"),
     (Of::Account, "/accounts"),
     (Of::Category, "/categories"),
     (Of::Counterparty, "/counterparties"),
     (Of::Tag, "/tags"),
     (Of::Commodity, "/commodities"),
+    (Of::Recurring, "/recurring"),
 ];
 
 impl Of {
@@ -39,6 +41,7 @@ impl Of {
             Self::Counterparty => "counterparty",
             Self::Tag => "tag",
             Self::Commodity => "commodity",
+            Self::Recurring => "recurring",
         }
     }
 
@@ -53,6 +56,7 @@ impl Of {
             "account_id" | "transfer_account_id" => Self::Account,
             "owner_id" | "purpose_id" | "party_id" | "funder_id" | "business_id" => Self::Party,
             "category_id" => Self::Category,
+            "recurring_id" => Self::Recurring,
             "counterparty_id" => Self::Counterparty,
             "commodity_id" | "currency_id" | "value_in_id" | "base_id" | "quote_id" => {
                 Self::Commodity

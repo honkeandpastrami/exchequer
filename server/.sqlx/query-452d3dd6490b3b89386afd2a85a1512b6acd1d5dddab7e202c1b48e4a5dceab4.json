@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT t.date, t.description AS tx_description, t.notes, s.transaction_id, s.position,\n                s.from_account_id, s.from_counterparty_id, s.from_commodity_id, s.from_quantity,\n                s.to_account_id, s.to_counterparty_id, s.to_commodity_id, s.to_quantity,\n                s.purpose_id, s.category_id, s.description, s.settles\n         FROM split s JOIN transaction t ON t.id = s.transaction_id\n         WHERE ($1::date IS NULL OR t.date >= $1)\n           AND ($2::date IS NULL OR t.date <= $2)\n           AND ($3::uuid[] IS NULL OR s.from_account_id = ANY($3) OR s.to_account_id = ANY($3))\n         ORDER BY t.date, s.transaction_id, s.position",
+  "query": "SELECT t.date, t.description AS tx_description, t.notes, s.transaction_id, s.position,\n                s.from_account_id, s.from_counterparty_id, s.from_commodity_id, s.from_quantity,\n                s.to_account_id, s.to_counterparty_id, s.to_commodity_id, s.to_quantity,\n                s.purpose_id, s.category_id, s.recurring_id, s.description, s.settles\n         FROM split s JOIN transaction t ON t.id = s.transaction_id\n         WHERE ($1::date IS NULL OR t.date >= $1)\n           AND ($2::date IS NULL OR t.date <= $2)\n           AND ($3::uuid[] IS NULL OR s.from_account_id = ANY($3) OR s.to_account_id = ANY($3))\n         ORDER BY t.date, s.transaction_id, s.position",
   "describe": {
     "columns": [
       {
@@ -170,6 +170,17 @@
       },
       {
         "ordinal": 15,
+        "name": "recurring_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "split",
+            "name": "recurring_id"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
         "name": "description",
         "type_info": "Text",
         "origin": {
@@ -180,7 +191,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "settles",
         "type_info": "Date",
         "origin": {
@@ -215,8 +226,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "76113a452b263f5f00008f808882b6b674f690fe42b5939c4a9b365905988c63"
+  "hash": "452d3dd6490b3b89386afd2a85a1512b6acd1d5dddab7e202c1b48e4a5dceab4"
 }

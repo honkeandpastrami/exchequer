@@ -12,7 +12,7 @@ use suggest_local_ai::normalize;
 use time::Date;
 use uuid::Uuid;
 
-use crate::params::{CANDIDATES, STATEMENT_ROWS, TEXT, USAGE, USUAL};
+use crate::params::{CANDIDATES, PAYMENTS, STATEMENT_ROWS, TEXT, USAGE, USUAL};
 use crate::prompts::{LABELS, render};
 
 /// One of your accounts, as remote AI may describe it.
@@ -153,6 +153,19 @@ fn spread<T>(items: &[T], n: usize) -> Vec<&T> {
         return items.iter().collect();
     }
     (0..n).map(|i| &items[i * items.len() / n]).collect()
+}
+
+/// Something recurring that's due and not paid.
+#[derive(Debug, Clone)]
+pub struct Due {
+    pub id: Uuid,
+    pub name: String,
+    pub due: Date,
+    pub expected: Decimal,
+    pub counterparty: Option<Uuid>,
+    pub category: Option<Uuid>,
+    /// What paid it before (when, how much, the bank text), oldest first.
+    pub payments: Vec<(Date, Decimal, String)>,
 }
 
 /// The ledger, summarized for questions.
@@ -440,6 +453,44 @@ impl Context {
             },
             values,
         }
+    }
+
+    /// Which of `dues` a row pays, or none.
+    pub fn recurring_question(&self, row: &Row, dues: &[Due]) -> Options<Option<Uuid>> {
+        let seed = format!("{}|{}|{}", row.date, row.amount, row.description);
+        let options = dues
+            .iter()
+            .map(|d| {
+                let last = d.payments.len().saturating_sub(PAYMENTS);
+                let payments: Vec<Json> = d.payments[last..]
+                    .iter()
+                    .map(|(date, amount, description)| {
+                        json!({
+                            "date": date.to_string(),
+                            "amount": money(*amount),
+                            "description": text(description),
+                        })
+                    })
+                    .collect();
+                let means = render(
+                    "options/recurring.j2",
+                    &json!({
+                        "due": d.due.to_string(),
+                        "expected": money(d.expected),
+                        "counterparty": d.counterparty.map(|c| self.counterparty(Value::Id(c))),
+                        "category": d.category.map(|c| self.category(Value::Id(c))),
+                        "payments": payments,
+                    }),
+                );
+                (d.name.clone(), Some(d.id), means)
+            })
+            .chain([(
+                LABELS.none_of_these.clone(),
+                None,
+                LABELS.nothing_recurring.clone(),
+            )])
+            .collect();
+        Self::question("recurring", options, &[], &seed)
     }
 
     /// The state and the questions for a row's open labels.

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT transaction_id, position,\n                from_account_id, from_counterparty_id, from_commodity_id, from_quantity,\n                to_account_id, to_counterparty_id, to_commodity_id, to_quantity,\n                purpose_id, category_id, description, settles\n         FROM split WHERE transaction_id = ANY($1) ORDER BY transaction_id, position",
+  "query": "SELECT transaction_id, position,\n                from_account_id, from_counterparty_id, from_commodity_id, from_quantity,\n                to_account_id, to_counterparty_id, to_commodity_id, to_quantity,\n                purpose_id, category_id, recurring_id, description, settles\n         FROM split WHERE transaction_id = ANY($1) ORDER BY transaction_id, position",
   "describe": {
     "columns": [
       {
@@ -137,6 +137,17 @@
       },
       {
         "ordinal": 12,
+        "name": "recurring_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "split",
+            "name": "recurring_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
         "name": "description",
         "type_info": "Text",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "settles",
         "type_info": "Date",
         "origin": {
@@ -177,8 +188,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "f1a139665f7f66c17d712a05bd95306030b247c857d2149b229f3cdff490197c"
+  "hash": "9c8c42fba1b056fa1dd0c1d56b6d68c2968fc31298be9d05a28f795c02898015"
 }

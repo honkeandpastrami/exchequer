@@ -4,7 +4,6 @@
 //! parsed statements and rows, until the set is committed or discarded.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use axum::Extension;
 use axum::body::Bytes;
@@ -264,16 +263,24 @@ pub enum Label {
     Counterparty,
     Category,
     Purpose,
+    /// The recurring expense or income it pays, if any: never missing.
+    Recurring,
 }
 
 impl Label {
-    const ALL: [Self; 3] = [Self::Counterparty, Self::Category, Self::Purpose];
+    const ALL: [Self; 4] = [
+        Self::Counterparty,
+        Self::Category,
+        Self::Purpose,
+        Self::Recurring,
+    ];
 
     const fn as_str(self) -> &'static str {
         match self {
             Self::Counterparty => "counterparty",
             Self::Category => "category",
             Self::Purpose => "purpose",
+            Self::Recurring => "recurring",
         }
     }
 
@@ -499,6 +506,9 @@ pub struct StagedRow {
     /// Who the money was for.
     #[serde(skip_serializing_if = "Option::is_none")]
     purpose_id: Option<Uuid>,
+    /// The recurring expense or income it pays.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recurring_id: Option<Uuid>,
     /// The labels you set (a `null` one is an explicit none).
     chosen: Vec<Label>,
     /// At most one per label, confident or not.
@@ -506,7 +516,7 @@ pub struct StagedRow {
     /// For a row that will be added: the labels with neither your choice
     /// nor a suggestion. Commit refuses while any row has some.
     missing: Vec<Label>,
-    /// Labels that don't apply: a transfer's category and purpose.
+    /// Labels that don't apply: a transfer's category, purpose and recurring.
     not_applicable: Vec<Label>,
     /// The row split into parts, each a split of the new transaction; empty
     /// if it isn't split. A split row is added, and its labels are the
@@ -539,6 +549,7 @@ pub enum RowField {
     Counterparty,
     Category,
     Purpose,
+    Recurring,
     Splits,
 }
 
@@ -551,6 +562,7 @@ impl RowField {
             Self::Counterparty => "counterparty",
             Self::Category => "category",
             Self::Purpose => "purpose",
+            Self::Recurring => "recurring",
             Self::Splits => "splits",
         }
     }
@@ -563,6 +575,7 @@ impl RowField {
             Self::Counterparty,
             Self::Category,
             Self::Purpose,
+            Self::Recurring,
             Self::Splits,
         ]
         .into_iter()
@@ -577,6 +590,7 @@ impl From<Label> for RowField {
             Label::Counterparty => Self::Counterparty,
             Label::Category => Self::Category,
             Label::Purpose => Self::Purpose,
+            Label::Recurring => Self::Recurring,
         }
     }
 }
@@ -624,6 +638,9 @@ pub struct RowSplit {
     /// and a non-liquid account).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     purpose_id: Option<Uuid>,
+    /// The recurring expense or income it pays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recurring_id: Option<Uuid>,
     /// The split's own note, 1-500 characters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     description: Option<String>,
@@ -637,6 +654,7 @@ impl From<&StagedSplit> for RowSplit {
             transfer_account_id: s.transfer_account_id,
             category_id: s.category_id,
             purpose_id: s.purpose_id,
+            recurring_id: s.recurring_id,
             description: s.description.clone(),
         }
     }
@@ -746,6 +764,10 @@ pub struct RowUpdate {
     #[serde(default, deserialize_with = "nullable")]
     #[schema(value_type = Option<Uuid>)]
     purpose_id: Option<Option<Uuid>>,
+    /// The recurring expense or income it pays; `null`: none.
+    #[serde(default, deserialize_with = "nullable")]
+    #[schema(value_type = Option<Uuid>)]
+    recurring_id: Option<Option<Uuid>>,
     /// Labels to stop choosing, so their suggestions apply again. Setting a
     /// label (to a value or `null`) makes it your choice.
     #[serde(default)]
@@ -776,6 +798,7 @@ impl RowUpdate {
             (side, RowField::Counterparty),
             (self.category_id.is_some(), RowField::Category),
             (self.purpose_id.is_some(), RowField::Purpose),
+            (self.recurring_id.is_some(), RowField::Recurring),
             (self.splits.is_some(), RowField::Splits),
         ]
         .into_iter()
@@ -1359,7 +1382,7 @@ async fn staged_statements(
 /// suggestions changed.
 async fn resuggest(
     db: &mut PgConnection,
-    levels: &[Arc<dyn suggest::Suggester>],
+    levels: &suggestions::Levels,
     statements: &[(Uuid, i16)],
 ) -> Result<HashSet<Uuid>, Problem> {
     let mut changed = HashSet::new();
@@ -1410,13 +1433,15 @@ pub(crate) async fn refresh_others(
 /// suggestion; a label with neither is missing. The other side is a
 /// counterparty or, for a transfer, one of your accounts (a transfer pair
 /// added as one transfer has its other row's); a transfer has no category
-/// or purpose unless one account is liquid and the other isn't.
+/// or purpose, and pays nothing recurring, unless one account is liquid and
+/// the other isn't.
 #[derive(Debug, PartialEq, Eq)]
 struct Labels {
     counterparty: Option<Uuid>,
     transfer: Option<Uuid>,
     category: Option<Uuid>,
     purpose: Option<Uuid>,
+    recurring: Option<Uuid>,
     missing: Vec<Label>,
     not_applicable: Vec<Label>,
     /// The suggestions it takes.
@@ -1531,6 +1556,7 @@ fn labels(r: &RowRow, suggestions: &[SuggestionRow], cx: &Context) -> Labels {
         transfer: r.transfer_account_id,
         category: r.category_id,
         purpose: r.purpose_id,
+        recurring: r.recurring_id,
         missing: Vec::new(),
         not_applicable: Vec::new(),
         suggested_by: Vec::new(),
@@ -1553,6 +1579,10 @@ fn labels(r: &RowRow, suggestions: &[SuggestionRow], cx: &Context) -> Labels {
                 Label::Purpose,
                 cx.splits.iter().any(|p| omitted(p.purpose_id)),
             ),
+            (
+                Label::Recurring,
+                cx.splits.iter().any(|p| omitted(p.recurring_id)),
+            ),
         ] {
             if gone {
                 out.missing.push(label);
@@ -1566,6 +1596,7 @@ fn labels(r: &RowRow, suggestions: &[SuggestionRow], cx: &Context) -> Labels {
                 Label::Counterparty => omitted(r.counterparty_id) || omitted(r.transfer_account_id),
                 Label::Category => omitted(r.category_id),
                 Label::Purpose => omitted(r.purpose_id),
+                Label::Recurring => omitted(r.recurring_id),
             }
     };
     let suggested = |label: Label| {
@@ -1623,6 +1654,18 @@ fn labels(r: &RowRow, suggestions: &[SuggestionRow], cx: &Context) -> Labels {
                 out.missing.push(label);
             }
         }
+    }
+    // Most rows pay nothing recurring: blank is fine.
+    if !applies {
+        out.recurring = None;
+        out.not_applicable.push(Label::Recurring);
+    } else if omitted(r.recurring_id) {
+        out.recurring = None;
+        out.missing.push(Label::Recurring);
+    } else if !chosen(Label::Recurring) {
+        let s = suggested(Label::Recurring);
+        out.recurring = s.and_then(|s| s.value);
+        out.suggested_by.extend(s.map(Took::of));
     }
     out
 }
@@ -2031,6 +2074,7 @@ fn staged_row(
         transfer_account_id: l.transfer,
         category_id: l.category,
         purpose_id: l.purpose,
+        recurring_id: l.recurring,
         chosen: Label::ALL
             .into_iter()
             .filter(|l| r.chosen.iter().any(|c| c == l.as_str()))
@@ -2329,6 +2373,7 @@ async fn upload(
                 transfer_account_id: None,
                 category_id: None,
                 purpose_id: None,
+                recurring_id: None,
                 chosen: Vec::new(),
                 pair_import_id: None,
                 pair_statement: None,
@@ -2859,6 +2904,7 @@ async fn edit_row(
         ),
         (Entity::Category, req.category_id, "category_id"),
         (Entity::Party, req.purpose_id, "purpose_id"),
+        (Entity::Recurring, req.recurring_id, "recurring_id"),
     ] {
         created.require(tx, entity, id.flatten(), what).await?;
     }
@@ -2943,6 +2989,11 @@ async fn edit_row(
             req.purpose_id.is_some(),
             vec![&mut row.purpose_id],
         ),
+        (
+            Label::Recurring,
+            req.recurring_id.is_some(),
+            vec![&mut row.recurring_id],
+        ),
     ] {
         let name = label.as_str().to_owned();
         if req.revert.contains(&label) {
@@ -2974,6 +3025,12 @@ async fn edit_row(
             ));
         }
         row.purpose_id = v;
+    }
+    if let Some(v) = req.recurring_id {
+        pays(tx, id, &row, v)
+            .await
+            .map_err(|p| in_front("recurring_id", p))?;
+        row.recurring_id = v;
     }
     // Split or not, checked against the row as it is now.
     let was_split = !parts(&split_rows(tx, id).await?, &row).is_empty();
@@ -3146,6 +3203,58 @@ async fn confirm(
     Ok(respond(StatusCode::OK, &after))
 }
 
+/// `what` in front of an error's detail.
+fn in_front(what: &str, mut p: Problem) -> Problem {
+    p.detail = Some(format!(
+        "{what}: {}",
+        p.detail.as_deref().unwrap_or(&p.title)
+    ));
+    p
+}
+
+/// Whether a row can pay this recurring expense or income: money out for an
+/// expense, in for income, in its commodity.
+async fn pays(
+    tx: &mut PgConnection,
+    id: Uuid,
+    row: &RowRow,
+    recurring: Option<Uuid>,
+) -> Result<(), Problem> {
+    let Some(recurring) = recurring else {
+        return Ok(());
+    };
+    // One the set creates is checked on commit.
+    let Some(item) = store::recurring::list(&mut *tx, Some(&[recurring]))
+        .await?
+        .pop()
+    else {
+        return Ok(());
+    };
+    let commodity = store::imports::statements(&mut *tx, &[id])
+        .await?
+        .into_iter()
+        .find(|(_, s)| s.position == row.statement)
+        .map(|(_, s)| s.commodity_id);
+    let kind = if row.amount.is_sign_negative() {
+        "expense"
+    } else {
+        "income"
+    };
+    if item.kind != kind {
+        return Err(Problem::invalid(format!(
+            "{:?} is a recurring {}, and this is an {kind}",
+            item.name, item.kind
+        )));
+    }
+    if commodity != Some(item.commodity_id) {
+        return Err(Problem::invalid(format!(
+            "{:?} is in another commodity",
+            item.name
+        )));
+    }
+    Ok(())
+}
+
 /// A row's parts as a request gives them, checked: two or more, each more
 /// than zero, adding up to the row's amount, with one other side each (not
 /// the statement's own account), and no category or purpose on a transfer
@@ -3183,10 +3292,14 @@ async fn split_parts(
             ),
             (Entity::Category, p.category_id, "category_id"),
             (Entity::Party, p.purpose_id, "purpose_id"),
+            (Entity::Recurring, p.recurring_id, "recurring_id"),
         ] {
             let what = format!("split {i}: {what}");
             created.require(tx, entity, id, &what).await?;
         }
+        pays(tx, id, row, p.recurring_id)
+            .await
+            .map_err(|e| in_front(&format!("split {i}: recurring_id"), e))?;
         let amount = p.amount.as_decimal();
         if amount <= Decimal::ZERO {
             return Err(Problem::invalid(format!(
@@ -3204,7 +3317,7 @@ async fn split_parts(
                     "split {i}: transfer_account_id is the statement's own account"
                 )));
             }
-            if (p.category_id.is_some() || p.purpose_id.is_some())
+            if (p.category_id.is_some() || p.purpose_id.is_some() || p.recurring_id.is_some())
                 && !suggest::labeled(
                     &accounts,
                     Some(account),
@@ -3213,7 +3326,7 @@ async fn split_parts(
                 )
             {
                 return Err(Problem::invalid(format!(
-                    "split {i}: a transfer has no category or purpose"
+                    "split {i}: a transfer has no category or purpose, and pays nothing recurring"
                 )));
             }
         }
@@ -3234,6 +3347,7 @@ async fn split_parts(
             transfer_account_id: p.transfer_account_id,
             category_id: p.category_id,
             purpose_id: p.purpose_id,
+            recurring_id: p.recurring_id,
             description: description.filter(|d| !d.is_empty()),
         });
     }
@@ -3550,6 +3664,7 @@ async fn carry_out(
                         Leg::new(Some(to), None, s.commodity_id, quantity),
                         l.purpose,
                         l.category,
+                        l.recurring,
                     )
                     .with_tags(tags);
                     let b = batch(tx).await?;
@@ -3595,7 +3710,14 @@ async fn carry_out(
                         } else {
                             (outside, mine)
                         };
-                        NewSplit::new(from, to, p.purpose_id, p.category_id, p.description.clone())
+                        NewSplit::new(
+                            from,
+                            to,
+                            p.purpose_id,
+                            p.category_id,
+                            p.recurring_id,
+                            p.description.clone(),
+                        )
                     })
                     .collect();
                 let req = NewTransaction::of(r.date, description, parts).with_tags(r.tags.clone());
@@ -3617,9 +3739,16 @@ async fn carry_out(
                 } else {
                     (outside, mine)
                 };
-                let req =
-                    NewTransaction::single(r.date, description, from, to, l.purpose, l.category)
-                        .with_tags(r.tags.clone());
+                let req = NewTransaction::single(
+                    r.date,
+                    description,
+                    from,
+                    to,
+                    l.purpose,
+                    l.category,
+                    l.recurring,
+                )
+                .with_tags(r.tags.clone());
                 let b = batch(tx).await?;
                 let t = create_in(tx, principal, req, b)
                     .await
@@ -3633,6 +3762,7 @@ async fn carry_out(
                         Label::Counterparty => l.transfer.or(l.counterparty),
                         Label::Category => l.category,
                         Label::Purpose => l.purpose,
+                        Label::Recurring => l.recurring,
                     };
                     outcomes.push(Outcome {
                         suggester_id: sg.suggester_id,
