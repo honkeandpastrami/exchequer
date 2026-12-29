@@ -81,7 +81,7 @@ fn table(scores: &[(&str, &Score)]) {
     println!();
 }
 
-fn scores(r: &[Score; 4]) -> Vec<(&str, &Score)> {
+fn scores(r: &[Score; 5]) -> Vec<(&str, &Score)> {
     Label::ALL
         .into_iter()
         .map(|l| l.as_str())
@@ -134,13 +134,15 @@ fn main() {
                         .map_or_else(|| uuid(&e["counterparty"]).into(), suggest::Value::Account),
                     category: uuid(&e["category"]).into(),
                     purpose: uuid(&e["purpose"]).into(),
+                    recurring: suggest::Value::None,
                 },
             })
             .collect(),
+        recurring: Vec::new(),
     };
     println!("# {}: {} examples\n", method.id(), history.examples.len());
     let (mut month, last) = (date(from), date(to));
-    let mut totals: [Score; 4] = Default::default();
+    let mut totals: [Score; 5] = Default::default();
     let mut dump: Vec<Value> = Vec::new();
     while month <= last {
         let next = date(&format!(
@@ -213,6 +215,7 @@ fn guesses(method: &dyn suggest::Method, history: &History, start: Date, end: Da
             raw: Value::Null,
             facts: suggest::Facts::default(),
             transfer_candidates: history.transfer_candidates(e),
+            due: history.due(e),
             duplicates: None,
         })
         .collect();

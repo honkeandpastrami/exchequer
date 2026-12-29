@@ -1,10 +1,11 @@
-{#- Something recurring that is due: what's expected, and what paid it
-    before. #}
+{#- Something recurring that is due, by its past year (`usage`). #}
+{% from "macros.j2" import amount %}
 due {{ due }}; {{ expected }} expected;
-{% if counterparty %}usually with {{ counterparty }};{% endif %}
-{% if category %}category {{ category }};{% endif %}
-{% if not payments %}
-  not paid before
+{% if not usage %}
+  not paid in the past year
 {% else %}
-  last paid {% for p in payments %}{{ p.amount }} on {{ p.date }} (bank text “{{ p.description }}”){% if not loop.last %}, {% endif %}{% endfor %}
+  recent bank text “{{ usage.latest }}”;
+  usual counterparties {{ usage.counterparties|join(", ") }};
+  usual amount {{ amount(usage.amount) }};
+  {{ usage.count }} times in the past year
 {% endif %}

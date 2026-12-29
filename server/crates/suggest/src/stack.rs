@@ -4,7 +4,8 @@
 //! given to the next level as facts. A label nobody is confident about keeps
 //! the most confident guess any level made. Once a row's other side is
 //! settled as one of your accounts, a transfer, its category and purpose
-//! don't apply: they're settled as none.
+//! don't apply and it pays nothing recurring: they're settled as none. So is
+//! recurring when the row can't pay anything that is.
 
 use uuid::Uuid;
 
@@ -23,6 +24,7 @@ pub struct Picks {
     pub counterparty: Option<Pick<Value>>,
     pub category: Option<Pick<Value>>,
     pub purpose: Option<Pick<Value>>,
+    pub recurring: Option<Pick<Value>>,
 }
 
 impl Picks {
@@ -32,6 +34,7 @@ impl Picks {
             Label::Counterparty => self.counterparty.as_ref(),
             Label::Category => self.category.as_ref(),
             Label::Purpose => self.purpose.as_ref(),
+            Label::Recurring => self.recurring.as_ref(),
         }
     }
 
@@ -40,14 +43,18 @@ impl Picks {
             Label::Counterparty => &mut self.counterparty,
             Label::Category => &mut self.category,
             Label::Purpose => &mut self.purpose,
+            Label::Recurring => &mut self.recurring,
         }
     }
 }
 
 /// What's settled for a row: its facts, the confident picks so far, and a
-/// transfer's category and purpose as none.
+/// transfer's category and purpose, and recurring with nothing due, as none.
 fn settled(r: &Row, picks: &Picks, accounts: &[Account]) -> Facts {
     let mut facts = r.facts;
+    if r.due.is_empty() && facts.recurring.is_none() {
+        facts.recurring = Some(Value::None);
+    }
     for l in Label::ALL {
         if let Some(p) = picks.get(l)
             && facts.get(l).is_none()
@@ -59,7 +66,7 @@ fn settled(r: &Row, picks: &Picks, accounts: &[Account]) -> Facts {
     if let Some(other) = facts.counterparty
         && !labeled(accounts, r.account, r.amount, other)
     {
-        for l in [Label::Category, Label::Purpose] {
+        for l in [Label::Category, Label::Purpose, Label::Recurring] {
             if facts.get(l).is_none() {
                 facts.set(l, Value::None);
             }
@@ -109,7 +116,7 @@ pub fn labels(levels: &[&dyn Suggester], rows: &[Row], accounts: &[Account]) -> 
             }
         }
     }
-    // A transfer settled late: its category and purpose guesses go.
+    // A transfer settled late: its other guesses go.
     for (r, p) in rows.iter().zip(&mut out) {
         let other = r.facts.counterparty.or_else(|| {
             p.counterparty
@@ -118,7 +125,7 @@ pub fn labels(levels: &[&dyn Suggester], rows: &[Row], accounts: &[Account]) -> 
                 .map(|c| c.guess.value)
         });
         if other.is_some_and(|v| !labeled(accounts, r.account, r.amount, v)) {
-            for l in [Label::Category, Label::Purpose] {
+            for l in [Label::Category, Label::Purpose, Label::Recurring] {
                 *p.slot(l) = None;
             }
         }

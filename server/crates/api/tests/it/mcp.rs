@@ -897,7 +897,7 @@ async fn recurring_is_staged_and_read(pool: PgPool) {
                 "id": set["id"],
                 "recurring": [{
                     "action": "create", "name": "Rent", "kind": "expense", "amount": "80.00",
-                    "unit": "month", "first_due": "2026-03-01", "counterparty": "Store",
+                    "rule": "FREQ=MONTHLY", "first_due": "2026-03-01", "counterparty": "Store",
                 }],
                 "transactions": [{ "action": "update", "id": spent, "splits": [split] }],
             }),

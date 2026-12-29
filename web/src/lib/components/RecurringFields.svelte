@@ -1,6 +1,10 @@
 <script lang="ts">
 	// The fields of a recurring expense or income: added, edited or staged.
-	import { recurringKinds, type RecurringDraft } from '../views/recurring';
+	import { api, ok } from '../api/client';
+	import { dayName, today } from '../dates';
+	import { recurringKinds, UNREAD, type RecurringDraft } from '../views/recurring';
+	import { ruleOf } from '../views/repeats';
+	import Button from './Button.svelte';
 	import { sorted, type Reference } from '../reference';
 	import DateField from './dates/DateField.svelte';
 	import Field from './Field.svelte';
@@ -20,9 +24,43 @@
 	} = $props();
 
 	const uid = $props.id();
-	const units = { day: 'days', week: 'weeks', month: 'months', year: 'years' };
 	const commodities = $derived(
 		[...ref.commodities.values()].sort((a, b) => a.code.localeCompare(b.code))
+	);
+
+	const rule = $derived(ruleOf(d.repeats));
+	/** The first dates it's due, or why there are none. */
+	let dates: string[] = $state([]);
+	let wrong: string | null = $state(null);
+	$effect(() => {
+		const query = { rule: rule ?? '', first_due: d.firstDue };
+		let stale = false;
+		const timer = setTimeout(async () => {
+			let [due, error]: [string[], string | null] = [[], null];
+			if (!query.rule) error = UNREAD;
+			else if (query.first_due)
+				try {
+					due = ok(await api.GET('/api/v1/recurring/dates', { params: { query } })).dates;
+				} catch (e) {
+					error = e instanceof Error ? e.message : String(e);
+				}
+			if (!stale) [dates, wrong] = [due, error];
+		}, 300);
+		return () => {
+			stale = true;
+			clearTimeout(timer);
+		};
+	});
+
+	/** `Jan 1, Mar 5, May 7…`: with the year where it's a new one. */
+	const listed = $derived(
+		dates
+			.map((x, i) =>
+				x.slice(0, 4) === (dates[i - 1] ?? today()).slice(0, 4)
+					? dayName(x).split(',')[0]
+					: dayName(x)
+			)
+			.join(', ')
 	);
 </script>
 
@@ -46,32 +84,63 @@
 		{#each Object.entries(recurringKinds) as [k, name] (k)}<option value={k}>{name}</option>{/each}
 	</select>
 </Field>
-<Field label="Amount" id="{uid}-amount">
-	<span class="together">
-		<input
-			id="{uid}-amount"
-			class="qty"
-			inputmode="decimal"
-			placeholder="0.00"
-			bind:value={d.amount}
-		/>
-		<select bind:value={d.commodity} disabled={!creates} aria-label="Commodity">
-			{#each commodities as c (c.id)}<option value={c.id}>{c.code}</option>{/each}
-		</select>
-	</span>
-</Field>
-<Field label="Every" id="{uid}-every">
-	<span class="together">
-		<input id="{uid}-every" class="qty" inputmode="numeric" bind:value={d.every} />
-		<select bind:value={d.unit} aria-label="Unit">
-			{#each Object.entries(units) as [u, name] (u)}
-				<option value={u}>{d.every.trim() === '1' ? u : name}</option>
+{#if d.amounts}
+	{@const code = ref.commodities.get(d.commodity)?.code}
+	<Field label="Amount" top>
+		<div class="amounts">
+			{#each d.amounts as a, i (a)}
+				<div class="amount">
+					<input
+						class="qty"
+						inputmode="decimal"
+						placeholder="0.00"
+						bind:value={a.amount}
+						aria-label="Amount"
+					/>
+					<span class="from">
+						{code} from <DateField bind:value={a.from} required label="Amount from" />
+						<Button
+							onclick={() => d.amounts?.splice(i, 1)}
+							disabled={d.amounts.length === 1}
+							aria-label="Remove amount"
+						>
+							✕
+						</Button>
+					</span>
+				</div>
 			{/each}
-		</select>
-	</span>
-</Field>
+		</div>
+		<Button onclick={() => d.amounts?.unshift({ from: today(), amount: '' })}>Add amount</Button>
+	</Field>
+{:else}
+	<Field label="Amount" id="{uid}-amount">
+		<span class="together">
+			<input
+				id="{uid}-amount"
+				class="qty"
+				inputmode="decimal"
+				placeholder="0.00"
+				bind:value={d.amount}
+			/>
+			<select bind:value={d.commodity} disabled={!creates} aria-label="Commodity">
+				{#each commodities as c (c.id)}<option value={c.id}>{c.code}</option>{/each}
+			</select>
+		</span>
+	</Field>
+{/if}
 <Field label="First due" id="{uid}-first">
 	<DateField id="{uid}-first" bind:value={d.firstDue} required />
+</Field>
+<Field label="Repeats" id="{uid}-repeats">
+	<input
+		id="{uid}-repeats"
+		bind:value={d.repeats}
+		aria-invalid={wrong !== null}
+		aria-describedby="{uid}-dates"
+	/>
+	{#snippet status()}
+		<span id="{uid}-dates" class:error={wrong !== null}>{wrong ?? (listed && `${listed}…`)}</span>
+	{/snippet}
 </Field>
 <Field label="Ends" id="{uid}-ends">
 	<DateField id="{uid}-ends" bind:value={d.ends} />
@@ -110,6 +179,30 @@
 {/if}
 
 <style>
+	.amounts {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+		max-height: 24rem;
+		margin-bottom: var(--space-1);
+		overflow-y: auto;
+	}
+	.amount {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-2);
+	}
+	.amount .qty {
+		flex: 1 1 6rem;
+	}
+	.from {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.error {
+		color: var(--color-negative);
+	}
 	.together {
 		display: flex;
 		gap: var(--space-1);

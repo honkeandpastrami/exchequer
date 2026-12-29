@@ -312,6 +312,21 @@ pub struct Opening {
     pub commodity: Option<String>,
 }
 
+/// What something recurring is expected to be from a day on, until the next
+/// one's.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AmountFrom {
+    /// `YYYY-MM-DD`
+    pub from: String,
+    /// A positive decimal string.
+    pub amount: String,
+    /// As `get_recurring` shows it: what a payment changed it to, expected
+    /// from the next due date on.
+    #[serde(default)]
+    pub paid: bool,
+}
+
 /// A recurring expense or income: rent, a subscription, a salary. It says
 /// what to expect and never makes a transaction. What's left out of an update
 /// stays.
@@ -324,16 +339,19 @@ pub struct RecurringChange {
     pub new_name: Option<String>,
     /// With `create`: `expense` or `income`.
     pub kind: Option<String>,
-    /// What's expected next, a positive decimal string. Once one is paid,
-    /// the next is expected to be as much.
+    /// With `create`: what's expected, a positive decimal string. Once a new
+    /// price is paid, that's expected.
     pub amount: Option<String>,
+    /// With `update`: every amount and from when, past ones included, in
+    /// place of those `get_recurring` shows. Past due dates expect what these
+    /// say.
+    pub amounts: Option<Vec<AmountFrom>>,
     /// With `create` (default: USD).
     pub commodity: Option<String>,
-    /// Due every so many `unit`s (default: 1).
-    pub every: Option<u16>,
-    /// `day`, `week`, `month` or `year`.
-    pub unit: Option<String>,
-    /// `YYYY-MM-DD`. The others are counted from it.
+    /// When it's due: an iCalendar recurrence rule, such as
+    /// `FREQ=MONTHLY;INTERVAL=2;BYDAY=1FR`. Its end goes in `ends`.
+    pub rule: Option<String>,
+    /// `YYYY-MM-DD`. The rule counts from it.
     pub first_due: Option<String>,
     /// Nothing is due after this day; `none` for no end.
     pub ends: Option<String>,

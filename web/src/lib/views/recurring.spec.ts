@@ -13,7 +13,6 @@ import {
 	recurringDraft,
 	recurringEdit,
 	recurringProblems,
-	scheduleName,
 	type Item
 } from './recurring';
 
@@ -35,10 +34,11 @@ const item = (more: Partial<Item> = {}): Item => ({
 	name: 'Gym',
 	kind: 'expense',
 	commodity_id: 'usd',
-	amount: '40.00',
-	amount_from: '2026-01-05',
-	every: 1,
-	unit: 'month',
+	amounts: [
+		{ from: '2026-01-05', amount: '40.00' },
+		{ from: '2026-02-05', amount: '45.00', paid: true }
+	],
+	rule: 'FREQ=MONTHLY',
 	first_due: '2026-01-05',
 	standing: 'current',
 	dues: [
@@ -61,17 +61,6 @@ const ref = (items: Item[]): Reference => ({
 });
 
 describe('a recurring expense or income', () => {
-	it('says when it repeats', () => {
-		const at = (every: number, unit: Schemas['RecurringUnit'], first_due: string) =>
-			scheduleName({ every, unit, first_due });
-		expect(at(1, 'month', '2026-01-01')).toBe('Every month on the 1st');
-		expect(at(3, 'month', '2026-01-12')).toBe('Every 3 months on the 12th');
-		expect(at(1, 'month', '2026-01-23')).toBe('Every month on the 23rd');
-		expect(at(2, 'week', '2026-01-02')).toBe('Every 2 weeks on Friday');
-		expect(at(1, 'year', '2026-04-15')).toBe('Every year on Apr 15');
-		expect(at(10, 'day', '2026-04-15')).toBe('Every 10 days');
-	});
-
 	it('expects what is due next, and says when the price changed', () => {
 		expect(expected(item())).toBe('45.00');
 		// One that's late was expected at the price before.
@@ -116,21 +105,40 @@ describe('its form', () => {
 		expect(newRecurring({ ...d, amount: '1,200.00' })).toMatchObject({
 			name: 'Gym',
 			amount: '1200.00',
+			rule: 'FREQ=MONTHLY',
 			match_past: true,
 			ends: null
 		});
 		expect(recurringEdit(d, { ...d })).toEqual({});
-		expect(recurringEdit(d, { ...d, amount: '50', ends: '2026-12-31' })).toEqual({
-			amount: '50',
+		expect(recurringEdit(d, { ...d, repeats: 'every 2 weeks', ends: '2026-12-31' })).toEqual({
+			rule: expect.stringMatching(/WEEKLY/) as string,
 			ends: '2026-12-31'
 		});
 	});
 
+	it('lists its amounts newest first, and sends them all once one changes', () => {
+		const d = recurringDraft(item(), 'usd');
+		expect(d.amounts?.map((a) => a.amount)).toEqual(['45.00', '40.00']);
+		const [paid, first] = d.amounts!;
+		const set = { from: '2026-04-01', amount: '1,050' };
+		expect(recurringEdit(d, { ...d, amounts: [set, paid, first] })).toEqual({
+			amounts: [first, paid, { ...set, amount: '1050' }]
+		});
+		// Edited, it's no longer what a payment changed.
+		expect(recurringEdit(d, { ...d, amounts: [{ ...paid, amount: '44' }, first] })).toEqual({
+			amounts: [first, { from: paid.from, amount: '44' }]
+		});
+		expect(recurringEdit(d, { ...d, amounts: [first] })).toEqual({ amounts: [first] });
+	});
+
 	it('points out what is missing', () => {
+		expect(recurringDraft({}, 'usd').repeats).toBe('every month');
 		expect(recurringProblems(recurringDraft({}, 'usd'))).toHaveLength(3);
 		const d = recurringDraft(item(), 'usd');
 		expect(recurringProblems(d)).toEqual([]);
-		expect(recurringProblems({ ...d, every: '0', ends: '2025-01-01' })).toHaveLength(2);
+		expect(recurringProblems({ ...d, repeats: 'often', ends: '2025-01-01' })).toHaveLength(2);
+		expect(recurringProblems({ ...d, amounts: [] })).toHaveLength(1);
+		expect(recurringProblems({ ...d, amounts: [{ from: '', amount: '0' }] })).toHaveLength(2);
 	});
 });
 

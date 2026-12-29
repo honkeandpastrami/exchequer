@@ -29,9 +29,9 @@ import {
 	recurringEdit,
 	recurringKinds,
 	recurringProblems,
-	scheduleName,
 	type RecurringDraft
 } from './recurring';
+import { scheduleName } from './repeats';
 import type { Quantity } from './transactions';
 
 type Body = { set?: Snapshot | null; before?: Snapshot | null; after?: Snapshot | null };
@@ -125,7 +125,14 @@ function fields(entity: Entity, s: Snapshot, ref: Reference): [string, string][]
 				id ? (m.get(str(id))?.name ?? '?') : '';
 			return [
 				['Kind', recurringKinds[s.kind as Schemas['RecurringKind']] ?? ''],
-				['Amount', money(s.amount, s.commodity_id, ref)],
+				[
+					'Amount',
+					s.amounts
+						? list<Schemas['RecurringAmount']>(s.amounts)
+								.map((a) => `${money(a.amount, s.commodity_id, ref)} from ${dayName(a.from)}`)
+								.join(', ')
+						: money(s.amount, s.commodity_id, ref)
+				],
 				['Repeats', scheduleName(s as unknown as Schemas['Recurring'])],
 				['First due', dayName(str(s.first_due))],
 				['Ends', s.ends ? dayName(str(s.ends)) : ''],

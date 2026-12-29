@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, kind, commodity_id, amount, amount_from,\n                  past_amounts AS \"past_amounts: Vec<Decimal>\", past_amounts_from, every, unit,\n                  first_due, ends, counterparty_id, category_id, purpose_id, version\n           FROM recurring WHERE $1::uuid[] IS NULL OR id = ANY($1) ORDER BY lower(name), id",
+  "query": "SELECT id, name, kind, commodity_id,\n                  amounts AS \"amounts: Vec<Decimal>\", amounts_from, amounts_paid, counted, rule,\n                  first_due, ends, counterparty_id, category_id, purpose_id, version\n           FROM recurring WHERE $1::uuid[] IS NULL OR id = ANY($1) ORDER BY lower(name), id",
   "describe": {
     "columns": [
       {
@@ -49,72 +49,61 @@
       },
       {
         "ordinal": 4,
-        "name": "amount",
-        "type_info": "Numeric",
+        "name": "amounts: Vec<Decimal>",
+        "type_info": "NumericArray",
         "origin": {
           "Table": {
             "table": "recurring",
-            "name": "amount"
+            "name": "amounts"
           }
         }
       },
       {
         "ordinal": 5,
-        "name": "amount_from",
-        "type_info": "Date",
+        "name": "amounts_from",
+        "type_info": "DateArray",
         "origin": {
           "Table": {
             "table": "recurring",
-            "name": "amount_from"
+            "name": "amounts_from"
           }
         }
       },
       {
         "ordinal": 6,
-        "name": "past_amounts: Vec<Decimal>",
-        "type_info": "NumericArray",
+        "name": "amounts_paid",
+        "type_info": "BoolArray",
         "origin": {
           "Table": {
             "table": "recurring",
-            "name": "past_amounts"
+            "name": "amounts_paid"
           }
         }
       },
       {
         "ordinal": 7,
-        "name": "past_amounts_from",
-        "type_info": "DateArray",
+        "name": "counted",
+        "type_info": "Date",
         "origin": {
           "Table": {
             "table": "recurring",
-            "name": "past_amounts_from"
+            "name": "counted"
           }
         }
       },
       {
         "ordinal": 8,
-        "name": "every",
-        "type_info": "Int2",
+        "name": "rule",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "recurring",
-            "name": "every"
+            "name": "rule"
           }
         }
       },
       {
         "ordinal": 9,
-        "name": "unit",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "recurring",
-            "name": "unit"
-          }
-        }
-      },
-      {
-        "ordinal": 10,
         "name": "first_due",
         "type_info": "Date",
         "origin": {
@@ -125,7 +114,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 10,
         "name": "ends",
         "type_info": "Date",
         "origin": {
@@ -136,7 +125,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 11,
         "name": "counterparty_id",
         "type_info": "Uuid",
         "origin": {
@@ -147,7 +136,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 12,
         "name": "category_id",
         "type_info": "Uuid",
         "origin": {
@@ -158,7 +147,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 13,
         "name": "purpose_id",
         "type_info": "Uuid",
         "origin": {
@@ -169,7 +158,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 14,
         "name": "version",
         "type_info": "Int8",
         "origin": {
@@ -193,8 +182,7 @@
       false,
       false,
       false,
-      false,
-      false,
+      true,
       false,
       false,
       true,
@@ -204,5 +192,5 @@
       false
     ]
   },
-  "hash": "80e1417ad72043797e9f8c74360f9414516e84fd4013f00a06ff2ef5976350d8"
+  "hash": "5c9fe0e540777d722c15bd89dbcb3404ca249f6646e7817990c9f3b04915ebed"
 }

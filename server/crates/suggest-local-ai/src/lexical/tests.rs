@@ -19,6 +19,7 @@ fn labels(cp: Uuid, cat: Uuid, purpose: Option<Uuid>) -> Labels {
         counterparty: Value::Id(cp),
         category: Value::Id(cat),
         purpose: purpose.into(),
+        recurring: Value::None,
     }
 }
 
@@ -111,6 +112,7 @@ fn history() -> History {
             },
         ],
         examples,
+        recurring: vec![],
     }
 }
 
@@ -123,6 +125,7 @@ fn row(account: Option<Uuid>, amount: i64, description: &str) -> Row {
         raw: serde_json::Value::Null,
         facts: Facts::default(),
         transfer_candidates: Vec::new(),
+        due: Vec::new(),
         duplicates: None,
     }
 }
@@ -293,4 +296,62 @@ fn a_backtest_measures_the_method() {
     assert!(cp.asked > 30 && cp.correct == cp.asked, "{cp:?}");
     assert_eq!(r.accounts.asked, 2);
     assert_eq!(r.accounts.correct, 2);
+}
+
+const CLUB: Uuid = Uuid::from_u128(40);
+
+/// The history, where the café's coffee of the 1st pays a monthly club.
+fn with_club() -> History {
+    let mut h = history();
+    let mut dues = Vec::new();
+    for e in &mut h.examples {
+        if e.labels.counterparty == Value::Id(CAFE) && e.date.day() == 1 {
+            e.labels.recurring = Value::Id(CLUB);
+            e.amount = Decimal::new(-2500, 2);
+            e.description = "CORNER CAFE COFFEE CLUB".into();
+            dues.push(suggest::DueDate {
+                date: e.date,
+                expected: Decimal::new(2500, 2),
+                paid_by: Some(e.transaction),
+            });
+        }
+    }
+    h.recurring = vec![suggest::Recurring {
+        id: CLUB,
+        income: false,
+        commodity: Uuid::from_u128(50),
+        dues,
+    }];
+    h
+}
+
+#[test]
+fn what_is_recurring_is_learned_like_any_label() {
+    let m = LexicalKnn.train(&with_club());
+    let mut r = row(Some(CARD), -2500, "CORNER CAFE COFFEE CLUB");
+    r.due = vec![suggest::Due {
+        recurring: CLUB,
+        date: date!(2026 - 01 - 01),
+        expected: Decimal::new(2500, 2),
+    }];
+    let recurring = |r: &Row| {
+        m.labels(std::slice::from_ref(r))[0]
+            .recurring
+            .clone()
+            .unwrap()
+    };
+    let paid = recurring(&r);
+    assert_eq!(paid.value, Value::Id(CLUB));
+    // Not due: it pays nothing.
+    let again = Row {
+        due: Vec::new(),
+        ..r.clone()
+    };
+    assert_eq!(recurring(&again).value, Value::None);
+    // An ordinary coffee.
+    r.description = "SQ *CORNER CAFE #0412 01/10".into();
+    r.amount = Decimal::new(-463, 2);
+    let coffee = recurring(&r);
+    assert_eq!(coffee.value, Value::None);
+    assert!(coffee.confidence >= CONFIDENT);
 }

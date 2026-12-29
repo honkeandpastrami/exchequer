@@ -7,12 +7,12 @@ use std::collections::{BTreeMap, HashMap};
 use external_calls::decision::Question;
 use rust_decimal::Decimal;
 use serde_json::{Value as Json, json};
-use suggest::{Candidate, Example, History, Label, Row, Statement, Value};
+use suggest::{Candidate, Due, Example, History, Label, Row, Statement, Value};
 use suggest_local_ai::normalize;
 use time::Date;
 use uuid::Uuid;
 
-use crate::params::{CANDIDATES, PAYMENTS, STATEMENT_ROWS, TEXT, USAGE, USUAL};
+use crate::params::{CANDIDATES, STATEMENT_ROWS, TEXT, USAGE, USUAL};
 use crate::prompts::{LABELS, render};
 
 /// One of your accounts, as remote AI may describe it.
@@ -47,6 +47,8 @@ pub struct Catalog {
     pub cash: Option<Uuid>,
     pub categories: Vec<(Uuid, String)>,
     pub parties: Vec<PartyInfo>,
+    /// Recurring expenses and income.
+    pub recurring: Vec<(Uuid, String)>,
 }
 
 /// A question and the value each option stands for; options standing for
@@ -155,19 +157,6 @@ fn spread<T>(items: &[T], n: usize) -> Vec<&T> {
     (0..n).map(|i| &items[i * items.len() / n]).collect()
 }
 
-/// Something recurring that's due and not paid.
-#[derive(Debug, Clone)]
-pub struct Due {
-    pub id: Uuid,
-    pub name: String,
-    pub due: Date,
-    pub expected: Decimal,
-    pub counterparty: Option<Uuid>,
-    pub category: Option<Uuid>,
-    /// What paid it before (when, how much, the bank text), oldest first.
-    pub payments: Vec<(Date, Decimal, String)>,
-}
-
 /// The ledger, summarized for questions.
 pub struct Context {
     catalog: Catalog,
@@ -180,6 +169,7 @@ pub struct Context {
     categories: HashMap<Uuid, Usage>,
     /// By party; `None` is no purpose (a transfer's).
     purposes: HashMap<Value, Usage>,
+    recurring: HashMap<Uuid, Usage>,
     /// Each account's last six months.
     accounts: HashMap<Uuid, Usage>,
 }
@@ -196,6 +186,7 @@ impl Context {
             counterparties: HashMap::new(),
             categories: HashMap::new(),
             purposes: HashMap::new(),
+            recurring: HashMap::new(),
             accounts: HashMap::new(),
             examples: Vec::new(),
         };
@@ -217,6 +208,9 @@ impl Context {
                 }
                 if let Some(id) = e.labels.category.id() {
                     c.categories.entry(id).or_default().add(e);
+                }
+                if let Some(id) = e.labels.recurring.id() {
+                    c.recurring.entry(id).or_default().add(e);
                 }
                 if !transfer {
                     c.purposes.entry(e.labels.purpose).or_default().add(e);
@@ -249,6 +243,10 @@ impl Context {
 
     fn category(&self, v: Value) -> String {
         self.name(v, &self.catalog.categories, &LABELS.no_category)
+    }
+
+    fn recurring(&self, v: Value) -> String {
+        self.name(v, &self.catalog.recurring, &LABELS.none_of_these)
     }
 
     fn party(&self, v: Value) -> String {
@@ -313,7 +311,7 @@ impl Context {
     }
 
     fn example_json(&self, e: &Example) -> Json {
-        json!({
+        let mut j = json!({
             "date": e.date.to_string(),
             "description": text(&e.description),
             "amount": money(e.amount),
@@ -322,7 +320,11 @@ impl Context {
             "counterparty": self.counterparty(e.labels.counterparty),
             "category": self.category(e.labels.category),
             "purpose": self.party(e.labels.purpose),
-        })
+        });
+        if e.labels.recurring != Value::None {
+            j["recurring"] = json!(self.recurring(e.labels.recurring));
+        }
+        j
     }
 
     /// The bank's own fields that say what kind of transaction it is
@@ -424,6 +426,26 @@ impl Context {
         )
     }
 
+    /// Something recurring, and what's due of it.
+    fn recurring_option(&self, d: &Due) -> String {
+        let usage = self.recurring.get(&d.recurring).map(|u| {
+            json!({
+                "latest": u.latest.as_ref().map(|l| &l.1),
+                "counterparties": self.shares(&u.counterparties, 2, |v| self.counterparty(v)),
+                "amount": u.typical(),
+                "count": u.count,
+            })
+        });
+        render(
+            "options/recurring.j2",
+            &json!({
+                "due": d.date.to_string(),
+                "expected": money(d.expected),
+                "usage": usage,
+            }),
+        )
+    }
+
     /// A question over `options` (each a key, its value and its
     /// description), plus `extra` options standing for no answer.
     fn question<T>(
@@ -455,44 +477,6 @@ impl Context {
         }
     }
 
-    /// Which of `dues` a row pays, or none.
-    pub fn recurring_question(&self, row: &Row, dues: &[Due]) -> Options<Option<Uuid>> {
-        let seed = format!("{}|{}|{}", row.date, row.amount, row.description);
-        let options = dues
-            .iter()
-            .map(|d| {
-                let last = d.payments.len().saturating_sub(PAYMENTS);
-                let payments: Vec<Json> = d.payments[last..]
-                    .iter()
-                    .map(|(date, amount, description)| {
-                        json!({
-                            "date": date.to_string(),
-                            "amount": money(*amount),
-                            "description": text(description),
-                        })
-                    })
-                    .collect();
-                let means = render(
-                    "options/recurring.j2",
-                    &json!({
-                        "due": d.due.to_string(),
-                        "expected": money(d.expected),
-                        "counterparty": d.counterparty.map(|c| self.counterparty(Value::Id(c))),
-                        "category": d.category.map(|c| self.category(Value::Id(c))),
-                        "payments": payments,
-                    }),
-                );
-                (d.name.clone(), Some(d.id), means)
-            })
-            .chain([(
-                LABELS.none_of_these.clone(),
-                None,
-                LABELS.nothing_recurring.clone(),
-            )])
-            .collect();
-        Self::question("recurring", options, &[], &seed)
-    }
-
     /// The state and the questions for a row's open labels.
     pub fn row(&self, row: &Row, similar: &[Uuid]) -> (Json, Vec<(Label, Options<Value>)>) {
         let similar: Vec<&Example> = similar
@@ -509,6 +493,7 @@ impl Context {
                 Label::Counterparty => self.counterparty_question(row, &similar, &seed),
                 Label::Category => self.category_question(&seed),
                 Label::Purpose => self.purpose_question(&seed),
+                Label::Recurring => self.recurring_question(row, &seed),
             };
             if let Some(o) = o {
                 asked.push((label, o));
@@ -546,11 +531,15 @@ impl Context {
         }
         let mut settled = BTreeMap::new();
         for l in Label::ALL {
-            if let Some(v) = row.facts.get(l) {
+            // Nothing due is no news.
+            if let Some(v) = row.facts.get(l)
+                && !(l == Label::Recurring && row.due.is_empty())
+            {
                 let name = match l {
                     Label::Counterparty => self.counterparty(v),
                     Label::Category => self.category(v),
                     Label::Purpose => self.party(v),
+                    Label::Recurring => self.recurring(v),
                 };
                 settled.insert(l.as_str(), name);
             }
@@ -563,6 +552,32 @@ impl Context {
                 similar.iter().map(|e| self.example_json(e)).collect();
         }
         (state, asked)
+    }
+
+    /// What's due; nothing, nothing to ask.
+    fn recurring_question(&self, row: &Row, seed: &str) -> Option<Options<Value>> {
+        if row.due.is_empty() {
+            return None;
+        }
+        let options = row
+            .due
+            .iter()
+            .map(|d| {
+                let v = Value::Id(d.recurring);
+                (self.recurring(v), v, self.recurring_option(d))
+            })
+            .chain([(
+                LABELS.none_of_these.clone(),
+                Value::None,
+                LABELS.nothing_recurring.clone(),
+            )])
+            .collect();
+        Some(Self::question(
+            "recurring",
+            options,
+            &[(&LABELS.cannot_tell, &LABELS.cannot_tell_means)],
+            seed,
+        ))
     }
 
     /// Candidates only: the counterparties of similar transactions and of

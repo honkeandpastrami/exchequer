@@ -1096,9 +1096,40 @@
                   "type": "string"
                 },
                 "amount": {
-                  "description": "What's expected next, a positive decimal string. Once one is paid,\nthe next is expected to be as much.",
+                  "description": "With `create`: what's expected, a positive decimal string. Once a new\nprice is paid, that's expected.",
                   "type": [
                     "string",
+                    "null"
+                  ]
+                },
+                "amounts": {
+                  "description": "With `update`: every amount and from when, past ones included, in\nplace of those `get_recurring` shows. Past due dates expect what these\nsay.",
+                  "items": {
+                    "additionalProperties": false,
+                    "description": "What something recurring is expected to be from a day on, until the next\none's.",
+                    "properties": {
+                      "amount": {
+                        "description": "A positive decimal string.",
+                        "type": "string"
+                      },
+                      "from": {
+                        "description": "`YYYY-MM-DD`",
+                        "type": "string"
+                      },
+                      "paid": {
+                        "default": false,
+                        "description": "As `get_recurring` shows it: what a payment changed it to, expected\nfrom the next due date on.",
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "amount"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "array",
                     "null"
                   ]
                 },
@@ -1129,18 +1160,8 @@
                     "null"
                   ]
                 },
-                "every": {
-                  "description": "Due every so many `unit`s (default: 1).",
-                  "format": "uint16",
-                  "maximum": 65535,
-                  "minimum": 0,
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
                 "first_due": {
-                  "description": "`YYYY-MM-DD`. The others are counted from it.",
+                  "description": "`YYYY-MM-DD`. The rule counts from it.",
                   "type": [
                     "string",
                     "null"
@@ -1176,8 +1197,8 @@
                     "null"
                   ]
                 },
-                "unit": {
-                  "description": "`day`, `week`, `month` or `year`.",
+                "rule": {
+                  "description": "When it's due: an iCalendar recurrence rule, such as\n`FREQ=MONTHLY;INTERVAL=2;BYDAY=1FR`. Its end goes in `ends`.",
                   "type": [
                     "string",
                     "null"

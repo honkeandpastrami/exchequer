@@ -4096,6 +4096,62 @@
         ]
       }
     },
+    "/api/v1/recurring/dates": {
+      "get": {
+        "tags": [
+          "recurring"
+        ],
+        "summary": "When something would be due, by its rule.",
+        "operationId": "recurring_dates",
+        "parameters": [
+          {
+            "name": "rule",
+            "in": "query",
+            "description": "An iCalendar recurrence rule.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "first_due",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecurringDates"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/recurring/draft": {
       "get": {
         "tags": [
@@ -6227,7 +6283,7 @@
           {
             "name": "method",
             "in": "query",
-            "description": "The local method to measure, as configured (`lexical-knn-v2`); the\nserver's own if omitted.",
+            "description": "The local method to measure, as configured (`lexical-knn-v3`); the\nserver's own if omitted.",
             "required": false,
             "schema": {
               "type": "string"
@@ -10299,22 +10355,13 @@
           "kind",
           "commodity_id",
           "amount",
-          "every",
-          "unit",
+          "rule",
           "first_due"
         ],
         "properties": {
           "amount": {
             "type": "string",
             "description": "Positive."
-          },
-          "amount_from": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date",
-            "description": "`first_due` if omitted; today, with `match_past`."
           },
           "category_id": {
             "type": [
@@ -10341,11 +10388,6 @@
             ],
             "format": "date"
           },
-          "every": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
           "first_due": {
             "type": "string",
             "format": "date"
@@ -10355,7 +10397,7 @@
           },
           "match_past": {
             "type": "boolean",
-            "description": "Also match the past transactions that paid it, as far as they can be\ntold: same other side, near a due date, a similar amount."
+            "description": "Also match the past transactions that paid it: those like it, for the\nsame other side and a similar amount, one for each due date."
           },
           "name": {
             "type": "string"
@@ -10367,8 +10409,9 @@
             ],
             "format": "uuid"
           },
-          "unit": {
-            "$ref": "#/components/schemas/RecurringUnit"
+          "rule": {
+            "type": "string",
+            "description": "An iCalendar recurrence rule: `FREQ` (daily to yearly), with\n`INTERVAL`, `BYMONTH`, `BYMONTHDAY`, `BYDAY`, `BYSETPOS`..."
           }
         },
         "additionalProperties": false
@@ -12144,20 +12187,17 @@
           "name",
           "kind",
           "commodity_id",
-          "amount",
-          "amount_from",
-          "every",
-          "unit",
+          "amounts",
+          "rule",
           "first_due"
         ],
         "properties": {
-          "amount": {
-            "type": "string",
-            "description": "Expected on the due dates from `amount_from` on, until one is paid;\nthen, what was last paid."
-          },
-          "amount_from": {
-            "type": "string",
-            "format": "date"
+          "amounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecurringAmount"
+            },
+            "description": "What's expected, oldest first. A payment at a new price adds one."
           },
           "category_id": {
             "type": [
@@ -12186,12 +12226,6 @@
             "format": "date",
             "description": "Nothing is due after it."
           },
-          "every": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Due every so many `unit`s, from `first_due` on. One on the 31st is due\non the last day of shorter months.",
-            "minimum": 0
-          },
           "first_due": {
             "type": "string",
             "format": "date"
@@ -12213,8 +12247,49 @@
             ],
             "format": "uuid"
           },
-          "unit": {
-            "$ref": "#/components/schemas/RecurringUnit"
+          "rule": {
+            "type": "string",
+            "description": "When it's due, from `first_due` on: an iCalendar recurrence rule, such\nas `FREQ=MONTHLY;INTERVAL=2;BYDAY=1FR`. A day a month doesn't have is\nits last."
+          }
+        }
+      },
+      "RecurringAmount": {
+        "type": "object",
+        "description": "What's expected from a day on, until the next one's.",
+        "required": [
+          "from",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "Positive."
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "paid": {
+            "type": "boolean",
+            "description": "The price a payment for the due date `from` changed it to: expected\nfrom the next due date on."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecurringDates": {
+        "type": "object",
+        "description": "When something would be due.",
+        "required": [
+          "dates"
+        ],
+        "properties": {
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The first few."
           }
         }
       },
@@ -12226,8 +12301,7 @@
           "kind",
           "commodity_id",
           "amount",
-          "every",
-          "unit",
+          "rule",
           "first_due",
           "payments"
         ],
@@ -12253,11 +12327,6 @@
             ],
             "format": "uuid"
           },
-          "every": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
           "first_due": {
             "type": "string",
             "format": "date"
@@ -12282,8 +12351,8 @@
             ],
             "format": "uuid"
           },
-          "unit": {
-            "$ref": "#/components/schemas/RecurringUnit"
+          "rule": {
+            "type": "string"
           }
         }
       },
@@ -12321,20 +12390,15 @@
         "type": "object",
         "description": "Fields left out stay as they are.",
         "properties": {
-          "amount": {
+          "amounts": {
             "type": [
-              "string",
+              "array",
               "null"
             ],
-            "description": "Positive."
-          },
-          "amount_from": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date",
-            "description": "Today if omitted and the amount changes. Due dates before it still\nexpect what they did."
+            "items": {
+              "$ref": "#/components/schemas/RecurringAmount"
+            },
+            "description": "All of them, in place of those it has."
           },
           "category_id": {
             "type": [
@@ -12358,14 +12422,6 @@
             "format": "date",
             "description": "`null`: no end."
           },
-          "every": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "minimum": 0
-          },
           "first_due": {
             "type": [
               "string",
@@ -12386,14 +12442,10 @@
             ],
             "format": "uuid"
           },
-          "unit": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/RecurringUnit"
-              },
-              {
-                "type": "null"
-              }
+          "rule": {
+            "type": [
+              "string",
+              "null"
             ]
           }
         },
@@ -12554,15 +12606,6 @@
           }
         ],
         "description": "One, and what became of each due date."
-      },
-      "RecurringUnit": {
-        "type": "string",
-        "enum": [
-          "day",
-          "week",
-          "month",
-          "year"
-        ]
       },
       "RefreshRequest": {
         "type": "object",

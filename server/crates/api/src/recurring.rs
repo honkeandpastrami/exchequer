@@ -2,21 +2,21 @@
 //! again, and the transactions that paid it, split by split. It never makes
 //! a transaction.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use axum::Extension;
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use ledger::recurring::{Expectation, Schedule, Standing, Status, Unit, standing};
+use ledger::recurring::{Expectation, Expected, Rule, Schedule, Standing, Status, standing};
 use ledger::{Amount, recurring as rules};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use store::audit::Action;
 use store::recurring::{LooseRow, PaymentRow, RecurringRow};
-use suggest::Value;
-use suggest_local_ai::recurring as local;
-use time::{Date, Duration};
+use suggest::{Facts, Label, Row, Value};
+use time::{Date, Duration, OffsetDateTime};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -27,12 +27,14 @@ use crate::auth::Principal;
 use crate::common::{Snapshot, audit, delete_error, id_cursor, nullable, valid_name, write_error};
 use crate::conventions::{IfMatch, Page, PageParams, etag};
 use crate::problem::{Json, Path, Problem, Query};
+use crate::suggestions::Suggestions;
 use crate::transactions::set_recurring;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list, create))
         .routes(routes!(draft))
+        .routes(routes!(dates))
         .routes(routes!(get, update, delete))
 }
 
@@ -67,47 +69,26 @@ impl RecurringKind {
     }
 }
 
+/// What's expected from a day on, until the next one's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum RecurringUnit {
-    Day,
-    Week,
-    Month,
-    Year,
+#[serde(deny_unknown_fields)]
+pub struct RecurringAmount {
+    from: Date,
+    /// Positive.
+    #[schema(value_type = String)]
+    amount: Amount,
+    /// The price a payment for the due date `from` changed it to: expected
+    /// from the next due date on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    paid: bool,
 }
 
-impl RecurringUnit {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Day => "day",
-            Self::Week => "week",
-            Self::Month => "month",
-            Self::Year => "year",
-        }
-    }
-
-    fn parse(s: &str) -> Result<Self, Problem> {
-        [Self::Day, Self::Week, Self::Month, Self::Year]
-            .into_iter()
-            .find(|u| u.as_str() == s)
-            .ok_or_else(Problem::internal)
-    }
-
-    const fn rule(self) -> Unit {
-        match self {
-            Self::Day => Unit::Day,
-            Self::Week => Unit::Week,
-            Self::Month => Unit::Month,
-            Self::Year => Unit::Year,
-        }
-    }
-
-    const fn of(u: Unit) -> Self {
-        match u {
-            Unit::Day => Self::Day,
-            Unit::Week => Self::Week,
-            Unit::Month => Self::Month,
-            Unit::Year => Self::Year,
+impl From<Expected> for RecurringAmount {
+    fn from(e: Expected) -> Self {
+        Self {
+            from: e.from,
+            amount: e.amount,
+            paid: e.paid,
         }
     }
 }
@@ -119,15 +100,12 @@ pub struct Recurring {
     name: String,
     kind: RecurringKind,
     commodity_id: Uuid,
-    /// Expected on the due dates from `amount_from` on, until one is paid;
-    /// then, what was last paid.
-    #[schema(value_type = String)]
-    amount: Amount,
-    amount_from: Date,
-    /// Due every so many `unit`s, from `first_due` on. One on the 31st is due
-    /// on the last day of shorter months.
-    every: u16,
-    unit: RecurringUnit,
+    /// What's expected, oldest first. A payment at a new price adds one.
+    amounts: Vec<RecurringAmount>,
+    /// When it's due, from `first_due` on: an iCalendar recurrence rule, such
+    /// as `FREQ=MONTHLY;INTERVAL=2;BYDAY=1FR`. A day a month doesn't have is
+    /// its last.
+    rule: String,
     first_due: Date,
     /// Nothing is due after it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -141,29 +119,6 @@ pub struct Recurring {
     purpose_id: Option<Uuid>,
     #[serde(skip)]
     version: i64,
-}
-
-impl TryFrom<RecurringRow> for Recurring {
-    type Error = Problem;
-
-    fn try_from(r: RecurringRow) -> Result<Self, Problem> {
-        Ok(Self {
-            id: r.id,
-            name: r.name,
-            kind: RecurringKind::parse(&r.kind)?,
-            commodity_id: r.commodity_id,
-            amount: Amount::from_decimal(r.amount),
-            amount_from: r.amount_from,
-            every: u16::try_from(r.every).map_err(|_| Problem::internal())?,
-            unit: RecurringUnit::parse(&r.unit)?,
-            first_due: r.first_due,
-            ends: r.ends,
-            counterparty_id: r.counterparty_id,
-            category_id: r.category_id,
-            purpose_id: r.purpose_id,
-            version: r.version,
-        })
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -266,17 +221,16 @@ pub struct NewRecurring {
     /// Positive.
     #[schema(value_type = String)]
     amount: Amount,
-    /// `first_due` if omitted; today, with `match_past`.
-    amount_from: Option<Date>,
-    every: u16,
-    unit: RecurringUnit,
+    /// An iCalendar recurrence rule: `FREQ` (daily to yearly), with
+    /// `INTERVAL`, `BYMONTH`, `BYMONTHDAY`, `BYDAY`, `BYSETPOS`...
+    rule: String,
     first_due: Date,
     ends: Option<Date>,
     counterparty_id: Option<Uuid>,
     category_id: Option<Uuid>,
     purpose_id: Option<Uuid>,
-    /// Also match the past transactions that paid it, as far as they can be
-    /// told: same other side, near a due date, a similar amount.
+    /// Also match the past transactions that paid it: those like it, for the
+    /// same other side and a similar amount, one for each due date.
     #[serde(default)]
     pub(crate) match_past: bool,
 }
@@ -286,14 +240,9 @@ pub struct NewRecurring {
 #[serde(deny_unknown_fields)]
 pub struct RecurringEdit {
     name: Option<String>,
-    /// Positive.
-    #[schema(value_type = Option<String>)]
-    amount: Option<Amount>,
-    /// Today if omitted and the amount changes. Due dates before it still
-    /// expect what they did.
-    amount_from: Option<Date>,
-    every: Option<u16>,
-    unit: Option<RecurringUnit>,
+    /// All of them, in place of those it has.
+    amounts: Option<Vec<RecurringAmount>>,
+    rule: Option<String>,
     first_due: Option<Date>,
     /// `null`: no end.
     #[serde(default, deserialize_with = "nullable")]
@@ -319,8 +268,7 @@ pub struct RecurringDraft {
     commodity_id: Uuid,
     #[schema(value_type = String)]
     amount: Amount,
-    every: u16,
-    unit: RecurringUnit,
+    rule: String,
     first_due: Date,
     #[serde(skip_serializing_if = "Option::is_none")]
     counterparty_id: Option<Uuid>,
@@ -339,6 +287,21 @@ pub struct DraftParams {
     /// Which of its splits, from 0.
     #[serde(default)]
     split: i16,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DatesParams {
+    /// An iCalendar recurrence rule.
+    rule: String,
+    first_due: Date,
+}
+
+/// When something would be due.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecurringDates {
+    /// The first few.
+    dates: Vec<Date>,
 }
 
 // ------------------------------------------------------- Expectations ----
@@ -386,17 +349,13 @@ pub(crate) async fn tracked(
 }
 
 fn schedule(r: &RecurringRow) -> Result<Schedule, Problem> {
-    Ok(Schedule {
-        first: r.first_due,
-        every: u16::try_from(r.every).map_err(|_| Problem::internal())?,
-        unit: RecurringUnit::parse(&r.unit)?.rule(),
-        ends: r.ends,
-    })
+    let rule = r.rule.parse().map_err(|_| Problem::internal())?;
+    Ok(Schedule::new(r.first_due, rule, r.ends))
 }
 
 impl Tracked {
-    /// Every due date through `through`.
-    fn worked_out(&self, today: Date, through: Date) -> Result<Vec<rules::Due>, Problem> {
+    /// `f` of what's expected of it.
+    fn expectation<T>(&self, f: impl FnOnce(Expectation<'_>) -> T) -> Result<T, Problem> {
         let payments: Vec<rules::Payment> = self
             .payments
             .iter()
@@ -405,19 +364,50 @@ impl Tracked {
                 amount: Amount::from_decimal(p.amount),
             })
             .collect();
-        let amounts: Vec<(Date, Amount)> = self
-            .row
-            .amounts()
-            .into_iter()
-            .map(|(from, a)| (from, Amount::from_decimal(a)))
+        let r = &self.row;
+        let amounts: Vec<Expected> = r
+            .amounts
+            .iter()
+            .zip(&r.amounts_from)
+            .zip(&r.amounts_paid)
+            .map(|((amount, from), paid)| Expected {
+                from: *from,
+                amount: Amount::from_decimal(*amount),
+                paid: *paid,
+            })
             .collect();
-        Ok(Expectation {
-            schedule: schedule(&self.row)?,
+        Ok(f(Expectation {
+            schedule: &schedule(r)?,
             amounts: &amounts,
+            counted: r.counted,
             payments: &payments,
             known_to: self.known_to,
-        }
-        .dues(today, through))
+        }))
+    }
+
+    /// Every due date through `through`.
+    fn worked_out(&self, today: Date, through: Date) -> Result<Vec<rules::Due>, Problem> {
+        self.expectation(|e| e.dues(today, through))
+    }
+
+    /// As the API shows it.
+    fn item(&self) -> Result<Recurring, Problem> {
+        let r = &self.row;
+        let amounts = self.expectation(|e| e.amounts())?;
+        Ok(Recurring {
+            id: r.id,
+            name: r.name.clone(),
+            kind: RecurringKind::parse(&r.kind)?,
+            commodity_id: r.commodity_id,
+            amounts: amounts.into_iter().map(Into::into).collect(),
+            rule: r.rule.clone(),
+            first_due: r.first_due,
+            ends: r.ends,
+            counterparty_id: r.counterparty_id,
+            category_id: r.category_id,
+            purpose_id: r.purpose_id,
+            version: r.version,
+        })
     }
 
     fn shown(&self, due: &rules::Due) -> RecurringDue {
@@ -456,88 +446,146 @@ impl Tracked {
             standing: standing(&schedule, &dues, today).into(),
             dues: dues[skip..].iter().map(|d| self.shown(d)).collect(),
             extra,
-            item: self.row.try_into()?,
-        })
-    }
-
-    /// As the local matcher sees it. `names`: counterparties'.
-    pub(crate) fn item(&self, names: &HashMap<Uuid, String>) -> Result<local::Item, Problem> {
-        let r = &self.row;
-        let income = r.kind == "income";
-        Ok(local::Item {
-            id: r.id,
-            name: r.name.clone(),
-            income,
-            commodity: r.commodity_id,
-            schedule: schedule(r)?,
-            amounts: r.amounts(),
-            counterparty: r.counterparty_id,
-            category: r.category_id,
-            purpose: r.purpose_id,
-            counterparty_name: r.counterparty_id.and_then(|c| names.get(&c).cloned()),
-            payments: self
-                .payments
-                .iter()
-                .map(|p| local::Paid {
-                    date: p.date,
-                    amount: p.amount,
-                    description: p.description.clone(),
-                    account: Some(p.account_id),
-                    commodity: r.commodity_id,
-                    income,
-                    side: r.counterparty_id.map(Value::Id),
-                })
-                .collect(),
+            item: self.item()?,
         })
     }
 }
 
-/// The counterparties' names, by ID.
-pub(crate) async fn names(db: &mut PgConnection) -> Result<HashMap<Uuid, String>, Problem> {
-    let catalog = store::history::catalog(db).await?;
-    Ok(catalog.counterparties.into_iter().collect())
+/// One, with what paid it.
+async fn tracked_one(db: &mut PgConnection, id: Uuid) -> Result<Option<Tracked>, Problem> {
+    Ok(tracked(db, Some(&[id])).await?.pop())
 }
 
-/// An income or expense that pays nothing recurring, as the matcher sees it.
-pub(crate) fn paid(l: &LooseRow) -> local::Paid {
-    local::Paid {
+/// When everything recurring is due and what paid it, as suggesters see it.
+pub(crate) async fn due_dates(db: &mut PgConnection) -> Result<Vec<suggest::Recurring>, Problem> {
+    let today = OffsetDateTime::now_utc().date();
+    tracked(db, None)
+        .await?
+        .iter()
+        .map(|t| {
+            // Past the next one, to tell how near it is.
+            let through = today + Duration::days(2 * schedule(&t.row)?.days());
+            let dues = t.worked_out(today, through)?;
+            Ok(suggest::Recurring {
+                id: t.row.id,
+                income: t.row.kind == RecurringKind::Income.as_str(),
+                commodity: t.row.commodity_id,
+                dues: dues
+                    .into_iter()
+                    .map(|d| suggest::DueDate {
+                        date: d.date,
+                        expected: d.expected.as_decimal(),
+                        paid_by: d.payment.map(|p| t.payments[p].transaction_id),
+                    })
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
+/// How many past transactions are looked at for what paid one.
+const ALIKE: usize = 100;
+
+/// Of `loose`, those of transactions local AI finds most like `row`, and
+/// `seed`, by date; none but `seed` without local AI.
+async fn alike(
+    db: &mut PgConnection,
+    suggestions: &Suggestions,
+    row: Row,
+    loose: Vec<LooseRow>,
+    seed: Option<(Uuid, i16)>,
+) -> Result<Vec<LooseRow>, Problem> {
+    let ids: HashSet<Uuid> = match suggestions.trained(db).await? {
+        Some(model) => tokio::task::spawn_blocking(move || model.similar(&row, ALIKE))
+            .await
+            .map_err(|_| Problem::internal())?
+            .into_iter()
+            .collect(),
+        None => HashSet::new(),
+    };
+    Ok(loose
+        .into_iter()
+        .filter(|l| ids.contains(&l.transaction_id) || seed == Some((l.transaction_id, l.position)))
+        .collect())
+}
+
+/// Its row, as suggesters see one, if it paid `amount` now to `side`.
+fn as_row(
+    kind: &str,
+    account: Option<Uuid>,
+    date: Date,
+    amount: Decimal,
+    description: &str,
+    side: Value,
+) -> Row {
+    let mut facts = Facts::default();
+    if side != Value::None {
+        facts.set(Label::Counterparty, side);
+    }
+    Row {
+        account,
+        date,
+        amount: if kind == RecurringKind::Income.as_str() {
+            amount
+        } else {
+            -amount
+        },
+        description: description.to_owned(),
+        raw: serde_json::Value::Null,
+        facts,
+        transfer_candidates: Vec::new(),
+        due: Vec::new(),
+        duplicates: None,
+    }
+}
+
+fn side(l: &LooseRow) -> Value {
+    l.other_account_id
+        .map_or_else(|| l.counterparty_id.into(), Value::Account)
+}
+
+fn payments_of(loose: &[LooseRow]) -> Vec<rules::Payment> {
+    let of = |l: &LooseRow| rules::Payment {
         date: l.date,
-        amount: l.amount,
-        description: l.description.clone(),
-        account: Some(l.account_id),
-        commodity: l.commodity_id,
-        income: l.kind == "income",
-        side: Some(
-            l.other_account_id
-                .map_or_else(|| l.counterparty_id.into(), Value::Account),
-        ),
-    }
+        amount: Amount::from_decimal(l.amount),
+    };
+    loose.iter().map(of).collect()
 }
 
-/// Matches the past transactions that paid one, as far as they can be told,
-/// and records each.
+/// Matches the past transactions that paid one, and records each.
 pub(crate) async fn match_past(
     db: &mut PgConnection,
+    suggestions: &Suggestions,
     principal: Principal,
     id: Uuid,
     today: Date,
 ) -> Result<(), Problem> {
-    let Some(t) = tracked(&mut *db, Some(&[id])).await?.pop() else {
+    let Some(r) = store::recurring::list(&mut *db, Some(&[id])).await?.pop() else {
         return Ok(());
     };
-    let item = t.item(&names(&mut *db).await?)?;
-    let loose = store::recurring::loose(&mut *db).await?;
-    let payments: Vec<local::Paid> = loose.iter().map(paid).collect();
-    let mut by_transaction: BTreeMap<Uuid, BTreeSet<i16>> = BTreeMap::new();
-    for i in local::past(&item, &payments, today) {
-        by_transaction
-            .entry(loose[i].transaction_id)
-            .or_default()
-            .insert(loose[i].position);
-    }
-    for (transaction, splits) in by_transaction {
-        set_recurring(db, principal, transaction, |position, was| {
-            if splits.contains(&position) {
+    let Some(amount) = r.amounts.last().copied() else {
+        return Ok(());
+    };
+    let other: Value = r.counterparty_id.into();
+    let mut loose = store::recurring::loose(&mut *db).await?;
+    loose.retain(|l| {
+        l.kind == r.kind
+            && l.commodity_id == r.commodity_id
+            && (other == Value::None || side(l) == other)
+    });
+    let row = as_row(&r.kind, None, today, amount, &r.name, other);
+    let loose = alike(db, suggestions, row, loose, None).await?;
+    let schedule = schedule(&r)?;
+    let through = today + Duration::days(schedule.days() / 2);
+    let paid = rules::follow(
+        &schedule,
+        Amount::from_decimal(amount),
+        &payments_of(&loose),
+        through,
+    );
+    for l in paid.into_iter().map(|i| &loose[i]) {
+        set_recurring(db, principal, l.transaction_id, |position, was| {
+            if position == l.position {
                 Some(id)
             } else {
                 was
@@ -553,18 +601,15 @@ pub(crate) async fn match_past(
 /// As the API shows it now, and its version; `None` if there's none. What
 /// became of its due dates isn't in it.
 pub(crate) async fn snapshot(db: &mut PgConnection, id: Uuid) -> Result<Option<Snapshot>, Problem> {
-    let Some(row) = store::recurring::list(&mut *db, Some(&[id])).await?.pop() else {
+    let Some(found) = tracked_one(db, id).await? else {
         return Ok(None);
     };
-    let item = Recurring::try_from(row)?;
+    let item = found.item()?;
     Snapshot::of(&item, item.version).map(Some)
 }
 
 /// Checks one and writes it.
 async fn write(db: &mut PgConnection, r: &RecurringRow) -> Result<Recurring, Problem> {
-    if !(1..=366).contains(&r.every) {
-        return Err(Problem::invalid("every: 1 to 366"));
-    }
     if r.first_due.year() < FIRST_YEAR {
         return Err(Problem::invalid(format!(
             "first_due: {FIRST_YEAR} or later"
@@ -573,28 +618,46 @@ async fn write(db: &mut PgConnection, r: &RecurringRow) -> Result<Recurring, Pro
     if r.ends.is_some_and(|e| e < r.first_due) {
         return Err(Problem::invalid("ends: before first_due"));
     }
+    r.rule
+        .parse::<Rule>()
+        .and_then(|rule| rule.check(r.first_due))
+        .map_err(|e| Problem::invalid(format!("rule: {e}")))?;
     let commodity = store::commodities::get_many(&mut *db, &[r.commodity_id])
         .await?
         .pop()
         .ok_or_else(|| Problem::invalid("commodity_id: no such commodity"))?;
-    let amount = Amount::from_decimal(r.amount);
-    if !amount.is_positive() {
-        return Err(Problem::invalid("amount: must be positive"));
+    let precision = u32::try_from(commodity.precision).unwrap_or(0);
+    let mut r = r.clone();
+    for a in &mut r.amounts {
+        let amount = Amount::from_decimal(*a);
+        if !amount.is_positive() {
+            return Err(Problem::invalid("amount: must be positive"));
+        }
+        if amount.significant_scale() > precision {
+            return Err(Problem::invalid(format!(
+                "amount: {} has at most {precision} decimals",
+                commodity.code
+            )));
+        }
+        a.rescale(precision);
     }
-    if amount.significant_scale() > u32::try_from(commodity.precision).unwrap_or(0) {
-        return Err(Problem::invalid(format!(
-            "amount: {} has at most {} decimals",
-            commodity.code, commodity.precision
-        )));
-    }
-    store::recurring::upsert(&mut *db, r)
-        .await
-        .map_err(|e| {
-            write_error(e, || {
-                format!("a recurring named {:?} already exists", r.name)
-            })
-        })?
-        .try_into()
+    store::recurring::upsert(&mut *db, &r).await.map_err(|e| {
+        write_error(e, || {
+            format!("a recurring named {:?} already exists", r.name)
+        })
+    })?;
+    tracked_one(db, r.id)
+        .await?
+        .ok_or_else(Problem::internal)?
+        .item()
+}
+
+/// A rule as it's kept: without what doesn't change it.
+fn written(rule: &str) -> Result<String, Problem> {
+    let rule: Rule = rule
+        .parse()
+        .map_err(|e| Problem::invalid(format!("rule: {e}")))?;
+    Ok(rule.to_string())
 }
 
 /// Creates one as `id`, with every check a `POST` makes, and records it.
@@ -611,14 +674,11 @@ pub(crate) async fn create_in(
         name: valid_name(&req.name)?.to_owned(),
         kind: req.kind.as_str().to_owned(),
         commodity_id: req.commodity_id,
-        amount: req.amount.as_decimal(),
-        amount_from: req
-            .amount_from
-            .unwrap_or(if req.match_past { today } else { req.first_due }),
-        past_amounts: Vec::new(),
-        past_amounts_from: Vec::new(),
-        every: i16::try_from(req.every).unwrap_or(i16::MAX),
-        unit: req.unit.as_str().to_owned(),
+        amounts: vec![req.amount.as_decimal()],
+        amounts_from: vec![if req.match_past { today } else { req.first_due }],
+        amounts_paid: vec![false],
+        counted: None,
+        rule: written(&req.rule)?,
         first_due: req.first_due,
         ends: req.ends,
         counterparty_id: req.counterparty_id,
@@ -648,25 +708,31 @@ pub(crate) async fn update_in(
     id: Uuid,
     version: i64,
     req: RecurringEdit,
-    today: Date,
 ) -> Result<Recurring, Problem> {
-    let before = locked(db, id, version).await?;
-    let mut row = before.clone();
+    let mut row = locked(db, id, version).await?;
+    let found = tracked_one(db, id).await?.ok_or_else(Problem::internal)?;
+    let before = found.item()?;
     if let Some(n) = &req.name {
         valid_name(n)?.clone_into(&mut row.name);
     }
-    let amount = req.amount.map_or(row.amount, |a| a.as_decimal());
-    let since = if amount == row.amount {
-        row.amount_from
-    } else {
-        today
-    };
-    row.set_amount(amount, req.amount_from.unwrap_or(since));
-    if let Some(e) = req.every {
-        row.every = i16::try_from(e).unwrap_or(i16::MAX);
+    if let Some(mut amounts) = req.amounts {
+        if amounts.is_empty() {
+            return Err(Problem::invalid("amounts: at least one"));
+        }
+        amounts.sort_by_key(|a| (a.from, a.paid));
+        if amounts
+            .windows(2)
+            .any(|w| (w[0].from, w[0].paid) == (w[1].from, w[1].paid))
+        {
+            return Err(Problem::invalid("amounts: two from the same day"));
+        }
+        row.amounts = amounts.iter().map(|a| a.amount.as_decimal()).collect();
+        row.amounts_from = amounts.iter().map(|a| a.from).collect();
+        row.amounts_paid = amounts.iter().map(|a| a.paid).collect();
+        row.counted = found.expectation(|e| e.last_paid())?;
     }
-    if let Some(u) = req.unit {
-        u.as_str().clone_into(&mut row.unit);
+    if let Some(rule) = &req.rule {
+        row.rule = written(rule)?;
     }
     row.first_due = req.first_due.unwrap_or(row.first_due);
     row.ends = req.ends.unwrap_or(row.ends);
@@ -674,7 +740,6 @@ pub(crate) async fn update_in(
     row.category_id = req.category_id.unwrap_or(row.category_id);
     row.purpose_id = req.purpose_id.unwrap_or(row.purpose_id);
     let after = write(db, &row).await?;
-    let before = Recurring::try_from(before)?;
     audit(
         db,
         principal,
@@ -707,8 +772,10 @@ pub(crate) async fn delete_in(
     id: Uuid,
     version: i64,
 ) -> Result<(), Problem> {
-    let before = locked(db, id, version).await?;
-    for p in store::recurring::payments(&mut *db, Some(&[id])).await? {
+    locked(db, id, version).await?;
+    let found = tracked_one(db, id).await?.ok_or_else(Problem::internal)?;
+    let before = found.item()?;
+    for p in found.payments {
         set_recurring(db, principal, p.transaction_id, |_, was| {
             was.filter(|r| *r != id)
         })
@@ -717,7 +784,6 @@ pub(crate) async fn delete_in(
     store::recurring::delete(&mut *db, id)
         .await
         .map_err(delete_error)?;
-    let before = Recurring::try_from(before)?;
     audit(
         db,
         principal,
@@ -811,17 +877,32 @@ async fn draft(
     store::transactions::get(&mut db, p.transaction_id, false)
         .await?
         .ok_or_else(Problem::not_found)?;
-    let loose = store::recurring::loose(&mut *db).await?;
-    let seed = loose
+    let mut loose = store::recurring::loose(&mut *db).await?;
+    let is_seed = |l: &LooseRow| l.transaction_id == p.transaction_id && l.position == p.split;
+    let seed = loose.iter().find(|l| is_seed(l)).cloned().ok_or_else(|| {
+        Problem::conflict("it isn't an income or expense, or already pays something recurring")
+    })?;
+    loose.retain(|l| {
+        l.kind == seed.kind && l.commodity_id == seed.commodity_id && side(l) == side(&seed)
+    });
+    let row = as_row(
+        &seed.kind,
+        Some(seed.account_id),
+        seed.date,
+        seed.amount,
+        &seed.description,
+        side(&seed),
+    );
+    let key = (seed.transaction_id, seed.position);
+    let loose = alike(&mut db, &state.suggestions, row, loose, Some(key)).await?;
+    let at = loose
         .iter()
-        .position(|l| l.transaction_id == p.transaction_id && l.position == p.split)
-        .ok_or_else(|| {
-            Problem::conflict("it isn't an income or expense, or already pays something recurring")
-        })?;
-    let payments: Vec<local::Paid> = loose.iter().map(paid).collect();
-    let found = local::pattern(seed, &payments);
-    let last = &loose[found.payments.last().copied().unwrap_or(seed)];
-    let names = names(&mut db).await?;
+        .position(is_seed)
+        .ok_or_else(Problem::internal)?;
+    let found = rules::pattern(at, &payments_of(&loose));
+    let last = &loose[found.payments.last().copied().unwrap_or(at)];
+    let names = store::history::catalog(&mut db).await?.counterparties;
+    let named = |id: Uuid| names.iter().find(|n| n.0 == id).map(|n| n.1.clone());
     let account = match last.other_account_id {
         Some(a) => store::accounts::get(&mut *db, a, false)
             .await?
@@ -830,14 +911,13 @@ async fn draft(
     };
     Ok(axum::Json(RecurringDraft {
         name: account
-            .or_else(|| last.counterparty_id.and_then(|c| names.get(&c).cloned()))
+            .or_else(|| last.counterparty_id.and_then(named))
             .unwrap_or_else(|| last.description.chars().take(100).collect()),
         kind: RecurringKind::parse(&last.kind)?,
         commodity_id: last.commodity_id,
         amount: Amount::from_decimal(last.amount),
-        every: found.schedule.every,
-        unit: RecurringUnit::of(found.schedule.unit),
-        first_due: found.schedule.first,
+        rule: found.rule.to_string(),
+        first_due: found.first,
         counterparty_id: last.counterparty_id,
         category_id: last.category_id,
         purpose_id: last.purpose_id,
@@ -850,6 +930,23 @@ async fn draft(
                 amount: Amount::from_decimal(loose[*i].amount),
             })
             .collect(),
+    }))
+}
+
+/// How many dates tell what a rule means.
+const SHOWN_DATES: usize = 6;
+
+/// When something would be due, by its rule.
+#[utoipa::path(get, path = "/recurring/dates", tag = "recurring", security(("bearer" = [])),
+    params(DatesParams),
+    responses((status = OK, body = RecurringDates),
+              (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
+async fn dates(Query(p): Query<DatesParams>) -> Result<axum::Json<RecurringDates>, Problem> {
+    let bad = |e| Problem::invalid(format!("rule: {e}"));
+    let rule: Rule = p.rule.parse().map_err(bad)?;
+    rule.check(p.first_due).map_err(bad)?;
+    Ok(axum::Json(RecurringDates {
+        dates: rule.dates(p.first_due).take(SHOWN_DATES).collect(),
     }))
 }
 
@@ -869,7 +966,7 @@ async fn create(
     let id = Uuid::now_v7();
     let item = create_in(&mut tx, principal, id, req, state.today()).await?;
     if past {
-        match_past(&mut tx, principal, id, state.today()).await?;
+        match_past(&mut tx, &state.suggestions, principal, id, state.today()).await?;
     }
     tx.commit().await?;
     let mut res = respond(StatusCode::CREATED, item.version, &item);
@@ -896,7 +993,7 @@ async fn update(
     Json(req): Json<RecurringEdit>,
 ) -> Result<Response, Problem> {
     let mut tx = state.pool.begin().await?;
-    let after = update_in(&mut tx, principal, id, version, req, state.today()).await?;
+    let after = update_in(&mut tx, principal, id, version, req).await?;
     tx.commit().await?;
     Ok(respond(StatusCode::OK, after.version, &after))
 }

@@ -22,7 +22,7 @@ const PATH: &str = "/api/v1/recurring";
 fn video(h: &H, days: i64) -> Value {
     json!({
         "name": "Video", "kind": "expense", "commodity_id": h.usd, "amount": "15.49",
-        "every": 4, "unit": "week", "first_due": ago(days),
+        "rule": "FREQ=WEEKLY;INTERVAL=4", "first_due": ago(days),
         "counterparty_id": h.store, "category_id": h.shopping, "purpose_id": h.household,
     })
 }
@@ -96,34 +96,45 @@ async fn a_new_price_is_what_is_expected_next(pool: PgPool) {
     );
     assert_eq!(r.body["standing"], "current");
 
-    // Setting the amount says what to expect from now on.
-    let path = format!("{PATH}/{video}");
-    let edit = json!({ "amount": "20.00", "ends": null });
-    let r = change(&pool, &h, "PATCH", &path, edit).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let r = one(&pool, &h, &video).await;
-    assert_eq!(
-        dues(&r)[2..],
-        [
-            due("unknown", "17.99", None),
-            due("upcoming", "20.00", None)
-        ]
-    );
+    // The new price is one of its amounts, from the due date it paid.
+    let first = json!({ "from": ago(60), "amount": "15.49" });
+    let new = json!({ "from": ago(32), "amount": "17.99", "paid": true });
+    assert_eq!(r.body["amounts"], json!([first, new]));
 
-    // Setting it for before says so of those due since, and then a later
-    // amount changes none of them.
-    let set = json!({ "amount": "18.00", "amount_from": ago(5) });
-    change(&pool, &h, "PATCH", &path, set).await;
-    let edit = json!({ "amount": "21.00" });
-    change(&pool, &h, "PATCH", &path, edit).await;
+    // Written down as they are, with one for later, nothing else changes.
+    let path = format!("{PATH}/{video}");
+    let later = json!({ "from": ago(0), "amount": "20.00" });
+    let set = async |amounts: Value| {
+        let r = change(&pool, &h, "PATCH", &path, json!({ "amounts": amounts })).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert_eq!(r.body["amounts"], amounts);
+        let r = one(&pool, &h, &video).await;
+        dues(&r).into_iter().map(|d| d.1).collect::<Vec<_>>()
+    };
     assert_eq!(
-        dues(&one(&pool, &h, &video).await)[1..],
-        [
-            due("paid", "15.49", Some("17.99")),
-            due("unknown", "18.00", None),
-            due("upcoming", "21.00", None)
-        ]
+        set(json!([first, new, later])).await,
+        ["15.49", "15.49", "17.99", "20.00"]
     );
+    // A past one is corrected, whatever was paid then.
+    let fixed = json!({ "from": ago(32), "amount": "16.99" });
+    assert_eq!(
+        set(json!([first, fixed, later])).await,
+        ["15.49", "16.99", "16.99", "20.00"]
+    );
+    // Without it, the one before carries on.
+    assert_eq!(
+        set(json!([first, later])).await,
+        ["15.49", "15.49", "15.49", "20.00"]
+    );
+    for bad in [
+        json!([]),
+        json!([{ "from": ago(1), "amount": "0" }]),
+        json!([{ "from": ago(1), "amount": "1.234" }]),
+        json!([first, first]),
+    ] {
+        let r = change(&pool, &h, "PATCH", &path, json!({ "amounts": bad })).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    }
 
     // The transactions it's paid by can be listed.
     let q = format!("recurring_id={video}&from={}&to={}", ago(59), ago(59));
@@ -201,7 +212,11 @@ async fn a_split_pays_only_what_it_can(pool: PgPool) {
     let r = one(&pool, &h, &video).await;
     assert_eq!(r.body["extra"].as_array().unwrap().len(), 1, "{}", r.body);
 
-    for (field, bad) in [("amount", "0"), ("amount", "1.234"), ("ends", "1999-01-01")] {
+    for (field, bad) in [
+        ("rule", "FREQ=MONTHLY;COUNT=3"),
+        ("rule", "monthly"),
+        ("ends", "1999-01-01"),
+    ] {
         let path = format!("{PATH}/{video}");
         let r = change(&pool, &h, "PATCH", &path, json!({ field: bad })).await;
         assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
@@ -232,7 +247,7 @@ async fn from_a_transaction_with_its_past(pool: PgPool) {
         new,
         json!({
             "name": "Store", "kind": "expense", "commodity_id": h.usd, "amount": "17.99",
-            "every": 4, "unit": "week", "first_due": ago(120),
+            "rule": "FREQ=WEEKLY;INTERVAL=4", "first_due": ago(120),
             "counterparty_id": h.store, "category_id": h.shopping, "purpose_id": h.household,
         })
     );
@@ -309,7 +324,7 @@ async fn by_period(pool: PgPool) {
     let video = add(&pool, &h.t, PATH, video(&h, 60)).await;
     let salary = json!({
         "name": "Salary", "kind": "income", "commodity_id": h.usd, "amount": "3000.00",
-        "every": 1, "unit": "month", "first_due": ago(-10), "ends": ago(-20),
+        "rule": "FREQ=MONTHLY", "first_due": ago(-10), "ends": ago(-20),
     });
     let salary = add(&pool, &h.t, PATH, salary).await;
     pay(&pool, &h, 60, "17.99", Some(&video)).await;
@@ -394,7 +409,7 @@ async fn staging_suggests_what_a_row_pays(pool: PgPool) {
     }
     let file = [
         line(3, "VIDEO.COM", "-15.49"),
-        // Charged twice, and a refund.
+        // Another for the same due date: which one is yours to say. And a refund.
         line(2, "VIDEO.COM", "-15.49"),
         line(2, "VIDEO.COM", "15.49"),
         line(2, "BAKERY", "-15.49"),
@@ -404,13 +419,12 @@ async fn staging_suggests_what_a_row_pays(pool: PgPool) {
     let which: Vec<&Value> = all.iter().map(|r| &r["recurring_id"]).collect();
     assert_eq!(
         which,
-        [&json!(video), &Value::Null, &Value::Null, &Value::Null],
+        [&json!(video), &json!(video), &Value::Null, &Value::Null],
         "{all:?}"
     );
     let s = all[0]["suggestions"].as_array().unwrap();
     let s = s.iter().find(|s| s["label"] == "recurring").unwrap();
-    assert_eq!(s["suggester"]["name"], "recurring-match");
-    assert_eq!(s["reason"], json!(format!("due {}", ago(4))));
+    assert_eq!(s["suggester"]["name"], "lexical-knn");
     // No row lacks one.
     assert!(all.iter().all(|r| {
         !r["missing"]
@@ -460,7 +474,7 @@ async fn staging_suggests_what_a_row_pays(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
-async fn a_sure_match_says_the_rest(pool: PgPool) {
+async fn what_a_row_pays_is_learned_from_the_past(pool: PgPool) {
     let h = H::new(&pool).await;
     // Enough matches to know how good a guess is.
     let mut names = Vec::new();
@@ -494,21 +508,15 @@ async fn a_sure_match_says_the_rest(pool: PgPool) {
         let s = all.iter().find(|s| s["label"] == label).unwrap();
         (s["suggester"]["name"].clone(), s["confident"].clone())
     };
-    assert_eq!(by("recurring"), (json!("recurring-match"), json!(true)));
-    assert_eq!(by("category"), (json!("recurring-match"), json!(true)));
+    assert_eq!(by("recurring"), (json!("lexical-knn"), json!(true)));
+    assert_eq!(by("category"), (json!("lexical-knn"), json!(true)));
     assert_eq!(row["purpose_id"], json!(h.household));
 
-    // At another price it's still that, and never certain.
+    // At another price it's still that.
     let set = Set::file(&pool, &h, &h.alex_credit, &line(3, "GYM CLUB", "-49.00")).await;
     let row = &rows(&pool, &h, &set).await[0];
     assert_eq!(row["recurring_id"], json!(names[1]), "{row}");
     assert_eq!(row["state"], "unconfirmed");
-    let s = row["suggestions"].as_array().unwrap();
-    let s = s.iter().find(|s| s["label"] == "recurring").unwrap();
-    assert!(
-        s["reason"].as_str().unwrap().ends_with("45 expected"),
-        "{s}"
-    );
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
@@ -560,13 +568,41 @@ async fn staged_with_what_it_needs(pool: PgPool) {
 
     // An edit comes back too, what was empty included.
     let set = Set::new(&pool, &h).await;
-    let edit = json!({ "ends": ago(-90), "amount": "20.00" });
+    let amount = json!({ "from": ago(60), "amount": "20.00" });
+    let edit = json!({ "ends": ago(-90), "amounts": [amount] });
     set.edit(json!([update("recurring", &video_id, &edit)]))
         .await;
     let before = one(&pool, &h, &video_id).await.body;
     assert_eq!(set.commit().await.status, StatusCode::OK);
-    assert_eq!(one(&pool, &h, &video_id).await.body["amount"], "20.00");
+    let after = one(&pool, &h, &video_id).await.body;
+    assert_eq!(after["amounts"], json!([amount]));
     let r = undo().await;
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
     assert_eq!(one(&pool, &h, &video_id).await.body, before);
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn when_a_rule_makes_it_due(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let dates = async |rule: &str| {
+        let path = format!("{PATH}/dates?first_due=2027-01-01&rule={rule}");
+        h.send(&pool, "GET", &path, None).await
+    };
+    let r = dates("FREQ=MONTHLY;INTERVAL=2;BYDAY=%2B1FR").await;
+    let first = &r.body["dates"].as_array().unwrap()[..3];
+    assert_eq!(first, ["2027-01-01", "2027-03-05", "2027-05-07"]);
+    let r = dates("FREQ=MONTHLY;BYDAY=MO;BYSETPOS=9").await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(r.body["detail"], "rule: it's never due");
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn one_that_ends_can_share_its_name(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let old = add(&pool, &h.t, PATH, video(&h, 60)).await;
+    let r = h.send(&pool, "POST", PATH, Some(video(&h, 0))).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let end = json!({ "ends": ago(10) });
+    change(&pool, &h, "PATCH", &format!("{PATH}/{old}"), end).await;
+    add(&pool, &h.t, PATH, video(&h, 0)).await;
 }

@@ -34,10 +34,10 @@
 		recurringDraft,
 		recurringEdit,
 		recurringProblems,
-		scheduleName,
 		type Item,
 		type RecurringDraft
 	} from '#lib/views/recurring.ts';
+	import { scheduleName } from '#lib/views/repeats.ts';
 
 	type Form = {
 		draft: RecurringDraft;
@@ -115,10 +115,9 @@
 			}
 			const got = await api.GET('/api/v1/recurring/{id}', { params: { path: { id: r.id } } });
 			const item = ok(got);
-			// What's expected now: what was last paid, or the amount set since.
-			const before = recurringDraft({ ...item, amount: expected(item) }, household());
+			const before = recurringDraft(item, household());
 			form = {
-				draft: { ...before },
+				draft: recurringDraft(item, household()),
 				tried: false,
 				edits: { item, etag: got.response.headers.get('etag') ?? '', before }
 			};

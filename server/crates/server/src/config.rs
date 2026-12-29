@@ -64,7 +64,7 @@ pub struct Config {
     /// time zone files; the names come with the binary.
     pub zone: TimeZone,
     /// `EXCHEQUER_LOCAL_AI`: the local AI method, by its ID,
-    /// default the newest (`lexical-knn-v2`); `off` for none.
+    /// default the newest (`lexical-knn-v3`); `off` for none.
     pub local_ai: Option<String>,
     /// Remote AI, when its endpoint, deployment and key are all
     /// given; none of them, no remote AI.

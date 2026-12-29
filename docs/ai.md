@@ -46,9 +46,7 @@ Job: every label commit needs has a value before you look at it.
   each label with its own confidence.
 - Each row's choice is suggested by [matching](#matching).
 - A row is suggested what it pays among the [recurring](ledger.md#terms) expenses or income
-  of its direction and currency due around its date and not yet paid. When confident, that
-  one's counterparty, category and purpose are suggested with it.
-- A payment that isn't what was expected is never certain, so it waits for your tick.
+  of its direction and currency with an unpaid due date closest to its date.
 - Tags aren't suggested.
 
 ## Transfers
@@ -57,9 +55,9 @@ Job: a level can say a row is a transfer, the same way it says anything else.
 
 - Every level may suggest one of your accounts as a row's other side, and every level sees
   the row's potential transfer matches.
-- Once a row's other side is settled as an account, its category and purpose are settled as
-  none and not asked; between a liquid and a non-liquid account, they're
-  asked as usual.
+- Once a row's other side is settled as an account, it pays nothing recurring, and its
+  category and purpose are settled as none and not asked; between a liquid and a non-liquid
+  account, they're asked as usual.
 - Whether two staged rows are one transfer is matching's, not a suggestion
   ([`import.md` §6.4](import.md#64-transfers)): suggestions never prevent a pair, and a pair
   added as one overrides what was suggested for either side.

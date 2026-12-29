@@ -239,6 +239,7 @@ pub fn run_stack(
             facts: Facts::default(),
             // As if each period's rows were staged together.
             transfer_candidates: history.transfer_candidates(e),
+            due: history.due(e),
             duplicates: None,
         })
         .collect();
@@ -251,11 +252,12 @@ pub fn run_stack(
             accounts: Score::default(),
         })
         .collect();
-    for (e, p) in tests
+    for ((e, r), p) in tests
         .iter()
+        .zip(&rows)
         .zip(stack::labels(&refs, &rows, &history.accounts))
     {
-        // A transfer's category and purpose don't apply: not asked.
+        // A transfer's other labels don't apply: not asked.
         let transfer = !labeled(
             &history.accounts,
             Some(e.account),
@@ -263,7 +265,7 @@ pub fn run_stack(
             e.labels.counterparty,
         );
         for l in Label::ALL {
-            if transfer && l != Label::Counterparty {
+            if transfer && l != Label::Counterparty || l == Label::Recurring && r.due.is_empty() {
                 continue;
             }
             let truth: Value = e.labels.get(l);
@@ -288,6 +290,7 @@ pub fn run_stack(
         by_account.entry(e.account).or_default().push(Row {
             account: None,
             transfer_candidates: Vec::new(),
+            due: Vec::new(),
             duplicates: None,
             ..r
         });

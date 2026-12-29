@@ -23,7 +23,7 @@ fn defaults() {
     assert_eq!(c.db.port, 5432);
     assert!(c.db.password.is_none());
     assert!(c.web_dir.is_none());
-    assert_eq!(c.local_ai.as_deref(), Some("lexical-knn-v2"));
+    assert_eq!(c.local_ai.as_deref(), Some("lexical-knn-v3"));
     assert!(c.remote_ai.is_none());
     // Tiingo sits out without its key.
     assert!(matches!(c.prices.sources[..], [PriceSource::Ecb]));

@@ -226,14 +226,14 @@ async fn remote_ai_is_asked_what_a_row_pays_only_of_what_is_due(pool: PgPool) {
     let h = H::new(&pool).await;
     let item = json!({
         "name": "Video", "kind": "expense", "commodity_id": h.usd, "amount": "15.49",
-        "every": 1, "unit": "month", "first_due": "2026-02-01", "counterparty_id": h.store,
+        "rule": "FREQ=MONTHLY", "first_due": "2026-02-01", "counterparty_id": h.store,
     });
     let r = h.send(&pool, "POST", "/api/v1/recurring", Some(item)).await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     let fake = Arc::new(Fake::default());
-    // The second is far from any due date.
+    // The second is a refund.
     let csv = "Date,Description,Amount\n02/01/2026,STORE VIDEO SVC,-16.49\n\
-               02/15/2026,STORE VIDEO SVC,-16.49\n";
+               02/15/2026,STORE VIDEO SVC,16.49\n";
     let q = format!("account_id={}", h.alex_credit);
     let up = call(&pool, "POST", format!("/api/v1/staging/files?{q}"))
         .token(&h.t)
@@ -251,7 +251,7 @@ async fn remote_ai_is_asked_what_a_row_pays_only_of_what_is_due(pool: PgPool) {
     let video = asked[0].options.iter().find(|o| o.0 == "Video").unwrap();
     assert_eq!(
         video.1,
-        "due 2026-02-01; 15.49 expected; usually with Store; not paid before"
+        "due 2026-02-01; 15.49 expected; not paid in the past year"
     );
     let path = format!("/api/v1/staging/{}/rows", up.id());
     let rows = h.send(&pool, "GET", &path, None).await;

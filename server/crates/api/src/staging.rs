@@ -4,6 +4,7 @@
 //! parsed statements and rows, until the set is committed or discarded.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use axum::Extension;
 use axum::body::Bytes;
@@ -298,6 +299,7 @@ impl From<suggest::Label> for Label {
             suggest::Label::Counterparty => Self::Counterparty,
             suggest::Label::Category => Self::Category,
             suggest::Label::Purpose => Self::Purpose,
+            suggest::Label::Recurring => Self::Recurring,
         }
     }
 }
@@ -1382,7 +1384,7 @@ async fn staged_statements(
 /// suggestions changed.
 async fn resuggest(
     db: &mut PgConnection,
-    levels: &suggestions::Levels,
+    levels: &[Arc<dyn suggest::Suggester>],
     statements: &[(Uuid, i16)],
 ) -> Result<HashSet<Uuid>, Problem> {
     let mut changed = HashSet::new();
@@ -3477,7 +3479,15 @@ async fn carry_out(
         return worked_out(tx, principal, id).await;
     }
 
-    let fresh = changes::carry_out(tx, principal, id, state.today(), Part::Before).await?;
+    let fresh = changes::carry_out(
+        tx,
+        &state.suggestions,
+        principal,
+        id,
+        state.today(),
+        Part::Before,
+    )
+    .await?;
     for s in &statements {
         if let (Some(number), Some(a)) = (&s.account_number, s.account_id)
             && fresh.contains(&a)
@@ -3833,7 +3843,15 @@ async fn carry_out(
             );
         }
     }
-    changes::carry_out(tx, principal, id, state.today(), Part::After).await?;
+    changes::carry_out(
+        tx,
+        &state.suggestions,
+        principal,
+        id,
+        state.today(),
+        Part::After,
+    )
+    .await?;
     store::imports::delete(&mut *tx, id).await?;
     // The ledger changed: other sets' rows may now be duplicates, and their
     // transfer pairs with this one's rows are gone.

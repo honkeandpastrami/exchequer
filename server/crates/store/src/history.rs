@@ -22,6 +22,7 @@ pub struct ExampleRow {
     pub transfer_account_id: Option<Uuid>,
     pub category_id: Option<Uuid>,
     pub purpose_id: Option<Uuid>,
+    pub recurring_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -39,7 +40,7 @@ pub async fn examples(db: impl PgExecutor<'_>) -> Result<Vec<ExampleRow>, sqlx::
         r#"WITH one AS (
                SELECT t.id, t.date, t.description, s.from_account_id, s.to_account_id,
                       s.from_counterparty_id, s.to_counterparty_id, s.from_quantity,
-                      s.to_quantity, s.category_id, s.purpose_id
+                      s.to_quantity, s.category_id, s.purpose_id, s.recurring_id
                FROM transaction t
                JOIN split s ON s.transaction_id = t.id
                WHERE s.from_commodity_id = s.to_commodity_id
@@ -52,7 +53,7 @@ pub async fn examples(db: impl PgExecutor<'_>) -> Result<Vec<ExampleRow>, sqlx::
                        ELSE o.to_quantity END AS "amount!",
                   coalesce(o.from_counterparty_id, o.to_counterparty_id) AS counterparty_id,
                   NULL::uuid AS transfer_account_id,
-                  o.category_id, o.purpose_id
+                  o.category_id, o.purpose_id, o.recurring_id
            FROM one o
            LEFT JOIN counterparty c
                   ON c.id = coalesce(o.from_counterparty_id, o.to_counterparty_id)
@@ -60,12 +61,12 @@ pub async fn examples(db: impl PgExecutor<'_>) -> Result<Vec<ExampleRow>, sqlx::
              AND (c.system IS NULL OR c.system = 'cash')
            UNION ALL
            SELECT o.id, o.from_account_id, o.date, o.description, -o.from_quantity,
-                  NULL, o.to_account_id, o.category_id, o.purpose_id
+                  NULL, o.to_account_id, o.category_id, o.purpose_id, o.recurring_id
            FROM one o
            WHERE o.from_account_id IS NOT NULL AND o.to_account_id IS NOT NULL
            UNION ALL
            SELECT o.id, o.to_account_id, o.date, o.description, o.to_quantity,
-                  NULL, o.from_account_id, o.category_id, o.purpose_id
+                  NULL, o.from_account_id, o.category_id, o.purpose_id, o.recurring_id
            FROM one o
            WHERE o.from_account_id IS NOT NULL AND o.to_account_id IS NOT NULL
            ORDER BY 3, 1, 2"#
@@ -95,6 +96,7 @@ pub struct Catalog {
     pub categories: Vec<(Uuid, String)>,
     /// `(id, name, kind)`.
     pub parties: Vec<(Uuid, String, String)>,
+    pub recurring: Vec<(Uuid, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -151,11 +153,18 @@ pub async fn catalog(db: &mut sqlx::PgConnection) -> Result<Catalog, sqlx::Error
         .into_iter()
         .map(|r| (r.id, r.name, r.kind))
         .collect();
+    let recurring = sqlx::query!("SELECT id, name FROM recurring ORDER BY name, id")
+        .fetch_all(&mut *db)
+        .await?
+        .into_iter()
+        .map(|r| (r.id, r.name))
+        .collect();
     Ok(Catalog {
         accounts,
         counterparties,
         cash,
         categories,
         parties,
+        recurring,
     })
 }

@@ -163,8 +163,7 @@ describe('staged changes', () => {
 			kind: 'expense',
 			amount: '40.00',
 			commodity_id: 'usd',
-			every: 1,
-			unit: 'month',
+			rule: 'FREQ=MONTHLY',
 			first_due: '2026-01-05'
 		};
 		const added = change({
@@ -185,9 +184,13 @@ describe('staged changes', () => {
 		});
 		// Not asked to match the past: the form doesn't ask for it either.
 		expect(changeSet(added, changeDraft(added, 'usd'))).toMatchObject({ match_past: false });
-		const edited = change({ entity: 'recurring', action: 'update', before: gym, after: gym });
+		const { amount, ...rest } = gym;
+		const now = { ...rest, amounts: [{ from: '2026-01-05', amount }] };
+		const edited = change({ entity: 'recurring', action: 'update', before: now, after: now });
 		const d = changeDraft(edited, 'usd');
-		d.recurring.amount = '45';
-		expect(changeSet(edited, d)).toEqual({ amount: '45' });
+		d.recurring.amounts?.unshift({ from: '2026-03-01', amount: '45' });
+		expect(changeSet(edited, d)).toEqual({
+			amounts: [...now.amounts, { from: '2026-03-01', amount: '45' }]
+		});
 	});
 });

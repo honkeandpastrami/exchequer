@@ -21,6 +21,7 @@ use crate::auth::Principal;
 use crate::balance_checks::{self, BalanceCheck, NewBalanceCheck};
 use crate::common::Snapshot;
 use crate::problem::Problem;
+use crate::suggestions::Suggestions;
 use crate::{
     accounts, categories, commodities, counterparties, parties, prices, recurring, settlements,
     tags, transactions,
@@ -120,10 +121,8 @@ impl Entity {
             ],
             Self::Recurring => &[
                 "name",
-                "amount",
-                "amount_from",
-                "every",
-                "unit",
+                "amounts",
+                "rule",
                 "first_due",
                 "ends",
                 "counterparty_id",
@@ -767,6 +766,7 @@ fn ordered(rows: Vec<ChangeRow>) -> Result<Vec<ChangeRow>, Problem> {
 /// created.
 pub(super) async fn carry_out(
     db: &mut PgConnection,
+    suggestions: &Suggestions,
     principal: Principal,
     set: Uuid,
     today: Date,
@@ -796,7 +796,7 @@ pub(super) async fn carry_out(
                 && c.action == Action::Create.as_str()
                 && c.body.as_ref().is_some_and(|b| b["match_past"] == true)
             {
-                recurring::match_past(db, principal, c.entity_id, today).await?;
+                recurring::match_past(db, suggestions, principal, c.entity_id, today).await?;
             }
         }
     }
@@ -900,7 +900,7 @@ async fn send(
                 show(recurring::create_in(db, principal, id, read(body)?, today).await?)
             }
             Action::Update => {
-                show(recurring::update_in(db, principal, id, version, read(body)?, today).await?)
+                show(recurring::update_in(db, principal, id, version, read(body)?).await?)
             }
             Action::Delete => {
                 recurring::delete_in(db, principal, id, version).await?;

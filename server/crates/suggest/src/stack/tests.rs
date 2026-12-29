@@ -72,6 +72,7 @@ fn row(facts: Facts) -> Row {
         raw: serde_json::Value::Null,
         facts,
         transfer_candidates: Vec::new(),
+        due: Vec::new(),
         duplicates: None,
     }
 }
@@ -202,4 +203,52 @@ fn an_account_from_the_first_confident_level() {
     let p = account(&[&a], &s).unwrap();
     assert_eq!(p.guess.confidence, 600);
     assert!(account(&[], &s).is_none());
+}
+
+#[test]
+fn a_row_pays_only_what_is_due() {
+    let (rent, usd, itself) = (Uuid::from_u128(7), Uuid::from_u128(8), Uuid::from_u128(9));
+    let on = |date, paid_by| crate::DueDate {
+        date,
+        expected: Decimal::TEN,
+        paid_by,
+    };
+    let all = [crate::Recurring {
+        id: rent,
+        income: false,
+        commodity: usd,
+        dues: vec![
+            on(date!(2026 - 01 - 01), Some(Uuid::from_u128(1))),
+            on(date!(2026 - 02 - 01), None),
+            on(date!(2026 - 03 - 01), Some(itself)),
+            on(date!(2026 - 04 - 01), None),
+        ],
+    }];
+    let due = |date, amount, commodity, itself| {
+        crate::due(&all, commodity, date, amount, itself)
+            .first()
+            .map(|d| d.date)
+    };
+    let out = -Decimal::TEN;
+    // January is paid, and it's too early for February.
+    assert_eq!(due(date!(2026 - 01 - 10), out, None, None), None);
+    assert_eq!(
+        due(date!(2026 - 01 - 28), out, None, None),
+        Some(date!(2026 - 02 - 01))
+    );
+    // However late.
+    assert_eq!(
+        due(date!(2026 - 02 - 25), out, None, None),
+        Some(date!(2026 - 02 - 01))
+    );
+    // March is this one's own.
+    assert_eq!(due(date!(2026 - 03 - 02), out, None, None), None);
+    assert_eq!(
+        due(date!(2026 - 03 - 02), out, Some(usd), Some(itself)),
+        Some(date!(2026 - 03 - 01))
+    );
+    // Well before the first, the other way, or in another commodity.
+    assert_eq!(due(date!(2025 - 12 - 10), out, None, None), None);
+    assert_eq!(due(date!(2026 - 02 - 01), Decimal::TEN, None, None), None);
+    assert_eq!(due(date!(2026 - 02 - 01), out, Some(rent), None), None);
 }

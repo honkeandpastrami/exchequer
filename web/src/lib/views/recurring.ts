@@ -3,46 +3,33 @@
 
 import type { Schemas } from '../api/client';
 import type { Tone } from '../components/Mark.svelte';
-import { addDays, addMonths, dayName } from '../dates';
+import { addDays, addMonths } from '../dates';
 import { minus, negate, sign, sum } from '../money';
 import type { Reference } from '../reference';
 import { cleanQuantity } from './editor';
+import { ruleOf, textOf } from './repeats';
 import { bucketEnd } from './reports';
 
 export type Item = Schemas['RecurringState'];
 type Due = Schemas['RecurringDue'];
 type Payment = Schemas['RecurringPayment'];
-type Schedule = Pick<Schemas['Recurring'], 'every' | 'unit' | 'first_due'>;
 
 export const recurringKinds: Record<Schemas['RecurringKind'], string> = {
 	expense: 'Expense',
 	income: 'Income'
 };
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-const nth = (n: number) => {
-	const teen = n % 100 >= 11 && n % 100 <= 13;
-	return `${n}${teen ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
-};
-
-/** `Every month on the 1st`, `Every 2 weeks on Friday`. */
-export function scheduleName({ every, unit, first_due }: Schedule): string {
-	const each = every === 1 ? `Every ${unit}` : `Every ${every} ${unit}s`;
-	const [y, m, d] = first_due.split('-').map((x) => parseInt(x, 10));
-	if (unit === 'week') return `${each} on ${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}`;
-	if (unit === 'month') return `${each} on the ${nth(d)}`;
-	if (unit === 'year') return `${each} on ${dayName(first_due).split(',')[0]}`;
-	return each;
-}
-
 /** The due date to pay next: the first that's late, not imported yet or
  * upcoming after the last one paid. */
 export const nextDue = (r: Pick<Item, 'dues'>): Due | undefined =>
 	r.dues.find((d) => d.status !== 'paid' && d.status !== 'skipped');
 
+/** Its last amount. One that's only staged has a single one. */
+const latest = (r: Item): string =>
+	r.amounts?.at(-1)?.amount ?? (r as unknown as Schemas['NewRecurring']).amount;
+
 /** What's expected from now on: its last due date listed is the one ahead. */
-export const expected = (r: Item): string => r.dues.at(-1)?.expected ?? r.amount;
+export const expected = (r: Item): string => r.dues.at(-1)?.expected ?? latest(r);
 
 const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b));
 
@@ -50,7 +37,7 @@ const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b));
  * staged has no due dates yet. */
 export function expectedAt(r: Item, date: string): string {
 	const near = [...(r.dues ?? [])].sort((a, b) => days(a.date, date) - days(b.date, date))[0];
-	return near?.expected ?? r.amount;
+	return near?.expected ?? latest(r);
 }
 
 /** What was expected of a row's amount when it isn't that, unsigned. */
@@ -99,11 +86,14 @@ export const byDue = (items: Item[]): Item[] =>
 export type RecurringDraft = {
 	name: string;
 	kind: Schemas['RecurringKind'];
+	/** A new one's. */
 	amount: string;
+	/** An existing one's, newest first. */
+	amounts?: Schemas['RecurringAmount'][];
 	commodity: string;
-	every: string;
-	unit: Schemas['RecurringUnit'];
 	firstDue: string;
+	/** As `ruleOf` reads it. */
+	repeats: string;
 	ends: string;
 	counterparty: string;
 	category: string;
@@ -122,9 +112,11 @@ export function recurringDraft(s: Record<string, unknown>, commodity: string): R
 		kind: s.kind === 'income' ? 'income' : 'expense',
 		amount: str(s.amount),
 		commodity: str(s.commodity_id) || commodity,
-		every: String(s.every ?? 1),
-		unit: (s.unit as Schemas['RecurringUnit'] | undefined) ?? 'month',
+		...(Array.isArray(s.amounts)
+			? { amounts: (s.amounts as Schemas['RecurringAmount'][]).map((a) => ({ ...a })).reverse() }
+			: {}),
 		firstDue: str(s.first_due),
+		repeats: textOf(str(s.rule) || 'FREQ=MONTHLY'),
 		ends: str(s.ends),
 		counterparty: str(s.counterparty_id),
 		category: str(s.category_id),
@@ -133,13 +125,22 @@ export function recurringDraft(s: Record<string, unknown>, commodity: string): R
 	};
 }
 
+/** What `Repeats` says when it can't be read. */
+export const UNREAD = 'Repeats is not clear: try “every 2 months on the first Friday”.';
+
+const positive = (v: string) => {
+	const amount = cleanQuantity(v);
+	return /^\d+(\.\d+)?$/.test(amount) && !/^[0.]+$/.test(amount);
+};
+
 export function recurringProblems(d: RecurringDraft): string[] {
 	const out: string[] = [];
 	if (!d.name.trim()) out.push('Add a name.');
-	const amount = cleanQuantity(d.amount);
-	if (!/^\d+(\.\d+)?$/.test(amount) || /^[0.]+$/.test(amount)) out.push('Add an amount.');
-	if (!/^[1-9]\d*$/.test(d.every.trim())) out.push('Add how often it repeats.');
+	const amounts = d.amounts ? d.amounts.map((a) => a.amount) : [d.amount];
+	if (!amounts.length || !amounts.every(positive)) out.push('Add an amount.');
+	if (d.amounts?.some((a) => !a.from)) out.push('Pick when each amount starts.');
 	if (!d.firstDue) out.push('Pick when it is first due.');
+	if (!ruleOf(d.repeats)) out.push(UNREAD);
 	if (d.firstDue && d.ends && d.ends < d.firstDue) out.push('It ends before it is first due.');
 	return out;
 }
@@ -149,14 +150,13 @@ export const newRecurring = (d: RecurringDraft): Schemas['NewRecurring'] => ({
 	kind: d.kind,
 	commodity_id: d.commodity,
 	match_past: d.matchPast,
+	amount: cleanQuantity(d.amount),
 	...fields(d)
 });
 
 const fields = (d: RecurringDraft) => ({
 	name: d.name.trim(),
-	amount: cleanQuantity(d.amount),
-	every: parseInt(d.every, 10),
-	unit: d.unit,
+	rule: ruleOf(d.repeats) ?? '',
 	first_due: d.firstDue,
 	ends: d.ends || null,
 	counterparty_id: d.counterparty || null,
@@ -164,12 +164,25 @@ const fields = (d: RecurringDraft) => ({
 	purpose_id: d.purpose || null
 });
 
-/** Only what changed: an amount sent is what's expected from today on. */
+const amountsOf = (d: RecurringDraft) =>
+	d.amounts?.map((a) => ({ ...a, amount: cleanQuantity(a.amount) })).reverse();
+
+/** Only what changed. Amounts go all together: one a payment changed is that
+ * payment's no more once it's edited. */
 export function recurringEdit(before: RecurringDraft, d: RecurringDraft): Schemas['RecurringEdit'] {
 	const was = fields(before);
-	return Object.fromEntries(
-		Object.entries(fields(d)).filter(([k, v]) => v !== was[k as keyof typeof was])
+	const old = amountsOf(before) ?? [];
+	const same = (a: Schemas['RecurringAmount'], b: Schemas['RecurringAmount']) =>
+		a.from === b.from && a.amount === b.amount;
+	const amounts = amountsOf(d)?.map(
+		(a) => old.find((b) => same(a, b)) ?? { from: a.from, amount: a.amount }
 	);
+	return {
+		...Object.fromEntries(
+			Object.entries(fields(d)).filter(([k, v]) => v !== was[k as keyof typeof was])
+		),
+		...(amounts && JSON.stringify(amounts) !== JSON.stringify(old) ? { amounts } : {})
+	};
 }
 
 // ------------------------------------------------------------- Report ----

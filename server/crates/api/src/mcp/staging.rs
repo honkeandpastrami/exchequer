@@ -386,8 +386,8 @@ impl Changes {
             ("kind", new("kind", c.kind.map(Value::from))?),
             ("commodity_id", new("commodity", commodity)?),
             ("amount", c.amount.map(Value::from)),
-            ("every", c.every.or(creates.then_some(1)).map(Value::from)),
-            ("unit", c.unit.map(Value::from)),
+            ("amounts", c.amounts.map(|a| json!(a))),
+            ("rule", c.rule.map(Value::from)),
             ("first_due", c.first_due.map(Value::from)),
             (
                 "ends",

@@ -12,43 +12,21 @@ pub struct RecurringRow {
     /// `expense` or `income`.
     pub kind: String,
     pub commodity_id: Uuid,
-    pub amount: Decimal,
-    pub amount_from: Date,
-    /// Those set before `amount`, oldest first, and from when.
-    pub past_amounts: Vec<Decimal>,
-    pub past_amounts_from: Vec<Date>,
-    pub every: i16,
-    /// `day`, `week`, `month` or `year`.
-    pub unit: String,
+    /// What's expected, oldest first, and from when.
+    pub amounts: Vec<Decimal>,
+    pub amounts_from: Vec<Date>,
+    /// Which are what a payment changed the price to.
+    pub amounts_paid: Vec<bool>,
+    /// The last due date whose payment they count.
+    pub counted: Option<Date>,
+    /// An iCalendar recurrence rule.
+    pub rule: String,
     pub first_due: Date,
     pub ends: Option<Date>,
     pub counterparty_id: Option<Uuid>,
     pub category_id: Option<Uuid>,
     pub purpose_id: Option<Uuid>,
     pub version: i64,
-}
-
-impl RecurringRow {
-    /// Every amount set, and from when, oldest first.
-    #[must_use]
-    pub fn amounts(&self) -> Vec<(Date, Decimal)> {
-        let past = self.past_amounts_from.iter().zip(&self.past_amounts);
-        past.map(|(from, amount)| (*from, *amount))
-            .chain([(self.amount_from, self.amount)])
-            .collect()
-    }
-
-    /// Expects `amount` from this day on, whatever was set for later. What was
-    /// set for before it stays.
-    pub fn set_amount(&mut self, amount: Decimal, from: Date) {
-        if (amount, from) == (self.amount, self.amount_from) {
-            return;
-        }
-        let mut past = self.amounts();
-        past.retain(|(f, _)| *f < from);
-        (self.past_amounts_from, self.past_amounts) = past.into_iter().unzip();
-        (self.amount, self.amount_from) = (amount, from);
-    }
 }
 
 /// All of them, by name; or only `ids`.
@@ -58,8 +36,8 @@ pub async fn list(
 ) -> Result<Vec<RecurringRow>, sqlx::Error> {
     sqlx::query_as!(
         RecurringRow,
-        r#"SELECT id, name, kind, commodity_id, amount, amount_from,
-                  past_amounts AS "past_amounts: Vec<Decimal>", past_amounts_from, every, unit,
+        r#"SELECT id, name, kind, commodity_id,
+                  amounts AS "amounts: Vec<Decimal>", amounts_from, amounts_paid, counted, rule,
                   first_due, ends, counterparty_id, category_id, purpose_id, version
            FROM recurring WHERE $1::uuid[] IS NULL OR id = ANY($1) ORDER BY lower(name), id"#,
         ids
@@ -80,30 +58,29 @@ pub async fn lock(db: &mut PgConnection, id: Uuid) -> Result<Option<RecurringRow
 /// `r.version` isn't read.
 pub async fn upsert(db: &mut PgConnection, r: &RecurringRow) -> Result<RecurringRow, sqlx::Error> {
     sqlx::query!(
-        "INSERT INTO recurring (id, name, kind, commodity_id, amount, amount_from, every, unit,
-                                first_due, ends, counterparty_id, category_id, purpose_id,
-                                past_amounts, past_amounts_from)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        "INSERT INTO recurring (id, name, kind, commodity_id, amounts, amounts_from, amounts_paid,
+                                counted, rule, first_due, ends, counterparty_id, category_id,
+                                purpose_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          ON CONFLICT (id) DO UPDATE
-         SET name = $2, kind = $3, commodity_id = $4, amount = $5, amount_from = $6, every = $7,
-             unit = $8, first_due = $9, ends = $10, counterparty_id = $11, category_id = $12,
-             purpose_id = $13, past_amounts = $14, past_amounts_from = $15,
+         SET name = $2, kind = $3, commodity_id = $4, amounts = $5, amounts_from = $6,
+             amounts_paid = $7, counted = $8, rule = $9, first_due = $10, ends = $11,
+             counterparty_id = $12, category_id = $13, purpose_id = $14,
              version = recurring.version + 1",
         r.id,
         r.name,
         r.kind,
         r.commodity_id,
-        r.amount,
-        r.amount_from,
-        r.every,
-        r.unit,
+        &r.amounts,
+        &r.amounts_from,
+        &r.amounts_paid,
+        r.counted,
+        r.rule,
         r.first_due,
         r.ends,
         r.counterparty_id,
         r.category_id,
         r.purpose_id,
-        &r.past_amounts,
-        &r.past_amounts_from,
     )
     .execute(&mut *db)
     .await?;

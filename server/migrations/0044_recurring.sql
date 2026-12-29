@@ -2,21 +2,21 @@
 -- Transactions realize it, split by split; it never makes one.
 CREATE TABLE recurring (
     id              uuid PRIMARY KEY,
-    name            text NOT NULL UNIQUE CHECK (name <> '' AND length(name) <= 100),
+    name            text NOT NULL CHECK (name <> '' AND length(name) <= 100),
     kind            text NOT NULL CHECK (kind IN ('expense', 'income')),
     commodity_id    uuid NOT NULL REFERENCES commodity,
-    -- What's expected on the due dates from `amount_from` on, until a
-    -- payment says otherwise: then, what was last paid.
-    amount          numeric NOT NULL CHECK (amount > 0),
-    amount_from     date NOT NULL,
-    -- The amounts set before it, oldest first, and from when: past due dates
-    -- still expect them.
-    past_amounts      numeric[] NOT NULL DEFAULT '{}',
-    past_amounts_from date[] NOT NULL DEFAULT '{}'
-        CHECK (cardinality(past_amounts_from) = cardinality(past_amounts)),
-    -- Due on `first_due` and every so many units after it.
-    every           smallint NOT NULL CHECK (every BETWEEN 1 AND 366),
-    unit            text NOT NULL CHECK (unit IN ('day', 'week', 'month', 'year')),
+    -- What's expected, oldest first: each amount holds from its day until the
+    -- next one's. One a payment changed the price to (`amounts_paid`) holds
+    -- from the due date after its day.
+    amounts         numeric[] NOT NULL CHECK (cardinality(amounts) > 0 AND 0 < ALL (amounts)),
+    amounts_from    date[] NOT NULL CHECK (cardinality(amounts_from) = cardinality(amounts)),
+    amounts_paid    boolean[] NOT NULL CHECK (cardinality(amounts_paid) = cardinality(amounts)),
+    -- The last due date whose payment they count: a new price paid for a
+    -- later one adds to them.
+    counted         date,
+    -- An iCalendar recurrence rule, such as FREQ=MONTHLY;INTERVAL=2;BYDAY=1FR,
+    -- from `first_due` on.
+    rule            text NOT NULL CHECK (rule LIKE 'FREQ=%' AND length(rule) <= 200),
     first_due       date NOT NULL,
     -- Nothing is due after it.
     ends            date CHECK (ends >= first_due),
@@ -26,6 +26,8 @@ CREATE TABLE recurring (
     purpose_id      uuid REFERENCES party,
     version         bigint NOT NULL DEFAULT 1
 );
+-- One that ends can share its name with the one after it.
+CREATE UNIQUE INDEX recurring_name ON recurring (name) WHERE ends IS NULL;
 CREATE TRIGGER keep_deleted AFTER DELETE ON recurring
     FOR EACH ROW EXECUTE FUNCTION keep_deleted_row();
 

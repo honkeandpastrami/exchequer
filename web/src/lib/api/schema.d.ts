@@ -816,6 +816,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/recurring/dates': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** When something would be due, by its rule. */
+		get: operations['recurring_dates'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/recurring/draft': {
 		parameters: {
 			query?: never;
@@ -2601,11 +2618,6 @@ export interface components {
 		NewRecurring: {
 			/** @description Positive. */
 			amount: string;
-			/**
-			 * Format: date
-			 * @description `first_due` if omitted; today, with `match_past`.
-			 */
-			amount_from?: string | null;
 			/** Format: uuid */
 			category_id?: string | null;
 			/** Format: uuid */
@@ -2614,20 +2626,22 @@ export interface components {
 			counterparty_id?: string | null;
 			/** Format: date */
 			ends?: string | null;
-			/** Format: int32 */
-			every: number;
 			/** Format: date */
 			first_due: string;
 			kind: components['schemas']['RecurringKind'];
 			/**
-			 * @description Also match the past transactions that paid it, as far as they can be
-			 *     told: same other side, near a due date, a similar amount.
+			 * @description Also match the past transactions that paid it: those like it, for the
+			 *     same other side and a similar amount, one for each due date.
 			 */
 			match_past?: boolean;
 			name: string;
 			/** Format: uuid */
 			purpose_id?: string | null;
-			unit: components['schemas']['RecurringUnit'];
+			/**
+			 * @description An iCalendar recurrence rule: `FREQ` (daily to yearly), with
+			 *     `INTERVAL`, `BYMONTH`, `BYMONTHDAY`, `BYDAY`, `BYSETPOS`...
+			 */
+			rule: string;
 		};
 		/** @description A set without a file. */
 		NewSet: {
@@ -3314,13 +3328,8 @@ export interface components {
 		};
 		/** @description A recurring expense or income. */
 		Recurring: {
-			/**
-			 * @description Expected on the due dates from `amount_from` on, until one is paid;
-			 *     then, what was last paid.
-			 */
-			amount: string;
-			/** Format: date */
-			amount_from: string;
+			/** @description What's expected, oldest first. A payment at a new price adds one. */
+			amounts: components['schemas']['RecurringAmount'][];
 			/** Format: uuid */
 			category_id?: string | null;
 			/** Format: uuid */
@@ -3335,12 +3344,6 @@ export interface components {
 			 * @description Nothing is due after it.
 			 */
 			ends?: string | null;
-			/**
-			 * Format: int32
-			 * @description Due every so many `unit`s, from `first_due` on. One on the 31st is due
-			 *     on the last day of shorter months.
-			 */
-			every: number;
 			/** Format: date */
 			first_due: string;
 			/** Format: uuid */
@@ -3349,7 +3352,29 @@ export interface components {
 			name: string;
 			/** Format: uuid */
 			purpose_id?: string | null;
-			unit: components['schemas']['RecurringUnit'];
+			/**
+			 * @description When it's due, from `first_due` on: an iCalendar recurrence rule, such
+			 *     as `FREQ=MONTHLY;INTERVAL=2;BYDAY=1FR`. A day a month doesn't have is
+			 *     its last.
+			 */
+			rule: string;
+		};
+		/** @description What's expected from a day on, until the next one's. */
+		RecurringAmount: {
+			/** @description Positive. */
+			amount: string;
+			/** Format: date */
+			from: string;
+			/**
+			 * @description The price a payment for the due date `from` changed it to: expected
+			 *     from the next due date on.
+			 */
+			paid?: boolean;
+		};
+		/** @description When something would be due. */
+		RecurringDates: {
+			/** @description The first few. */
+			dates: string[];
 		};
 		/**
 		 * @description What a new one from a transaction would be, going by the transactions
@@ -3363,8 +3388,6 @@ export interface components {
 			commodity_id: string;
 			/** Format: uuid */
 			counterparty_id?: string | null;
-			/** Format: int32 */
-			every: number;
 			/** Format: date */
 			first_due: string;
 			kind: components['schemas']['RecurringKind'];
@@ -3373,7 +3396,7 @@ export interface components {
 			payments: components['schemas']['RecurringPayment'][];
 			/** Format: uuid */
 			purpose_id?: string | null;
-			unit: components['schemas']['RecurringUnit'];
+			rule: string;
 		};
 		RecurringDue: {
 			/** Format: date */
@@ -3384,14 +3407,8 @@ export interface components {
 		};
 		/** @description Fields left out stay as they are. */
 		RecurringEdit: {
-			/** @description Positive. */
-			amount?: string | null;
-			/**
-			 * Format: date
-			 * @description Today if omitted and the amount changes. Due dates before it still
-			 *     expect what they did.
-			 */
-			amount_from?: string | null;
+			/** @description All of them, in place of those it has. */
+			amounts?: components['schemas']['RecurringAmount'][] | null;
 			/** Format: uuid */
 			category_id?: string | null;
 			/** Format: uuid */
@@ -3401,14 +3418,12 @@ export interface components {
 			 * @description `null`: no end.
 			 */
 			ends?: string | null;
-			/** Format: int32 */
-			every?: number | null;
 			/** Format: date */
 			first_due?: string | null;
 			name?: string | null;
 			/** Format: uuid */
 			purpose_id?: string | null;
-			unit?: components['schemas']['RecurringUnit'] | null;
+			rule?: string | null;
 		};
 		/** @enum {string} */
 		RecurringKind: 'expense' | 'income';
@@ -3466,8 +3481,6 @@ export interface components {
 			extra: components['schemas']['RecurringPayment'][];
 			standing: components['schemas']['RecurringStanding'];
 		};
-		/** @enum {string} */
-		RecurringUnit: 'day' | 'week' | 'month' | 'year';
 		RefreshRequest: {
 			/**
 			 * Format: date
@@ -7111,6 +7124,39 @@ export interface operations {
 			};
 		};
 	};
+	recurring_dates: {
+		parameters: {
+			query: {
+				/** @description An iCalendar recurrence rule. */
+				rule: string;
+				first_due: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RecurringDates'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
 	recurring_draft: {
 		parameters: {
 			query: {
@@ -8448,7 +8494,7 @@ export interface operations {
 				/** @description Last month, `YYYY-MM`; `from` if omitted (at most 24 months in all). */
 				to?: string;
 				/**
-				 * @description The local method to measure, as configured (`lexical-knn-v2`); the
+				 * @description The local method to measure, as configured (`lexical-knn-v3`); the
 				 *     server's own if omitted.
 				 */
 				method?: string;
