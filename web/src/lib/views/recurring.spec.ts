@@ -74,6 +74,9 @@ describe('a recurring expense or income', () => {
 
 	it('expects what is due next, and says when the price changed', () => {
 		expect(expected(item())).toBe('45.00');
+		// One that's late was expected at the price before.
+		const late = [due('2026-03-05', '45.00', 'late'), due('2026-04-05', '50.00', 'upcoming')];
+		expect(expected(item({ dues: late }))).toBe('50.00');
 		expect(priceChange(item())).toEqual({ from: '40.00', to: '45.00', date: '2026-02-05' });
 		expect(priceChange(item({ dues: [paid('2026-01-05', '40.00')] }))).toBeUndefined();
 	});
@@ -93,6 +96,7 @@ describe('a recurring expense or income', () => {
 		expect(said({ dues: [due('2026-03-05', '45.00', 'unknown')] })).toBe(
 			'Due Mar 5, 2026, not imported yet'
 		);
+		expect(said({ standing: 'looks_ended' })).toBe('Looks ended, last paid Feb 5, 2026');
 		expect(said({ standing: 'ended', ends: '2026-02-28', dues: [] })).toBe('Ended Feb 28, 2026');
 	});
 
@@ -165,7 +169,7 @@ describe('the report', () => {
 	};
 
 	it('leaves the income less everything paid and still due', () => {
-		const [p] = periodsOf(report, 'usd', ref([item(), pay]));
+		const [p] = periodsOf(report, 'usd', 'month', ref([item(), pay]));
 		expect(p.expense).toEqual({
 			paid: '45.00',
 			due: '40.00',
@@ -173,6 +177,34 @@ describe('the report', () => {
 			other: '100.00'
 		});
 		expect(p.left).toBe('725.00');
+	});
+
+	it('keeps the periods with nothing between others', () => {
+		const p = report.periods[0];
+		const starts = (a: string, b: string, by: 'month' | 'week') =>
+			periodsOf(
+				{
+					dues: [],
+					periods: [
+						{ ...p, start: b },
+						{ ...p, start: a }
+					]
+				},
+				'usd',
+				by,
+				ref([])
+			).map((x) => x.start);
+		expect(starts('2026-12-01', '2027-02-01', 'month')).toEqual([
+			'2026-12-01',
+			'2027-01-01',
+			'2027-02-01'
+		]);
+		expect(starts('2026-12-28', '2027-01-11', 'week')).toEqual([
+			'2026-12-28',
+			'2027-01-04',
+			'2027-01-11'
+		]);
+		expect(periodsOf({ dues: [], periods: [] }, 'usd', 'week', ref([]))).toEqual([]);
 	});
 
 	it('shows an item in a period as paid and not paid', () => {

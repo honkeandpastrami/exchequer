@@ -19,14 +19,7 @@
 	import { hashQuery, withParam } from '#lib/query.ts';
 	import { reference, sorted, type Reference } from '#lib/reference.ts';
 	import { usd } from '#lib/settlement-currency.ts';
-	import {
-		cellOf,
-		dueMarks,
-		periodsOf,
-		recurringKinds,
-		type Cell,
-		type Flow
-	} from '#lib/views/recurring.ts';
+	import { cellOf, dueMarks, periodsOf, type Cell, type Flow } from '#lib/views/recurring.ts';
 	import { bucketEnd } from '#lib/views/reports.ts';
 	import { readWindow } from '#lib/views/window.ts';
 
@@ -63,7 +56,7 @@
 		const first = usd(r)?.id;
 		const commodity =
 			[wanted, first].find((c) => c && ids.includes(c)) ?? (ids[0] as string | undefined);
-		const periods = commodity ? periodsOf(report, commodity, r) : [];
+		const periods = commodity ? periodsOf(report, commodity, bucket, r) : [];
 		const due = new Set(report.dues.map((d) => d.recurring_id));
 		const items = sorted(r.recurring).filter((i) => due.has(i.id) && i.commodity_id === commodity);
 		return { ids, commodity, periods, items };
@@ -81,6 +74,7 @@
 			})
 		);
 	const kinds = ['income', 'expense'] as const;
+	const titles = { income: 'Income', expense: 'Expenses' };
 	const none = (v: string) => sign(v) === 0;
 </script>
 
@@ -176,8 +170,10 @@
 								{#each kinds as k (k)}
 									<dt>Recurring {k === 'income' ? 'income' : 'expenses'}</dt>
 									<dd>{@render recurring(p[k], p.start, k, v.commodity)}</dd>
-									<dt>Other {k === 'income' ? 'income' : 'expenses'}</dt>
-									<dd>{@render other(p[k], p.start, k, v.commodity)}</dd>
+									{#if !none(p[k].other)}
+										<dt>Other {k === 'income' ? 'income' : 'expenses'}</dt>
+										<dd>{@render other(p[k], p.start, k, v.commodity)}</dd>
+									{/if}
 								{/each}
 							</dl>
 						</div>
@@ -189,8 +185,8 @@
 		{#each kinds as k (k)}
 			{@const items = v.items.filter((i) => i.kind === k)}
 			{#if items.length}
-				<h2>{recurringKinds[k]}</h2>
-				<Section label="{recurringKinds[k]}, one by one" tag="section">
+				<h2>{titles[k]}</h2>
+				<Section label="{titles[k]}, one by one" tag="section">
 					{#snippet children(look)}
 						{#if look === 'wide'}
 							<div class="card table">
@@ -248,7 +244,7 @@
 	kind: Schemas['RecurringKind'],
 	commodity: string | undefined
 )}
-	{#if !none(f.paid) || none(f.expected)}
+	{#if !none(f.paid)}
 		<a href={link(start, commodity, { kind: [kind], recurring: true })}>
 			<Amount value={f.paid} />
 		</a>

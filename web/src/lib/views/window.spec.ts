@@ -17,7 +17,11 @@ describe('month window', () => {
 	});
 
 	it('reaches ahead when the report does', () => {
-		expect(readWindow(new URLSearchParams(), 24).end).toBe(addMonths(thisMonth(), 6));
+		expect(readWindow(new URLSearchParams(), 24)).toEqual({
+			end: addMonths(thisMonth(), 3),
+			span: 6,
+			start: addMonths(thisMonth(), -2)
+		});
 		expect(readWindow(new URLSearchParams('end=2999-01'), 24).end).toBe(addMonths(thisMonth(), 24));
 	});
 });

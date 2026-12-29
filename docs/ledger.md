@@ -15,6 +15,8 @@ Examples use a fictional household: *Alex*, *Sam*, and *Studio*, a small busines
 | **Split** | One movement, from an account or counterparty to another |
 | **Purpose** | The party an income or expense was *for* |
 | **Category** | What kind of income or expense it was |
+| **Recurring** | An expense or income expected again and again, with a schedule and an amount. Splits pay it; it never makes a transaction |
+| **Due date** | A day a recurring one is expected, paid by one transaction. What's expected is what was last paid, or the amount set since. It's **late** once its account has later transactions and it isn't paid |
 
 ## Kinds of split
 

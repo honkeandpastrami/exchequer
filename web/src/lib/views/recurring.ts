@@ -3,7 +3,7 @@
 
 import type { Schemas } from '../api/client';
 import type { Tone } from '../components/Mark.svelte';
-import { dayName } from '../dates';
+import { addDays, addMonths, dayName } from '../dates';
 import { minus, negate, sign, sum } from '../money';
 import type { Reference } from '../reference';
 import { cleanQuantity } from './editor';
@@ -40,8 +40,8 @@ export function scheduleName({ every, unit, first_due }: Schedule): string {
 export const nextDue = (r: Pick<Item, 'dues'>): Due | undefined =>
 	r.dues.find((d) => d.status !== 'paid' && d.status !== 'skipped');
 
-/** What's expected next, or was last. */
-export const expected = (r: Item): string => (nextDue(r) ?? r.dues.at(-1))?.expected ?? r.amount;
+/** What's expected from now on: its last due date listed is the one ahead. */
+export const expected = (r: Item): string => r.dues.at(-1)?.expected ?? r.amount;
 
 const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b));
 
@@ -86,8 +86,11 @@ export function standingOf(r: Item): { tone: Tone; state: string; words: string 
 			state: 'Ended',
 			words: r.ends ? `Ended ${dayName(r.ends)}` : 'Ended'
 		};
-	if (r.standing === 'looks_ended')
-		return { tone: 'warning', state: 'Looks ended', words: `Looks ended: not paid since ${on}` };
+	if (r.standing === 'looks_ended') {
+		const last = payments(r).at(-1);
+		const since = last ? `last paid ${dayName(last.date)}` : 'never paid';
+		return { tone: 'warning', state: 'Looks ended', words: `Looks ended, ${since}` };
+	}
 	if (r.standing === 'late') return { tone: 'error', state: 'Late', words: `Late, due ${on}` };
 	if (next?.status === 'unknown')
 		return { tone: 'open', state: 'Not imported yet', words: `Due ${on}, not imported yet` };
@@ -192,16 +195,28 @@ export type Period = { start: string; income: Flow; expense: Flow; left: string 
 
 const open = (d: Pick<Due, 'status'>) => d.status !== 'paid' && d.status !== 'skipped';
 
+/** Every period from the first with anything to the last: `starts` with the
+ * empty ones between them. */
+function everyPeriod(starts: string[], bucket: 'month' | 'week'): string[] {
+	const last = starts.at(-1) ?? '';
+	const next = (s: string) =>
+		bucket === 'week' ? addDays(s, 7) : `${addMonths(s.slice(0, 7), 1)}-01`;
+	const out: string[] = [];
+	for (let s = starts[0]; s && s <= last; s = next(s)) out.push(s);
+	return out;
+}
+
 /** The report by period, oldest first, in one commodity. What's left is all
  * the income less all the expenses, counting what's still due. */
 export function periodsOf(
 	report: Schemas['RecurringReport'],
 	commodity: string,
+	bucket: 'month' | 'week',
 	ref: Reference
 ): Period[] {
 	const none = `0.${'0'.repeat(ref.commodities.get(commodity)?.precision ?? 2)}`.replace(/\.$/, '');
 	const starts = [...new Set(report.periods.map((p) => p.start))].sort();
-	return starts.map((start) => {
+	return everyPeriod(starts, bucket).map((start) => {
 		const flow = (kind: Schemas['RecurringKind']): Flow => {
 			const p = report.periods.find(
 				(p) => p.start === start && p.kind === kind && p.commodity_id === commodity
