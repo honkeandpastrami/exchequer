@@ -10,6 +10,7 @@
 	let {
 		label,
 		id,
+		top = false,
 		children,
 		badge,
 		status
@@ -17,6 +18,8 @@
 		label: string;
 		/** The control's ID, for the name to label it. */
 		id?: string;
+		/** Its control has several lines: the name is by the first. */
+		top?: boolean;
 		children: Snippet;
 		badge?: Snippet;
 		status?: Snippet;
@@ -25,7 +28,7 @@
 	const section = look();
 </script>
 
-<div class="line" class:narrow={section.look === 'narrow'}>
+<div class="line" class:narrow={section.look === 'narrow'} class:top>
 	{#if id}<label class="name" for={id}>{label}</label>{:else}<span class="name">{label}</span>{/if}
 	<div class="control">{@render children()}</div>
 	<span class="badge">{@render badge?.()}</span>
@@ -54,6 +57,10 @@
 	.name {
 		grid-area: name;
 		color: var(--color-text-muted);
+	}
+	.top .name {
+		align-self: start;
+		padding-top: var(--space-1);
 	}
 	.control {
 		grid-area: control;

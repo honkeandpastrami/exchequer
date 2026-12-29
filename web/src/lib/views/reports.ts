@@ -62,7 +62,13 @@ export function balanceSeries(
 	return series;
 }
 
-export type CategoryTotal = { category: string | null; total: string; monthly: string[] };
+export type CategoryTotal = {
+	category: string | null;
+	total: string;
+	monthly: string[];
+	/** The part of the total that's recurring. */
+	recurring: string;
+};
 
 /**
  * Flow rows grouped by category and bucketed by month, in one commodity, as
@@ -74,9 +80,10 @@ export function byCategory(
 	commodity: string,
 	months: string[],
 	spending: boolean
-): { categories: CategoryTotal[]; monthly: string[]; total: string } {
+): { categories: CategoryTotal[]; monthly: string[]; recurring: string[]; total: string } {
 	const flip = (v: string) => (spending ? negate(v) : v);
 	const cells = new Map<string | null, Map<string, string>>();
+	const recurring = { by: new Map<string | null, string>(), monthly: new Map<string, string>() };
 	let none = '0';
 	for (const r of rows) {
 		if (r.commodity_id !== commodity || !r.bucket) continue;
@@ -86,16 +93,29 @@ export function byCategory(
 		const month = r.bucket.slice(0, 7);
 		const m = cells.get(c)!;
 		m.set(month, sum([m.get(month) ?? '0', flip(r.amount)]));
+		if (!r.recurring_id) continue;
+		recurring.by.set(c, sum([recurring.by.get(c) ?? '0', flip(r.amount)]));
+		recurring.monthly.set(month, sum([recurring.monthly.get(month) ?? '0', flip(r.amount)]));
 	}
 	const categories = [...cells.entries()]
 		.map(([category, m]) => {
 			const monthly = months.map((mo) => m.get(mo) ?? none);
-			return { category, monthly, total: sum(monthly) };
+			return {
+				category,
+				monthly,
+				total: sum(monthly),
+				recurring: recurring.by.get(category) ?? none
+			};
 		})
 		.filter((c) => sign(c.total) !== 0 || c.monthly.some((v) => sign(v) !== 0))
 		.sort((a, b) => sign(minus(b.total, a.total)));
 	const monthly = months.map((_, i) => sum([none, ...categories.map((c) => c.monthly[i])]));
-	return { categories, monthly, total: sum([none, ...monthly]) };
+	return {
+		categories,
+		monthly,
+		recurring: months.map((m) => recurring.monthly.get(m) ?? none),
+		total: sum([none, ...monthly])
+	};
 }
 
 /**

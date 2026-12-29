@@ -6,7 +6,7 @@ use crate::account::{Account, Counterparty, SystemCounterparty};
 use crate::amount::{Amount, NumberError, Rate};
 use crate::commodity::{Commodity, CommodityError};
 use crate::ids::{
-    AccountId, BillId, CategoryId, CommodityId, CounterpartyId, PartyId, TransactionId,
+    AccountId, CategoryId, CommodityId, CounterpartyId, PartyId, RecurringId, TransactionId,
 };
 use crate::month::Month;
 
@@ -37,7 +37,8 @@ pub struct Split {
     pub purpose: Option<PartyId>,
     /// The class of an income or expense. Never on transfers or conversions.
     pub category: Option<CategoryId>,
-    pub bill: Option<BillId>,
+    /// The recurring expense or income it pays.
+    pub recurring: Option<RecurringId>,
     pub description: Option<String>,
     /// For a settlement payment, the month it settles when that isn't the
     /// default (the month before it's made).

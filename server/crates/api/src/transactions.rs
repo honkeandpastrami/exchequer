@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use ledger::transaction::TransactionError;
 use ledger::{
     AccountId, Amount, Book, CategoryId, Classified, CommodityId, CounterpartyId, Leg as LedgerLeg,
-    Month, PartyId, Side, Split as LedgerSplit, TransactionId,
+    Month, PartyId, RecurringId, Side, Split as LedgerSplit, TransactionId,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -68,6 +68,9 @@ pub struct NewSplit {
     purpose_id: Option<Uuid>,
     /// Only on income and expenses.
     category_id: Option<Uuid>,
+    /// The recurring expense or income it pays. Only on expenses, or only on
+    /// income, as that one is, and in its commodity.
+    recurring_id: Option<Uuid>,
     description: Option<String>,
     /// Settlement payments only: the month (`YYYY-MM`) this payment settles,
     /// when not the month before it's made.
@@ -106,6 +109,8 @@ pub struct Split {
     purpose_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     category_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recurring_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -227,7 +232,7 @@ pub(crate) fn ledger_split(s: &NewSplit, index: usize) -> Result<LedgerSplit, Pr
         to: ledger_leg(&s.to, "to", index)?,
         purpose: s.purpose_id.map(PartyId::from_uuid),
         category: s.category_id.map(CategoryId::from_uuid),
-        bill: None,
+        recurring: s.recurring_id.map(RecurringId::from_uuid),
         description: s.description.clone(),
         settles: s.settles,
     })
@@ -264,6 +269,7 @@ pub(crate) fn new_split_from_row(r: &SplitRow) -> NewSplit {
         ),
         purpose_id: r.purpose_id,
         category_id: r.category_id,
+        recurring_id: r.recurring_id,
         description: r.description.clone(),
         settles: r.settles.map(Month::of),
     }
@@ -312,9 +318,77 @@ fn classify_with(book: &Book, splits: Vec<LedgerSplit>) -> Result<Vec<Classified
 /// Checks a request's splits against the database.
 async fn classify(db: &mut PgConnection, splits: &[NewSplit]) -> Result<Vec<Classified>, Problem> {
     check_count(splits)?;
-    let splits = ledger_splits(splits)?;
-    let book = book_for(db, &splits).await?;
-    classify_with(&book, splits)
+    let ledger = ledger_splits(splits)?;
+    let book = book_for(db, &ledger).await?;
+    let classified = classify_with(&book, ledger)?;
+    check_recurring(db, splits, &classified).await?;
+    Ok(classified)
+}
+
+/// A split pays a recurring expense or income of its own kind and commodity.
+async fn check_recurring(
+    db: &mut PgConnection,
+    splits: &[NewSplit],
+    classified: &[Classified],
+) -> Result<(), Problem> {
+    let ids: Vec<Uuid> = splits.iter().filter_map(|s| s.recurring_id).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let known = store::recurring::list(&mut *db, Some(&ids)).await?;
+    for (i, (s, c)) in splits.iter().zip(classified).enumerate() {
+        let Some(id) = s.recurring_id else { continue };
+        let r = known
+            .iter()
+            .find(|r| r.id == id)
+            .ok_or_else(|| Problem::invalid(format!("split {i}: unknown recurring {id}")))?;
+        let (kind, ours) = match c.kind {
+            ledger::Kind::Expense => ("expense", &s.from),
+            ledger::Kind::Income => ("income", &s.to),
+            _ => {
+                return Err(Problem::invalid(format!(
+                    "split {i}: only an expense or income pays something recurring"
+                )));
+            }
+        };
+        if r.kind != kind {
+            return Err(Problem::invalid(format!(
+                "split {i}: {:?} is a recurring {}, and this is an {kind}",
+                r.name, r.kind
+            )));
+        }
+        if r.commodity_id != ours.commodity_id {
+            return Err(Problem::invalid(format!(
+                "split {i}: {:?} is in another commodity",
+                r.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Whether two versions of a transaction differ at most in what recurring
+/// expense or income their splits pay: it moves no money, so a closed month
+/// takes it.
+fn same_money(a: &Full, b: &Full) -> bool {
+    let key = |f: &Full| {
+        let splits: Vec<SplitRow> = f
+            .splits
+            .iter()
+            .map(|s| SplitRow {
+                recurring_id: None,
+                ..s.clone()
+            })
+            .collect();
+        let t = &f.transaction;
+        (
+            (t.date, t.description.clone(), t.notes.clone()),
+            splits,
+            f.tags.clone(),
+            f.external_refs.clone(),
+        )
+    };
+    key(a) == key(b)
 }
 
 fn output(
@@ -348,6 +422,7 @@ fn output(
                     to: s.to,
                     purpose_id: s.purpose_id,
                     category_id: s.category_id,
+                    recurring_id: s.recurring_id,
                     description: s.description,
                     settles: s.settles,
                 })
@@ -489,6 +564,7 @@ pub(crate) fn to_full(id: Uuid, batch: Uuid, req: &NewTransaction) -> Full {
                     to_quantity: tq,
                     purpose_id: s.purpose_id,
                     category_id: s.category_id,
+                    recurring_id: s.recurring_id,
                     description: s.description.clone(),
                     settles: s.settles.map(|m| m.first_day()),
                 }
@@ -805,8 +881,10 @@ pub(crate) async fn update_in(
             "import_batch_id never changes: omit it or send the current one",
         ));
     }
-    check_open(&mut *db, &[before.transaction.date, req.date]).await?;
     let mut full = to_full(id, batch, &req);
+    if !same_money(&before, &full) {
+        check_open(&mut *db, &[before.transaction.date, req.date]).await?;
+    }
     let kept = before.splits.clone();
     let before = from_one(&mut *db, before).await?;
     if before.adjustment.is_some() {
@@ -836,6 +914,38 @@ pub(crate) async fn update_in(
     )
     .await?;
     Ok(after)
+}
+
+/// Says what recurring expense or income each of a transaction's splits pays,
+/// given its position and what it paid, and records it.
+pub(crate) async fn set_recurring(
+    db: &mut PgConnection,
+    principal: Principal,
+    id: Uuid,
+    set: impl Fn(i16, Option<Uuid>) -> Option<Uuid>,
+) -> Result<(), Problem> {
+    let mut full = store::transactions::get(&mut *db, id, true)
+        .await?
+        .ok_or_else(Problem::not_found)?;
+    let before = from_one(&mut *db, full.clone()).await?;
+    for s in &mut full.splits {
+        s.recurring_id = set(s.position, s.recurring_id);
+    }
+    store::transactions::upsert(&mut *db, &full).await?;
+    let after = store::transactions::get(&mut *db, id, false)
+        .await?
+        .ok_or_else(Problem::internal)?;
+    let after = from_one(&mut *db, after).await?;
+    audit(
+        db,
+        principal,
+        Action::Update,
+        "transaction",
+        id,
+        Some(&before),
+        Some(&after),
+    )
+    .await
 }
 
 /// Deletes `id` at this version, with every check a `DELETE` makes, and
@@ -920,6 +1030,7 @@ impl NewSplit {
         to: Leg,
         purpose_id: Option<Uuid>,
         category_id: Option<Uuid>,
+        recurring_id: Option<Uuid>,
         description: Option<String>,
     ) -> Self {
         Self {
@@ -927,6 +1038,7 @@ impl NewSplit {
             to,
             purpose_id,
             category_id,
+            recurring_id,
             description,
             settles: None,
         }
@@ -955,6 +1067,7 @@ impl NewTransaction {
         to: Leg,
         purpose_id: Option<Uuid>,
         category_id: Option<Uuid>,
+        recurring_id: Option<Uuid>,
     ) -> Self {
         Self {
             date,
@@ -968,6 +1081,7 @@ impl NewTransaction {
                 to,
                 purpose_id,
                 category_id,
+                recurring_id,
                 description: None,
                 settles: None,
             }],
@@ -989,7 +1103,7 @@ impl NewTransaction {
         } else {
             (theirs, ours)
         };
-        Self::single(date, description.to_owned(), from, to, None, None)
+        Self::single(date, description.to_owned(), from, to, None, None, None)
     }
 
     /// With these tags, by name.

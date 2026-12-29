@@ -798,6 +798,77 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/recurring': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List recurring expenses and income, with their due dates. */
+		get: operations['recurring_list'];
+		put?: never;
+		/** Create a recurring expense or income. */
+		post: operations['recurring_create'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/recurring/dates': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** When something would be due, by its rule. */
+		get: operations['recurring_dates'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/recurring/draft': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** What a new one would be, going by a transaction and those like it. */
+		get: operations['recurring_draft'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/recurring/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get one, with all its due dates. */
+		get: operations['recurring_get'];
+		put?: never;
+		post?: never;
+		/** Delete one. The transactions that paid it stay, and no longer do. */
+		delete: operations['recurring_delete'];
+		options?: never;
+		head?: never;
+		/** Change some of its fields. */
+		patch: operations['recurring_update'];
+		trace?: never;
+	};
 	'/api/v1/reports/balances': {
 		parameters: {
 			query?: never;
@@ -830,6 +901,26 @@ export interface paths {
 		 *     business funding, and the change in shared savings.
 		 */
 		get: operations['reports_household_pool'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/reports/recurring': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Recurring income and expenses by period: what was expected and paid, and for
+		 *     periods to come, what's expected.
+		 */
+		get: operations['reports_recurring'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -2094,6 +2185,8 @@ export interface components {
 			reason: string;
 			suggester: components['schemas']['Suggester'];
 		};
+		/** @enum {string} */
+		DueStatus: 'paid' | 'upcoming' | 'unknown' | 'late' | 'skipped';
 		/**
 		 * @description What to do to a change.
 		 * @enum {string}
@@ -2111,6 +2204,7 @@ export interface components {
 			| 'category'
 			| 'counterparty'
 			| 'tag'
+			| 'recurring'
 			| 'transaction'
 			| 'balance_check'
 			| 'settlement';
@@ -2160,7 +2254,8 @@ export interface components {
 			credential: unknown;
 		};
 		/** @enum {string} */
-		GroupBy: 'account' | 'owner' | 'purpose' | 'category' | 'counterparty' | 'kind' | 'tag';
+		GroupBy:
+			'account' | 'owner' | 'purpose' | 'category' | 'counterparty' | 'kind' | 'recurring' | 'tag';
 		Health: {
 			/**
 			 * @description `ok`, or `database unavailable`. Until the database is ready for this
@@ -2306,7 +2401,7 @@ export interface components {
 		 * @description A label a row's new transaction gets.
 		 * @enum {string}
 		 */
-		Label: 'counterparty' | 'category' | 'purpose';
+		Label: 'counterparty' | 'category' | 'purpose' | 'recurring';
 		LabelScore: components['schemas']['Score'] & {
 			label: components['schemas']['Label'];
 		};
@@ -2520,6 +2615,34 @@ export interface components {
 			/** @example 1.0842 */
 			rate: string;
 		};
+		NewRecurring: {
+			/** @description Positive. */
+			amount: string;
+			/** Format: uuid */
+			category_id?: string | null;
+			/** Format: uuid */
+			commodity_id: string;
+			/** Format: uuid */
+			counterparty_id?: string | null;
+			/** Format: date */
+			ends?: string | null;
+			/** Format: date */
+			first_due: string;
+			kind: components['schemas']['RecurringKind'];
+			/**
+			 * @description Also match the past transactions that paid it: those like it, for the
+			 *     same other side and a similar amount, one for each due date.
+			 */
+			match_past?: boolean;
+			name: string;
+			/** Format: uuid */
+			purpose_id?: string | null;
+			/**
+			 * @description An iCalendar recurrence rule: `FREQ` (daily to yearly), with
+			 *     `INTERVAL`, `BYMONTH`, `BYMONTHDAY`, `BYDAY`, `BYSETPOS`...
+			 */
+			rule: string;
+		};
 		/** @description A set without a file. */
 		NewSet: {
 			/** @description What it's for, 1-200 characters. */
@@ -2539,6 +2662,12 @@ export interface components {
 			 *     accounts.
 			 */
 			purpose_id?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The recurring expense or income it pays. Only on expenses, or only on
+			 *     income, as that one is, and in its commodity.
+			 */
+			recurring_id?: string | null;
 			/**
 			 * @description Settlement payments only: the month (`YYYY-MM`) this payment settles,
 			 *     when not the month before it's made.
@@ -2859,6 +2988,21 @@ export interface components {
 			next_cursor?: string | null;
 		};
 		/** @description One page of results. */
+		Page_RecurringState: {
+			items: (components['schemas']['Recurring'] & {
+				/**
+				 * @description Oldest first, through the next one to pay. In a list, only the last
+				 *     24.
+				 */
+				dues: components['schemas']['RecurringDue'][];
+				/** @description What paid it with no due date for it: one too many. */
+				extra: components['schemas']['RecurringPayment'][];
+				standing: components['schemas']['RecurringStanding'];
+			})[];
+			/** @description Pass as `cursor` to get the next page; absent on the last page. */
+			next_cursor?: string | null;
+		};
+		/** @description One page of results. */
 		Page_StagedRow: {
 			items: {
 				agent_edits?: components['schemas']['AgentEdits'] | null;
@@ -2902,7 +3046,7 @@ export interface components {
 				missing: components['schemas']['Label'][];
 				/** @description The bank's own ID for the row, if it has one. */
 				native_id?: string | null;
-				/** @description Labels that don't apply: a transfer's category and purpose. */
+				/** @description Labels that don't apply: a transfer's category, purpose and recurring. */
 				not_applicable: components['schemas']['Label'][];
 				/**
 				 * @description The choices the row has, in the order shown: `add` and `omit`,
@@ -2919,6 +3063,11 @@ export interface components {
 				purpose_id?: string | null;
 				/** @description The row's fields as the file had them. */
 				raw: Record<string, never>;
+				/**
+				 * Format: uuid
+				 * @description The recurring expense or income it pays.
+				 */
+				recurring_id?: string | null;
 				/** @description The new transaction's description, if not the bank's. */
 				set_description?: string | null;
 				/**
@@ -3102,6 +3251,8 @@ export interface components {
 			owner_ids?: string[];
 			/** @description Flow only. Effective purpose, as in `group_by: purpose`. */
 			purpose_ids?: (string | null)[];
+			/** @description Flow only: what pays one of these recurring expenses or income. */
+			recurring_ids?: (string | null)[];
 			/** @description Flow only: transactions with any of these tags. */
 			tags?: string[];
 			/** @description Flow only: case-insensitive text in the description or notes. */
@@ -3174,6 +3325,161 @@ export interface components {
 			 * @example 0.03
 			 */
 			difference: string;
+		};
+		/** @description A recurring expense or income. */
+		Recurring: {
+			/** @description What's expected, oldest first. A payment at a new price adds one. */
+			amounts: components['schemas']['RecurringAmount'][];
+			/** Format: uuid */
+			category_id?: string | null;
+			/** Format: uuid */
+			commodity_id: string;
+			/**
+			 * Format: uuid
+			 * @description What its payments usually are.
+			 */
+			counterparty_id?: string | null;
+			/**
+			 * Format: date
+			 * @description Nothing is due after it.
+			 */
+			ends?: string | null;
+			/** Format: date */
+			first_due: string;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['RecurringKind'];
+			name: string;
+			/** Format: uuid */
+			purpose_id?: string | null;
+			/**
+			 * @description When it's due, from `first_due` on: an iCalendar recurrence rule, such
+			 *     as `FREQ=MONTHLY;INTERVAL=2;BYDAY=1FR`. A day a month doesn't have is
+			 *     its last.
+			 */
+			rule: string;
+		};
+		/** @description What's expected from a day on, until the next one's. */
+		RecurringAmount: {
+			/** @description Positive. */
+			amount: string;
+			/** Format: date */
+			from: string;
+			/**
+			 * @description The price a payment for the due date `from` changed it to: expected
+			 *     from the next due date on.
+			 */
+			paid?: boolean;
+		};
+		/** @description When something would be due. */
+		RecurringDates: {
+			/** @description The first few. */
+			dates: string[];
+		};
+		/**
+		 * @description What a new one from a transaction would be, going by the transactions
+		 *     like it.
+		 */
+		RecurringDraft: {
+			amount: string;
+			/** Format: uuid */
+			category_id?: string | null;
+			/** Format: uuid */
+			commodity_id: string;
+			/** Format: uuid */
+			counterparty_id?: string | null;
+			/** Format: date */
+			first_due: string;
+			kind: components['schemas']['RecurringKind'];
+			name: string;
+			/** @description Those that would have paid it, oldest first. */
+			payments: components['schemas']['RecurringPayment'][];
+			/** Format: uuid */
+			purpose_id?: string | null;
+			rule: string;
+		};
+		RecurringDue: {
+			/** Format: date */
+			date: string;
+			expected: string;
+			payment?: components['schemas']['RecurringPayment'] | null;
+			status: components['schemas']['DueStatus'];
+		};
+		/** @description Fields left out stay as they are. */
+		RecurringEdit: {
+			/** @description All of them, in place of those it has. */
+			amounts?: components['schemas']['RecurringAmount'][] | null;
+			/** Format: uuid */
+			category_id?: string | null;
+			/** Format: uuid */
+			counterparty_id?: string | null;
+			/**
+			 * Format: date
+			 * @description `null`: no end.
+			 */
+			ends?: string | null;
+			/** Format: date */
+			first_due?: string | null;
+			name?: string | null;
+			/** Format: uuid */
+			purpose_id?: string | null;
+			rule?: string | null;
+		};
+		/** @enum {string} */
+		RecurringKind: 'expense' | 'income';
+		/** @description A transaction that paid it. */
+		RecurringPayment: {
+			/** @description The splits of it that did, added up. */
+			amount: string;
+			/** Format: date */
+			date: string;
+			/** Format: uuid */
+			transaction_id: string;
+		};
+		/** @description One period's recurring income or expenses, in one commodity. All positive. */
+		RecurringPeriod: {
+			/** Format: uuid */
+			commodity_id: string;
+			/** @description The due dates that count in it, added up. */
+			expected: string;
+			kind: components['schemas']['RecurringKind'];
+			paid: string;
+			/**
+			 * Format: date
+			 * @description Its first day.
+			 */
+			start: string;
+		};
+		/** @description What was expected and what was paid, period by period. */
+		RecurringReport: {
+			/** @description By date. */
+			dues: components['schemas']['RecurringReportDue'][];
+			/** @description By start; those with nothing are left out. */
+			periods: components['schemas']['RecurringPeriod'][];
+		};
+		/** @description A due date in the report. */
+		RecurringReportDue: components['schemas']['RecurringDue'] & {
+			/** Format: uuid */
+			recurring_id: string;
+			/**
+			 * Format: date
+			 * @description The first day of the period it counts in: its payment's, or if it
+			 *     isn't paid, its own.
+			 */
+			start: string;
+		};
+		/** @enum {string} */
+		RecurringStanding: 'current' | 'late' | 'looks_ended' | 'ended';
+		/** @description One, and what became of each due date. */
+		RecurringState: components['schemas']['Recurring'] & {
+			/**
+			 * @description Oldest first, through the next one to pay. In a list, only the last
+			 *     24.
+			 */
+			dues: components['schemas']['RecurringDue'][];
+			/** @description What paid it with no due date for it: one too many. */
+			extra: components['schemas']['RecurringPayment'][];
+			standing: components['schemas']['RecurringStanding'];
 		};
 		RefreshRequest: {
 			/**
@@ -3264,6 +3570,8 @@ export interface components {
 			owner_id?: string | null;
 			/** Format: uuid */
 			purpose_id?: string | null;
+			/** Format: uuid */
+			recurring_id?: string | null;
 			tag?: string | null;
 		};
 		/** @enum {string} */
@@ -3288,7 +3596,14 @@ export interface components {
 		 * @enum {string}
 		 */
 		RowField:
-			'decision' | 'description' | 'tags' | 'counterparty' | 'category' | 'purpose' | 'splits';
+			| 'decision'
+			| 'description'
+			| 'tags'
+			| 'counterparty'
+			| 'category'
+			| 'purpose'
+			| 'recurring'
+			| 'splits';
 		/** @description A row of the set's file. */
 		RowRef: {
 			/** Format: int32 */
@@ -3328,6 +3643,11 @@ export interface components {
 			purpose_id?: string | null;
 			/**
 			 * Format: uuid
+			 * @description The recurring expense or income it pays.
+			 */
+			recurring_id?: string | null;
+			/**
+			 * Format: uuid
 			 * @description The other side when it's one of your accounts.
 			 */
 			transfer_account_id?: string | null;
@@ -3362,6 +3682,11 @@ export interface components {
 			decision?: components['schemas']['Decision'] | null;
 			/** Format: uuid */
 			purpose_id?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The recurring expense or income it pays; `null`: none.
+			 */
+			recurring_id?: string | null;
 			/**
 			 * @description Labels to stop choosing, so their suggestions apply again. Setting a
 			 *     label (to a value or `null`) makes it your choice.
@@ -3544,6 +3869,8 @@ export interface components {
 			kind: components['schemas']['Kind'];
 			/** Format: uuid */
 			purpose_id?: string | null;
+			/** Format: uuid */
+			recurring_id?: string | null;
 			/** @example 2026-06 */
 			settles?: string | null;
 			to: components['schemas']['Leg'];
@@ -3623,7 +3950,7 @@ export interface components {
 			missing: components['schemas']['Label'][];
 			/** @description The bank's own ID for the row, if it has one. */
 			native_id?: string | null;
-			/** @description Labels that don't apply: a transfer's category and purpose. */
+			/** @description Labels that don't apply: a transfer's category, purpose and recurring. */
 			not_applicable: components['schemas']['Label'][];
 			/**
 			 * @description The choices the row has, in the order shown: `add` and `omit`,
@@ -3640,6 +3967,11 @@ export interface components {
 			purpose_id?: string | null;
 			/** @description The row's fields as the file had them. */
 			raw: Record<string, never>;
+			/**
+			 * Format: uuid
+			 * @description The recurring expense or income it pays.
+			 */
+			recurring_id?: string | null;
 			/** @description The new transaction's description, if not the bank's. */
 			set_description?: string | null;
 			/**
@@ -3891,6 +4223,10 @@ export interface components {
 			 *     (case-insensitive).
 			 */
 			q?: string | null;
+			/** @description `true`: only what pays something recurring; `false`: only the rest. */
+			recurring?: boolean | null;
+			/** @description Paying one of these recurring expenses or income. */
+			recurring_id?: string[];
 			/**
 			 * @description With `party_id`: the lines on that party's settlement statement for
 			 *     this month (`YYYY-MM`). A payment can settle a month other than its
@@ -6719,6 +7055,289 @@ export interface operations {
 			};
 		};
 	};
+	recurring_list: {
+		parameters: {
+			query?: {
+				/** @description Items per page (default 100, max 500). */
+				limit?: number;
+				/** @description `next_cursor` from the previous page. Opaque. */
+				cursor?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Page_RecurringState'];
+				};
+			};
+		};
+	};
+	recurring_create: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewRecurring'];
+			};
+		};
+		responses: {
+			/** @description Created */
+			201: {
+				headers: {
+					ETag?: string;
+					Location?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Recurring'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	recurring_dates: {
+		parameters: {
+			query: {
+				/** @description An iCalendar recurrence rule. */
+				rule: string;
+				first_due: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RecurringDates'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	recurring_draft: {
+		parameters: {
+			query: {
+				transaction_id: string;
+				/** @description Which of its splits, from 0. */
+				split?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RecurringDraft'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Not an income or expense, or already pays one */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	recurring_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					ETag?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RecurringState'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	recurring_delete: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description ETag from your last read */
+				'If-Match': string;
+			};
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description No Content */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Precondition Failed */
+			412: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	recurring_update: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description ETag from your last read */
+				'If-Match': string;
+			};
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RecurringEdit'];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					ETag?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Recurring'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Precondition Failed */
+			412: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Precondition Required */
+			428: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
 	reports_balances: {
 		parameters: {
 			query: {
@@ -6783,6 +7402,42 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Unprocessable Entity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	reports_recurring: {
+		parameters: {
+			query: {
+				/** @description First day. */
+				from: string;
+				/** @description Last day, at most 5 years later. It can be in the future. */
+				to: string;
+				/** @description Default: `month`. */
+				bucket?: components['schemas']['BucketName'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RecurringReport'];
 				};
 			};
 			/** @description Unprocessable Entity */
@@ -7839,7 +8494,7 @@ export interface operations {
 				/** @description Last month, `YYYY-MM`; `from` if omitted (at most 24 months in all). */
 				to?: string;
 				/**
-				 * @description The local method to measure, as configured (`lexical-knn-v2`); the
+				 * @description The local method to measure, as configured (`lexical-knn-v3`); the
 				 *     server's own if omitted.
 				 */
 				method?: string;
@@ -8228,6 +8883,10 @@ export interface operations {
 				/** @description The outside party of an income or expense. */
 				counterparty_id?: string[];
 				kind?: components['schemas']['KindName'][];
+				/** @description Paying one of these recurring expenses or income. */
+				recurring_id?: string[];
+				/** @description `true`: only what pays something recurring; `false`: only the rest. */
+				recurring?: boolean;
 				commodity_id?: string[];
 				/** @description Transactions with one of these tags. */
 				tag_id?: string[];

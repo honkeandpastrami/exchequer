@@ -67,7 +67,8 @@
 		unconfirmedQuestion,
 		type Side
 	} from '#lib/views/staging.ts';
-	import { effectOn } from '#lib/views/transactions.ts';
+	import { otherThanExpected } from '#lib/views/recurring.ts';
+	import { effectOn, recurringNames } from '#lib/views/transactions.ts';
 
 	type Row = Schemas['StagedRow'];
 	type State = Schemas['ReviewState'];
@@ -610,7 +611,8 @@
 
 	function nameOf(r: Reference, label: Label, value: string | null | undefined): string | null {
 		if (!value) return null;
-		const named = label === 'category' ? r.categories.get(value) : r.parties.get(value);
+		const from = { category: r.categories, purpose: r.parties, recurring: r.recurring };
+		const named = label === 'counterparty' ? undefined : from[label].get(value);
 		return named?.name ?? '?';
 	}
 
@@ -618,7 +620,12 @@
 	function valueOf(r: Reference, row: Row, label: Label): string | null {
 		if (row.missing.includes(label)) return null;
 		if (label === 'counterparty') return sideName(r, sideOf(row));
-		return nameOf(r, label, label === 'category' ? row.category_id : row.purpose_id);
+		const ids = {
+			category: row.category_id,
+			purpose: row.purpose_id,
+			recurring: row.recurring_id
+		};
+		return nameOf(r, label, ids[label]);
 	}
 
 	async function commit() {
@@ -640,6 +647,8 @@
 				return;
 			}
 			result = ok(r);
+			// What was due may be paid now.
+			forgetReference();
 			imp = null;
 		});
 		busy = false;
@@ -973,19 +982,33 @@
 										{#if k === 0}{@render by(row, 'splits')}{/if}
 									</dd>
 								{/each}
+								{@const paid = recurringNames(row.splits, r)}
+								{#if paid.length}
+									<dt>Recurring</dt>
+									<dd>{paid.join(', ')}</dd>
+									<dd class="aside"></dd>
+								{/if}
 							{:else if adds}
 								{#each labels as label (label)}
 									<!-- Added as one transfer, the other side is the pair's: said in its status. -->
-									{#if !row.not_applicable.includes(label) && !(label === 'counterparty' && row.transfer_pair && row.decision === 'add')}
+									<!-- Paying nothing recurring is most rows: not said. -->
+									{#if !row.not_applicable.includes(label) && !(label === 'recurring' && !row.recurring_id) && !(label === 'counterparty' && row.transfer_pair && row.decision === 'add')}
 										{@const st = labelState(row, label)}
 										{@const v = valueOf(r, row, label)}
 										{@const t =
 											label === 'counterparty' && !row.missing.includes(label)
 												? sideTag(r, sideOf(row))
 												: undefined}
+										{@const other =
+											label === 'recurring' && row.recurring_id
+												? otherThanExpected(r.recurring.get(row.recurring_id), row.date, row.amount)
+												: undefined}
 										<dt>{labelNames[label]}</dt>
 										<dd>
 											{#if t}<Tag text={t} />{:else if v}{v}{:else}<NoValue kind="unknown" />{/if}
+											{#if other}<span class="muted">
+													expected <Amount value={other} {code} />
+												</span>{/if}
 										</dd>
 										<dd class="aside">
 											{#if st.kind === 'suggested'}

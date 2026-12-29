@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use super::api::{Api, Failed, Params};
 use super::args::{
-    BalancesOf, Checks, EditSet, HistoryOf, NewSet, Nothing, One, OneSet, Search, Sets,
-    SettlementOf, Summary,
+    BalancesOf, Checks, EditSet, HistoryOf, NewSet, Nothing, One, OneSet, RecurringOf, Search,
+    Sets, SettlementOf, Summary,
 };
 use super::names::{Names, Of};
 use super::staging;
@@ -25,7 +25,7 @@ const MAX_ROWS: usize = 1000;
 /// The most dates balances are valued on in one call.
 const MAX_VALUED: usize = 60;
 
-const HOW_TO_READ: [&str; 9] = [
+const HOW_TO_READ: [&str; 10] = [
     "Dates are ISO 8601. Amounts are exact decimal strings, next to their commodity: a currency or a security.",
     "A transaction has one or more splits, or an `adjustment`. Each split moves a quantity from one side to the other. A side is one of the household's accounts or an outside counterparty; with neither, it's outside and unknown.",
     "A split's kind comes from its sides: expense (account to counterparty), income (counterparty to account), transfer (between accounts), conversion (between commodities).",
@@ -33,6 +33,7 @@ const HOW_TO_READ: [&str; 9] = [
     "Added-up amounts (`matched`, `totals`, summaries, balances) are signed from the household's side: positive is money in, negative is money out or owed.",
     "Balance checks and opening balances are as the bank shows them: what's owed on a credit card or mortgage is positive.",
     "An expense's or income's purpose is the party the money was for; its category says what it was. Transfers and conversions have neither.",
+    "Something recurring is an expense or income expected again and again (rent, a salary). Splits pay it: a split's `recurring` says which it pays, if any.",
     "Accounts that aren't liquid (investments, mortgages) are treated as outside: money into one is an expense, out of it is income.",
     "The settlement works out monthly what people and businesses owe the household, and the household them.",
 ];
@@ -122,6 +123,14 @@ pub fn list() -> Vec<Tool> {
             "Balances the bank reported, compared with the ledger's, newest first. `difference` is \
              the ledger's minus the bank's. Ask for one by ID for the likely causes.",
         ),
+        tool::<RecurringOf>(
+            "get_recurring",
+            "Recurring expenses and income",
+            "What's expected to be paid or received again and again, each with its due dates: what \
+             was expected and what was paid. A due date that's `unknown` has passed, but its \
+             account has no transactions that recent yet. With `from` and `to`, past or future: \
+             what was `expected` and `paid` by period, both positive, and the due dates in it.",
+        ),
         tool::<SettlementOf>(
             "get_settlement",
             "Settlement",
@@ -181,6 +190,7 @@ pub async fn call(api: &Api, name: &str, args: Value) -> Option<Result<Value, Fa
         "summarize_transactions" => run(args, |a| summarize(api, a)).await,
         "get_balances" => run(args, |a| balances(api, a)).await,
         "get_balance_checks" => run(args, |a| checks(api, a)).await,
+        "get_recurring" => run(args, |a| recurring(api, a)).await,
         "get_settlement" => run(args, |a| settlement(api, a)).await,
         "get_staging" => run(args, |a| staging::get(api, a)).await,
         "start_staging" => run(args, |a| staging::start(api, a)).await,
@@ -291,6 +301,10 @@ async fn search(api: &Api, a: Search) -> Result<Value, Failed> {
             "purpose_id",
             &none(names.ids_or_none(Of::Party, &f.purpose)?),
         )
+        .each(
+            "recurring_id",
+            &none(names.ids_or_none(Of::Recurring, &f.recurring)?),
+        )
         .each("kind", &kinds);
     Ok(names.rewrite(api.get("/transactions", params).await?))
 }
@@ -331,6 +345,7 @@ async fn summarize(api: &Api, a: Summary) -> Result<Value, Failed> {
                 "counterparty_ids": names.ids_or_none(Of::Counterparty, &f.counterparty)?,
                 "purpose_ids": names.ids_or_none(Of::Party, &f.purpose)?,
                 "commodity_ids": names.ids(Of::Commodity, &f.commodity)?,
+                "recurring_ids": names.ids_or_none(Of::Recurring, &f.recurring)?,
                 "tags": tags,
                 "kinds": f.kind,
             }),
@@ -492,6 +507,30 @@ async fn checks(api: &Api, a: Checks) -> Result<Value, Failed> {
         .maybe("account_id", account)
         .maybe("open", a.open);
     Ok(names.rewrite(api.get("/balance-checks", params).await?))
+}
+
+async fn recurring(api: &Api, a: RecurringOf) -> Result<Value, Failed> {
+    let mut names = Names::load(api).await?;
+    if let Some(given) = a.recurring {
+        let id = names.id(Of::Recurring, &given)?;
+        let path = format!("/recurring/{id}");
+        return Ok(names.rewrite(api.get(&path, Params::default()).await?));
+    }
+    match (a.from, a.to) {
+        (Some(from), Some(to)) => {
+            let bucket = a.bucket.map(|b| json!(b));
+            let params = Params::default()
+                .with("from", from)
+                .with("to", to)
+                .maybe("bucket", bucket.as_ref().and_then(Value::as_str));
+            Ok(names.rewrite(api.get("/reports/recurring", params).await?))
+        }
+        (None, None) if a.bucket.is_none() => {
+            let items = names.items.remove(&Of::Recurring).unwrap_or_default();
+            Ok(json!({ "items": names.rewrite(items.into()) }))
+        }
+        _ => Err(Failed::new("a report needs `from` and `to`")),
+    }
 }
 
 async fn settlement(api: &Api, a: SettlementOf) -> Result<Value, Failed> {

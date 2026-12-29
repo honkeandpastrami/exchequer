@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{
     ExternalRef, Leg, NewSplit, NewTransaction, check_open, classify, duplicate_ref, from_one,
-    new_split_from_row, normalize, output, to_full,
+    new_split_from_row, normalize, output, same_money, to_full,
 };
 use crate::adjustments::Stored;
 use crate::auth::Principal;
@@ -41,6 +41,8 @@ struct VersionSplit {
     #[serde(default)]
     category_id: Option<Uuid>,
     #[serde(default)]
+    recurring_id: Option<Uuid>,
+    #[serde(default)]
     description: Option<String>,
     #[serde(default)]
     settles: Option<Month>,
@@ -63,6 +65,7 @@ impl Version {
                     to: s.to,
                     purpose_id: s.purpose_id,
                     category_id: s.category_id,
+                    recurring_id: s.recurring_id,
                     description: s.description,
                     settles: s.settles,
                 })
@@ -100,10 +103,13 @@ pub(crate) async fn put_back(
         .await?
         .ok_or_else(Problem::not_found)?;
     let batch = current.transaction.import_batch_id;
-    check_open(&mut *db, &[current.transaction.date, req.date]).await?;
+    let full = to_full(id, batch, &req);
+    if !same_money(&current, &full) {
+        check_open(&mut *db, &[current.transaction.date, req.date]).await?;
+    }
     let before = from_one(&mut *db, current).await?;
     let classified = classify(&mut *db, &req.splits).await?;
-    let version = store::transactions::upsert(&mut *db, &to_full(id, batch, &req))
+    let version = store::transactions::upsert(&mut *db, &full)
         .await
         .map_err(|e| write_error(e, duplicate_ref))?;
     let stored = Stored::load(&mut *db).await?;

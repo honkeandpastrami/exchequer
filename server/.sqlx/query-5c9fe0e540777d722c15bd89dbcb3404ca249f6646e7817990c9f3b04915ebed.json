@@ -1,0 +1,196 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name, kind, commodity_id,\n                  amounts AS \"amounts: Vec<Decimal>\", amounts_from, amounts_paid, counted, rule,\n                  first_due, ends, counterparty_id, category_id, purpose_id, version\n           FROM recurring WHERE $1::uuid[] IS NULL OR id = ANY($1) ORDER BY lower(name), id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "commodity_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "commodity_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "amounts: Vec<Decimal>",
+        "type_info": "NumericArray",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "amounts"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "amounts_from",
+        "type_info": "DateArray",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "amounts_from"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "amounts_paid",
+        "type_info": "BoolArray",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "amounts_paid"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "counted",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "counted"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "rule",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "rule"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "first_due",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "first_due"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "ends",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "ends"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "counterparty_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "counterparty_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "category_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "purpose_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "purpose_id"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "recurring",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "5c9fe0e540777d722c15bd89dbcb3404ca249f6646e7817990c9f3b04915ebed"
+}

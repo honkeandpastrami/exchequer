@@ -8,7 +8,8 @@ const ref: Reference = {
 	accounts: new Map(),
 	counterparties: new Map(),
 	categories: new Map([['food', { id: 'food', name: 'Food' }]]),
-	tags: new Map()
+	tags: new Map(),
+	recurring: new Map()
 };
 
 describe('chips', () => {

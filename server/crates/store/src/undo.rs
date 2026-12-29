@@ -137,7 +137,7 @@ macro_rules! restorable {
         ))),*]
     };
 }
-const TABLES: [(&str, &str); 16] = restorable![
+const TABLES: [(&str, &str); 17] = restorable![
     "party",
     "commodity",
     "price",
@@ -147,6 +147,7 @@ const TABLES: [(&str, &str); 16] = restorable![
     "category",
     "counterparty",
     "tag",
+    "recurring",
     "import_batch",
     "transaction",
     "split",

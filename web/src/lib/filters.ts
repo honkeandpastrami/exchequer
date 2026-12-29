@@ -28,7 +28,8 @@ export const LISTS = [
 	'counterparty_id',
 	'kind',
 	'commodity_id',
-	'tag_id'
+	'tag_id',
+	'recurring_id'
 ] as const;
 export type ListKey = (typeof LISTS)[number];
 
@@ -65,6 +66,8 @@ export function parse(query: URLSearchParams): Filter {
 		} else f[key] = v;
 	}
 	if (query.get('unpriced') === 'true') f.unpriced = true;
+	const recurring = query.get('recurring');
+	if (recurring === 'true' || recurring === 'false') f.recurring = recurring === 'true';
 	return f;
 }
 
@@ -77,6 +80,7 @@ export function serialize(f: Filter): string {
 	}
 	for (const key of LISTS) for (const v of f[key] ?? []) q.append(key, v);
 	if (f.unpriced) q.set('unpriced', 'true');
+	if (f.recurring !== undefined) q.set('recurring', String(f.recurring));
 	return q.toString();
 }
 
@@ -92,7 +96,11 @@ export function transactionsPath(f: Filter): '/transactions' | `/transactions?${
 }
 
 /** `f` without one value of a list, or without a single filter. */
-export function without(f: Filter, key: ListKey | SingleKey | 'unpriced', value?: string): Filter {
+export function without(
+	f: Filter,
+	key: ListKey | SingleKey | 'unpriced' | 'recurring',
+	value?: string
+): Filter {
 	const out: Filter = { ...f };
 	if ((LISTS as readonly string[]).includes(key)) {
 		const k = key as ListKey;
@@ -100,7 +108,7 @@ export function without(f: Filter, key: ListKey | SingleKey | 'unpriced', value?
 		if (rest.length) (out as Record<ListKey, string[]>)[k] = rest;
 		else delete out[k];
 	} else {
-		delete out[key as SingleKey | 'unpriced'];
+		delete out[key as SingleKey | 'unpriced' | 'recurring'];
 	}
 	// The settlement filter is one thing: its parts go together.
 	if (key === 'settles' || key === 'party_id') {
@@ -144,6 +152,7 @@ export function queryBody(
 		purpose_ids: ids(f.purpose_id),
 		category_ids: ids(f.category_id),
 		counterparty_ids: ids(f.counterparty_id),
+		recurring_ids: ids(f.recurring_id),
 		kinds: f.kind ?? [],
 		commodity_ids: f.commodity_id ?? [],
 		tags: (f.tag_id ?? []).flatMap((id) => tagName(id) ?? []),

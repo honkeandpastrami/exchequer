@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 bigdecimal = "0.4.11"
+rrule = "0.14.0"
 rust_decimal = "1.43.0"
 serde = "1.0.229"
 thiserror = "2.0.21"

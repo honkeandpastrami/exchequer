@@ -30,7 +30,8 @@ const ref: Reference = {
 		['interest', { id: 'interest', name: 'Interest' }],
 		['principal', { id: 'principal', name: 'Principal' }]
 	]),
-	tags: new Map()
+	tags: new Map(),
+	recurring: new Map()
 };
 const bank = { account: 'checking', commodity: 'usd' };
 
@@ -162,6 +163,7 @@ describe('a bank row as a form', () => {
 					counterparty_id: 'lender',
 					category_id: 'principal',
 					purpose_id: 'home',
+					recurring_id: null,
 					description: null
 				},
 				{
@@ -169,6 +171,7 @@ describe('a bank row as a form', () => {
 					counterparty_id: 'lender',
 					category_id: 'principal',
 					purpose_id: 'home',
+					recurring_id: null,
 					description: null
 				},
 				{
@@ -177,6 +180,7 @@ describe('a bank row as a form', () => {
 					transfer_account_id: 'escrow',
 					category_id: null,
 					purpose_id: null,
+					recurring_id: null,
 					description: null
 				}
 			]
@@ -212,5 +216,19 @@ describe('a bank row as a form', () => {
 			category_id: 'principal',
 			purpose_id: 'home'
 		});
+	});
+	it('answers what it pays once something is recurring', () => {
+		const r = row({ suggestions: [suggestion('recurring', 'loan', true)], recurring_id: 'loan' });
+		const d = rowDraft(r, bank, ref);
+		expect(d.splits[0].recurring).toBe('loan');
+		d.splits[0].to = { account: OUTSIDE, outside: 'Lender' };
+		expect(rowUpdate(r, d, ref)).not.toHaveProperty('recurring_id');
+		const some = {
+			...ref,
+			recurring: new Map([['loan', { id: 'loan' } as Schemas['RecurringState']]])
+		};
+		expect(rowUpdate(r, d, some)).toMatchObject({ recurring_id: 'loan' });
+		d.splits[0].recurring = '';
+		expect(rowUpdate(r, d, some)).toMatchObject({ recurring_id: null });
 	});
 });

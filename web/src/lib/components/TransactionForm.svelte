@@ -3,6 +3,7 @@
 	// the top of the list to add one (blank, or like an existing one).
 	import Button from './Button.svelte';
 	import { usd } from '../settlement-currency';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { transactionsPath } from '#lib/filters.ts';
 	import { api, done, ok, type Schemas } from '../api/client';
@@ -19,6 +20,7 @@
 		blankDraft,
 		fromTransaction,
 		newCounterparties,
+		preview,
 		problems,
 		toRequest,
 		type Draft
@@ -70,6 +72,16 @@
 	let busy = $state(false);
 	let lines: SplitLines | undefined = $state();
 
+	/** The form as it opened: with nothing changed, leaving loses nothing. */
+	let opened = '';
+	/** Opens the form of a new recurring one, drafted from split `i`. */
+	function track(i: number) {
+		const s = draft?.splits[i];
+		if (!id || !s || !ref || s.recurring || !preview(s, ref).purpose) return undefined;
+		if (JSON.stringify(draft) !== opened) return undefined;
+		return () => goto(resolve(`/recurring?transaction=${id}&split=${i}`));
+	}
+
 	const household = (r: Reference) => usd(r)?.id ?? [...r.commodities.keys()][0] ?? '';
 
 	async function get(id: string) {
@@ -92,6 +104,7 @@
 				etag = got.etag;
 				tx = got.tx;
 				draft = fromTransaction(got.tx, r);
+				opened = JSON.stringify(draft);
 			} else if (copy) {
 				const got = (await get(copy)).tx;
 				original = fromTransaction(got, r);
@@ -137,7 +150,10 @@
 					)
 				: ok(await api.POST('/api/v1/transactions', { body }));
 			const names = new Set([...r.tags.values()].map((t) => t.name));
-			if (body.tags?.some((t) => !names.has(t))) forgetReference();
+			// What it pays or no longer does has other due dates now.
+			const pays = (t: { splits: { recurring_id?: string | null }[] } | null) =>
+				t?.splits.some((s) => s.recurring_id);
+			if (body.tags?.some((t) => !names.has(t)) || pays(body) || pays(tx)) forgetReference();
 			onclose({ saved });
 		} catch (e) {
 			failure = e;
@@ -207,7 +223,13 @@
 		<Field label="Notes" id="{uid}-notes">
 			<input id="{uid}-notes" bind:value={draft.notes} />
 		</Field>
-		<SplitLines bind:this={lines} bind:splits={draft.splits} {ref} commodity={household(ref)} />
+		<SplitLines
+			bind:this={lines}
+			bind:splits={draft.splits}
+			{ref}
+			commodity={household(ref)}
+			{track}
+		/>
 
 		{#snippet actions()}
 			<Button onclick={() => lines?.add()} disabled={busy}>Add split</Button>

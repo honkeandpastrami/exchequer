@@ -18,7 +18,8 @@ const ref = {
 	accounts: map({ id: 'card', name: 'Card', owner_id: 'sam', kind: 'credit_card', liquid: true }),
 	counterparties: map({ id: 'shop', name: 'Shop' }),
 	categories: map({ id: 'food', name: 'Food' }),
-	tags: new Map()
+	tags: new Map(),
+	recurring: new Map()
 } as unknown as Reference;
 
 const change = (more: Partial<StagedChange>): StagedChange => ({
@@ -154,6 +155,42 @@ describe('staged changes', () => {
 		d.openings[0].amount = '1,200';
 		expect(changeSet(c, d)).toMatchObject({
 			opening_balances: [{ ...opening, amount: '1200' }]
+		});
+	});
+	it('shows and edits something recurring', () => {
+		const gym = {
+			name: 'Gym',
+			kind: 'expense',
+			amount: '40.00',
+			commodity_id: 'usd',
+			rule: 'FREQ=MONTHLY',
+			first_due: '2026-01-05'
+		};
+		const added = change({
+			entity: 'recurring',
+			action: 'create',
+			set: gym as StagedChange['set'],
+			after: gym
+		});
+		expect(changeView(added, ref)).toMatchObject({
+			title: 'Gym',
+			noun: 'Recurring',
+			values: [
+				{ name: 'Kind', value: 'Expense' },
+				{ name: 'Amount', value: '40.00 USD' },
+				{ name: 'Repeats', value: 'Every month on the 5th' },
+				{ name: 'First due', value: 'Jan 5, 2026' }
+			]
+		});
+		// Not asked to match the past: the form doesn't ask for it either.
+		expect(changeSet(added, changeDraft(added, 'usd'))).toMatchObject({ match_past: false });
+		const { amount, ...rest } = gym;
+		const now = { ...rest, amounts: [{ from: '2026-01-05', amount }] };
+		const edited = change({ entity: 'recurring', action: 'update', before: now, after: now });
+		const d = changeDraft(edited, 'usd');
+		d.recurring.amounts?.unshift({ from: '2026-03-01', amount: '45' });
+		expect(changeSet(edited, d)).toEqual({
+			amounts: [...now.amounts, { from: '2026-03-01', amount: '45' }]
 		});
 	});
 });

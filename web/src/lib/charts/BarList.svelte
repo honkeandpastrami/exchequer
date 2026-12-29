@@ -17,7 +17,14 @@
 				{#if b.href}<a href={b.href}>{b.label}</a>{:else}{b.label}{/if}
 			</span>
 			<span class="track">
-				<span class="bar" style:width="{share(b.value, max) * 100}%"></span>
+				<span
+					class="bar"
+					class:rest={b.part !== undefined}
+					style:width="{share(b.value, max) * 100}%"
+				></span>
+				{#if b.part !== undefined}
+					<span class="bar part" style:width="{share(b.part, max) * 100}%"></span>
+				{/if}
 			</span>
 			<span class="value"><Amount value={b.value} {code} /></span>
 		</li>
@@ -38,6 +45,7 @@
 		display: contents;
 	}
 	.track {
+		position: relative;
 		height: 0.9rem;
 		background: var(--color-surface-alt);
 		border-radius: var(--radius-sm);
@@ -47,6 +55,14 @@
 		display: block;
 		height: 100%;
 		background: var(--chart-1);
+	}
+	/* The part in the first series' color, all of it behind in the second's. */
+	.rest {
+		background: var(--chart-2);
+	}
+	.part {
+		position: absolute;
+		inset: 0 auto auto 0;
 	}
 	.value {
 		text-align: right;

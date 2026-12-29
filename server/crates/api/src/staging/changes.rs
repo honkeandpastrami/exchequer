@@ -21,9 +21,10 @@ use crate::auth::Principal;
 use crate::balance_checks::{self, BalanceCheck, NewBalanceCheck};
 use crate::common::Snapshot;
 use crate::problem::Problem;
+use crate::suggestions::Suggestions;
 use crate::{
-    accounts, categories, commodities, counterparties, parties, prices, settlements, tags,
-    transactions,
+    accounts, categories, commodities, counterparties, parties, prices, recurring, settlements,
+    tags, transactions,
 };
 
 /// Changes one set may hold, besides its file's rows.
@@ -40,6 +41,8 @@ pub enum Entity {
     Category,
     Counterparty,
     Tag,
+    /// A recurring expense or income.
+    Recurring,
     Transaction,
     BalanceCheck,
     /// A month's stipends. Its ID is the month:
@@ -48,7 +51,7 @@ pub enum Entity {
 }
 
 impl Entity {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Party,
         Self::Commodity,
         Self::Price,
@@ -56,6 +59,7 @@ impl Entity {
         Self::Category,
         Self::Counterparty,
         Self::Tag,
+        Self::Recurring,
         Self::Transaction,
         Self::BalanceCheck,
         Self::Settlement,
@@ -70,6 +74,7 @@ impl Entity {
             Self::Category => "category",
             Self::Counterparty => "counterparty",
             Self::Tag => "tag",
+            Self::Recurring => "recurring",
             Self::Transaction => "transaction",
             Self::BalanceCheck => "balance_check",
             Self::Settlement => "settlement",
@@ -113,6 +118,16 @@ impl Entity {
                 "archived",
                 "credit_limit",
                 "opening_balances",
+            ],
+            Self::Recurring => &[
+                "name",
+                "amounts",
+                "rule",
+                "first_due",
+                "ends",
+                "counterparty_id",
+                "category_id",
+                "purpose_id",
             ],
             Self::Transaction | Self::Settlement => self.whole(),
             Self::BalanceCheck => &[],
@@ -418,6 +433,7 @@ async fn current(
         Entity::Category => categories::snapshot(db, id).await,
         Entity::Counterparty => counterparties::snapshot(db, id).await,
         Entity::Tag => tags::snapshot(db, id).await,
+        Entity::Recurring => recurring::snapshot(db, id).await,
         Entity::Transaction => transactions::snapshot(db, id).await,
         Entity::BalanceCheck => balance_checks::snapshot(db, id).await,
         Entity::Settlement => settlements::snapshot(db, month_of(id)?).await.map(Some),
@@ -436,7 +452,18 @@ fn request(shown: &Value, fields: &[&str]) -> Map<String, Value> {
         }
     }
     // Absent from the answer means empty: `null` in a request.
-    out.retain(|k, v| !v.is_null() || matches!(k.as_str(), "notes" | "credit_limit"));
+    out.retain(|k, v| {
+        !v.is_null()
+            || matches!(
+                k.as_str(),
+                "notes"
+                    | "credit_limit"
+                    | "ends"
+                    | "counterparty_id"
+                    | "category_id"
+                    | "purpose_id"
+            )
+    });
     out
 }
 
@@ -716,6 +743,8 @@ fn place(c: &ChangeRow) -> Result<(u8, u8), Problem> {
         (Entity::BalanceCheck, Action::Delete) => (8, 0),
         (Entity::BalanceCheck, _) => (9, 0),
         (Entity::Settlement, _) => (10, 0),
+        // It can name what the set creates.
+        (Entity::Recurring, Action::Update) => (2, 0),
         (_, Action::Update) => (0, kind),
         (_, Action::Create) => (1, kind),
         (_, Action::Delete) => (11, 4 - kind),
@@ -737,6 +766,7 @@ fn ordered(rows: Vec<ChangeRow>) -> Result<Vec<ChangeRow>, Problem> {
 /// created.
 pub(super) async fn carry_out(
     db: &mut PgConnection,
+    suggestions: &Suggestions,
     principal: Principal,
     set: Uuid,
     today: Date,
@@ -757,6 +787,17 @@ pub(super) async fn carry_out(
             .map_err(about(&c))?;
         if c.entity == Entity::Account.as_str() && c.action == Action::Create.as_str() {
             accounts.insert(c.entity_id);
+        }
+    }
+    // Last: the set's own transactions, and its edits, are what they are.
+    if part == Part::After {
+        for c in ordered(list(db, set).await?)? {
+            if c.entity == Entity::Recurring.as_str()
+                && c.action == Action::Create.as_str()
+                && c.body.as_ref().is_some_and(|b| b["match_past"] == true)
+            {
+                recurring::match_past(db, suggestions, principal, c.entity_id, today).await?;
+            }
         }
     }
     Ok(accounts)
@@ -854,6 +895,18 @@ async fn send(
         Entity::Category => simple!(categories, id, action, version, body),
         Entity::Counterparty => simple!(counterparties, id, action, version, body),
         Entity::Tag => simple!(tags, id, action, version, body),
+        Entity::Recurring => match action {
+            Action::Create => {
+                show(recurring::create_in(db, principal, id, read(body)?, today).await?)
+            }
+            Action::Update => {
+                show(recurring::update_in(db, principal, id, version, read(body)?).await?)
+            }
+            Action::Delete => {
+                recurring::delete_in(db, principal, id, version).await?;
+                Ok(None)
+            }
+        },
         Entity::Transaction => match action {
             Action::Create => show(transactions::create_as(db, principal, id, read(body)?).await?),
             Action::Update => {
@@ -1024,6 +1077,9 @@ pub(crate) async fn undo(
     if entity == Entity::Transaction && action == Action::Delete {
         // Adjustments included: a reconciliation it made.
         return transactions::delete_one(db, principal, e.entity_id).await;
+    }
+    if entity == Entity::Recurring && action == Action::Delete {
+        return recurring::undo_create(db, principal, e.entity_id).await;
     }
     let now = now(db, entity, e).await?.ok_or_else(Problem::internal)?;
     let body = e

@@ -10,7 +10,8 @@ const ref = {
 	accounts: new Map([['card', { id: 'card', name: 'Card', owner_id: 'sam' }]]),
 	counterparties: new Map([named('grocer', 'Grocer')]),
 	categories: new Map(),
-	tags: new Map()
+	tags: new Map(),
+	recurring: new Map()
 } as unknown as Reference;
 
 const upgrade = (over: Partial<Schemas['Upgrade']> = {}): Schemas['Upgrade'] => ({

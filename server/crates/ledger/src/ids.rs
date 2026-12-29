@@ -62,7 +62,7 @@ id_type!(
     CounterpartyId,
     TransactionId,
     CategoryId,
-    BillId,
+    RecurringId,
     TokenId,
     UserId,
     PasskeyId,

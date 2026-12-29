@@ -1,4 +1,4 @@
-//! Local AI's parameters: `lexical-knn-v2`'s neighbors, how
+//! Local AI's parameters: `lexical-knn-v3`'s neighbors, how
 //! their circumstances weigh, and its calibration. Changing one changes
 //! what the method suggests: it's then a new version of it.
 

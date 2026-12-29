@@ -1,5 +1,5 @@
 //! Suggestions: what a bank row is (its counterparty,
-//! category and purpose) and which account a statement is for.
+//! category, purpose, and what it pays that's recurring) and which account a statement is for.
 //!
 //! Every suggester implements [`Suggester`], whatever it is: a local method
 //! or a remote model. A local method ([`Method`]) is trained from the
@@ -29,10 +29,16 @@ pub enum Label {
     Counterparty,
     Category,
     Purpose,
+    Recurring,
 }
 
 impl Label {
-    pub const ALL: [Self; 3] = [Self::Counterparty, Self::Category, Self::Purpose];
+    pub const ALL: [Self; 4] = [
+        Self::Counterparty,
+        Self::Category,
+        Self::Purpose,
+        Self::Recurring,
+    ];
 
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -40,6 +46,7 @@ impl Label {
             Self::Counterparty => "counterparty",
             Self::Category => "category",
             Self::Purpose => "purpose",
+            Self::Recurring => "recurring",
         }
     }
 }
@@ -47,10 +54,11 @@ impl Label {
 /// A label's value.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Value {
-    /// "None": an unknown counterparty, or no category or purpose.
+    /// "None": an unknown counterparty, no category or purpose, or nothing
+    /// recurring.
     #[default]
     None,
-    /// A counterparty, category or party, by ID.
+    /// A counterparty, category, party or recurring expense or income, by ID.
     Id(Uuid),
     /// For the counterparty only: one of your accounts, so the row is a
     /// transfer.
@@ -58,7 +66,7 @@ pub enum Value {
 }
 
 impl Value {
-    /// The counterparty, category or party, if it's one.
+    /// What [`Self::Id`] names, if it's one.
     #[must_use]
     pub fn id(self) -> Option<Uuid> {
         match self {
@@ -89,6 +97,8 @@ pub struct Labels {
     pub counterparty: Value,
     pub category: Value,
     pub purpose: Value,
+    /// The recurring expense or income it pays.
+    pub recurring: Value,
 }
 
 impl Labels {
@@ -98,6 +108,7 @@ impl Labels {
             Label::Counterparty => self.counterparty,
             Label::Category => self.category,
             Label::Purpose => self.purpose,
+            Label::Recurring => self.recurring,
         }
     }
 }
@@ -109,6 +120,7 @@ pub struct Facts {
     pub counterparty: Option<Value>,
     pub category: Option<Value>,
     pub purpose: Option<Value>,
+    pub recurring: Option<Value>,
 }
 
 impl Facts {
@@ -118,6 +130,7 @@ impl Facts {
             Label::Counterparty => self.counterparty,
             Label::Category => self.category,
             Label::Purpose => self.purpose,
+            Label::Recurring => self.recurring,
         }
     }
 
@@ -126,6 +139,7 @@ impl Facts {
             Label::Counterparty => &mut self.counterparty,
             Label::Category => &mut self.category,
             Label::Purpose => &mut self.purpose,
+            Label::Recurring => &mut self.recurring,
         };
         *slot = Some(value);
     }
@@ -228,6 +242,73 @@ pub struct Example {
 pub struct History {
     pub accounts: Vec<Account>,
     pub examples: Vec<Example>,
+    pub recurring: Vec<Recurring>,
+}
+
+/// A recurring expense or income, and when it's due.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recurring {
+    pub id: Uuid,
+    pub income: bool,
+    pub commodity: Uuid,
+    /// Oldest first, through the next ones.
+    pub dues: Vec<DueDate>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DueDate {
+    pub date: Date,
+    /// Positive.
+    pub expected: Decimal,
+    /// The transaction that paid it.
+    pub paid_by: Option<Uuid>,
+}
+
+/// A recurring expense or income a row may pay: what's due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Due {
+    pub recurring: Uuid,
+    pub date: Date,
+    pub expected: Decimal,
+}
+
+/// What a row may pay: of `recurring` in its direction (and `commodity`, if
+/// known), those with a due date it's for that nothing else paid: the last
+/// one before it, or the next if that's nearer. `itself`: the row's own
+/// transaction, if it's one.
+#[must_use]
+pub fn due(
+    recurring: &[Recurring],
+    commodity: Option<Uuid>,
+    date: Date,
+    amount: Decimal,
+    itself: Option<Uuid>,
+) -> Vec<Due> {
+    recurring
+        .iter()
+        .filter(|r| r.income != amount.is_sign_negative())
+        .filter(|r| commodity.is_none_or(|c| c == r.commodity))
+        .filter_map(|r| {
+            let after = r.dues.partition_point(|d| d.date <= date);
+            let (before, next) = (after.checked_sub(1).map(|i| r.dues[i]), r.dues.get(after));
+            let days = |d: &DueDate| (d.date - date).whole_days().abs();
+            let open = |d: &DueDate| d.paid_by.is_none() || d.paid_by == itself;
+            let next = next.copied().filter(|n| match before {
+                Some(b) => days(n) < days(&b),
+                // Before the first, by less than half the way to the second.
+                None => r
+                    .dues
+                    .get(after + 1)
+                    .is_none_or(|s| 2 * days(n) < (s.date - n.date).whole_days()),
+            });
+            let d = before.into_iter().chain(next).find(open)?;
+            Some(Due {
+                recurring: r.id,
+                date: d.date,
+                expected: d.expected,
+            })
+        })
+        .collect()
 }
 
 impl History {
@@ -242,6 +323,7 @@ impl History {
                 .filter(|e| e.date < date)
                 .cloned()
                 .collect(),
+            recurring: self.recurring.clone(),
         }
     }
 
@@ -267,7 +349,7 @@ impl History {
         }
         for e in examples {
             h.update(format!(
-                "e|{}|{}|{}|{}|{}|{}|{}|{}\n",
+                "e|{}|{}|{}|{}|{}|{}|{}|{}|{}\n",
                 e.transaction,
                 e.account,
                 e.date,
@@ -276,7 +358,14 @@ impl History {
                 id(e.labels.counterparty),
                 id(e.labels.category),
                 id(e.labels.purpose),
+                id(e.labels.recurring),
             ));
+        }
+        for r in &self.recurring {
+            h.update(format!("r|{}|{}|{}\n", r.id, r.income, r.commodity));
+            for d in &r.dues {
+                h.update(format!("d|{}|{}\n", d.date, d.expected.normalize()));
+            }
         }
         h.finalize()
             .iter()
@@ -303,6 +392,12 @@ impl History {
             e.amount,
             self.examples.iter().map(|o| (o.account, o.date, o.amount)),
         )
+    }
+
+    /// What an example may pay, as if it were a staged row.
+    #[must_use]
+    pub fn due(&self, e: &Example) -> Vec<Due> {
+        due(&self.recurring, None, e.date, e.amount, Some(e.transaction))
     }
 }
 
@@ -350,6 +445,8 @@ pub struct Row {
     pub facts: Facts,
     /// Its potential transfer matches, closest first.
     pub transfer_candidates: Vec<Candidate>,
+    /// The recurring expenses or income it may pay.
+    pub due: Vec<Due>,
     /// The existing transaction it duplicates, if any: never evidence for
     /// it, or every suggestion would echo the transaction it may replace.
     pub duplicates: Option<Uuid>,
@@ -398,6 +495,7 @@ pub struct Proposal {
     pub counterparty: Option<Guess<Value>>,
     pub category: Option<Guess<Value>>,
     pub purpose: Option<Guess<Value>>,
+    pub recurring: Option<Guess<Value>>,
 }
 
 impl Proposal {
@@ -407,6 +505,7 @@ impl Proposal {
             Label::Counterparty => self.counterparty.as_ref(),
             Label::Category => self.category.as_ref(),
             Label::Purpose => self.purpose.as_ref(),
+            Label::Recurring => self.recurring.as_ref(),
         }
     }
 
@@ -415,6 +514,7 @@ impl Proposal {
             Label::Counterparty => self.counterparty = guess,
             Label::Category => self.category = guess,
             Label::Purpose => self.purpose = guess,
+            Label::Recurring => self.recurring = guess,
         }
     }
 }

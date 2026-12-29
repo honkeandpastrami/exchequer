@@ -55,7 +55,8 @@ const nouns: Record<string, string> = {
 	price: 'Price',
 	balance_check: 'Balance check',
 	import_batch: 'Import batch',
-	settlement: 'Settlement'
+	settlement: 'Settlement',
+	recurring: 'Recurring'
 };
 export const noun = (entity: string) => nouns[entity] ?? entity.replaceAll('_', ' ');
 
@@ -127,6 +128,8 @@ export function facts(t: Snapshot, ref: Reference): Value[] {
 	];
 	if (s.category_id)
 		out.push({ name: 'Category', value: ref.categories.get(s.category_id)?.name ?? '?' });
+	if (s.recurring_id)
+		out.push({ name: 'Recurring', value: ref.recurring.get(s.recurring_id)?.name ?? '?' });
 	return out;
 }
 
@@ -155,6 +158,9 @@ export function differences(before: Snapshot, after: Snapshot, ref: Reference): 
 		add('To', legName(a.to, ref), legName(b.to, ref));
 		add('Category', cat(a), cat(b));
 		add('For', purpose(a), purpose(b));
+		const pays = (s: Split) =>
+			s.recurring_id ? (ref.recurring.get(s.recurring_id)?.name ?? '?') : '';
+		add('Recurring', pays(a), pays(b));
 	} else if (
 		JSON.stringify(x.map((s) => ({ ...s, kind: undefined }))) !==
 		JSON.stringify(y.map((s) => ({ ...s, kind: undefined })))
@@ -190,6 +196,8 @@ const setTitle = (s: Snapshot) => str(s.title) || str(s.file_name) || 'A file';
 
 /** A committed set's changes named, besides its file's. */
 const LISTED = 10;
+
+const transactions = (n: number) => `${n} ${n === 1 ? 'transaction' : 'transactions'}`;
 
 const verbs = { create: 'Added', update: 'Edited', delete: 'Deleted' };
 
@@ -295,6 +303,24 @@ export function rowOf(op: Operation, ref: Reference): Row {
 				{ name: 'Bank', value: `${formatAmount(str(s.amount))} ${code}` },
 				...(txDeletes.length ? [{ name: 'With', value: 'its reconciliation' }] : [])
 			]
+		};
+	}
+	// A recurring one, with the transactions matched to it or no longer.
+	const item = c.find((x) => x.entity === 'recurring' && x.action !== 'update');
+	const others = c.filter((x) => x !== item);
+	if (item && others.every((x) => x.entity === 'transaction' && x.action === 'update')) {
+		const created = item.action === 'create';
+		return {
+			date,
+			title: entityLabel('recurring', snap(item.after ?? item.before), ref),
+			noun: noun('recurring'),
+			amount: [],
+			tone: tone(created ? 'ok' : 'error'),
+			words: created ? (op.undoes ? 'Restored' : 'Added') : 'Deleted',
+			...acts,
+			values: others.length
+				? [{ name: created ? 'Matched' : 'No longer matched', value: transactions(others.length) }]
+				: []
 		};
 	}
 	const edits = c.filter((x) => x.action === 'update' && x.entity === 'transaction');

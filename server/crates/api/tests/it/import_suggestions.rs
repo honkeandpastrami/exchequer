@@ -558,7 +558,7 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
     let local = &all[0]["suggestions"][0]["suggester"];
     assert_eq!(
         (&local["kind"], &local["version"]),
-        (&json!("local"), &json!("2"))
+        (&json!("local"), &json!("3"))
     );
     assert!(local["details"]["snapshot"].is_string(), "{local}");
     // A stranger: nothing confident, so it isn't ready.
@@ -626,7 +626,7 @@ async fn a_backtest_measures_local_ai_on_past_months(pool: PgPool) {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert_eq!(r.body["method"], json!("lexical-knn-v2"));
+    assert_eq!(r.body["method"], json!("lexical-knn-v3"));
     let october = &r.body["months"][1];
     assert_eq!(
         (&october["month"], &october["trained_on"]),

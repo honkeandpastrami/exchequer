@@ -152,7 +152,7 @@ pub fn split(from: Side, to: Side, commodity: CommodityId, qty: &str) -> Split {
         },
         purpose: None,
         category: None,
-        bill: None,
+        recurring: None,
         description: None,
         settles: None,
     }

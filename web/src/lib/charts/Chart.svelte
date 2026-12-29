@@ -1,9 +1,10 @@
 <script lang="ts">
-	// A line or column chart drawn in SVG. Colors and sizes come from the
+	// A line chart, or one of columns whose series are parts of a whole, stacked,
+	// drawn in SVG. Colors and sizes come from the
 	// theme tokens (`--chart-*`); values stay strings until placed in pixels.
 	import Amount from '../components/Amount.svelte';
 	import { formatAmount } from '../money';
-	import { axis, labelIndexes, position, type Series } from './scale';
+	import { axis, labelIndexes, position, stacks, totalAt, type Plotted } from './scale';
 
 	let {
 		labels,
@@ -14,7 +15,7 @@
 		/** One per point along the x axis. */
 		labels: string[];
 		/** Each has one value per label. */
-		series: Series[];
+		series: Plotted[];
 		kind?: 'line' | 'columns';
 		/** Commodity code shown in the hover box. */
 		code?: string;
@@ -25,7 +26,14 @@
 	let height = $state(0);
 	let hover: number | null = $state(null);
 
-	let a = $derived(axis(series.flatMap((s) => s.values)));
+	let parts = $derived(kind === 'columns' ? stacks(series) : []);
+	let a = $derived(
+		axis(
+			kind === 'columns'
+				? parts.flat().map((p) => p.to)
+				: series.flatMap((s) => s.values.filter((v) => v !== null))
+		)
+	);
 	let plotW = $derived(Math.max(0, width - M.left - M.right));
 	let plotH = $derived(Math.max(0, height - M.top - M.bottom));
 	let n = $derived(labels.length);
@@ -36,15 +44,20 @@
 	// Lines put points on band centers, so lines and columns share an x scale.
 	const x = (i: number) => M.left + band * (i + 0.5);
 
-	function path(values: string[]): string {
-		return values.map((v, i) => `${i ? 'L' : 'M'}${x(i)},${y(v)}`).join('');
+	let gap = $derived(Math.min(4, band * 0.15));
+
+	/** Broken where there's no value. */
+	function path(values: Plotted['values']): string {
+		return values
+			.map((v, i) =>
+				v === null ? '' : `${(values[i - 1] ?? null) === null ? 'M' : 'L'}${x(i)},${y(v)}`
+			)
+			.join('');
 	}
 
-	function column(si: number, i: number) {
-		const gap = Math.min(4, band * 0.15);
-		const w = (band - 2 * gap) / series.length;
-		return M.left + band * i + gap + w * si;
-	}
+	/** A value with none beside it, which no line shows. */
+	const alone = (values: Plotted['values'], i: number) =>
+		(values[i - 1] ?? null) === null && (values[i + 1] ?? null) === null;
 
 	function moved(e: PointerEvent) {
 		const rect = (e.currentTarget as SVGElement).getBoundingClientRect();
@@ -91,19 +104,19 @@
 				{/if}
 				{#each series as s, si (s.name)}
 					{#if kind === 'line'}
-						<path d={path(s.values)} fill="none" stroke={color(si)} />
-						{#if n === 1 || hover !== null}
-							{@const i = hover ?? 0}
-							<circle cx={x(i)} cy={y(s.values[i])} r="3.5" fill={color(si)} />
-						{/if}
-					{:else}
+						<path class:dashed={s.dashed} d={path(s.values)} fill="none" stroke={color(si)} />
 						{#each s.values as v, i (i)}
-							{@const top = Math.min(y(v), y('0'))}
+							{#if v !== null && (i === hover || alone(s.values, i))}
+								<circle cx={x(i)} cy={y(v)} r="3.5" fill={color(si)} />
+							{/if}
+						{/each}
+					{:else}
+						{#each parts[si] as p, i (i)}
 							<rect
-								x={column(si, i)}
-								y={top}
-								width={Math.max(1, (band - 2 * Math.min(4, band * 0.15)) / series.length)}
-								height={Math.abs(y(v) - y('0'))}
+								x={M.left + band * i + gap}
+								y={Math.min(y(p.from), y(p.to))}
+								width={Math.max(1, band - 2 * gap)}
+								height={Math.abs(y(p.from) - y(p.to))}
 								fill={color(si)}
 							/>
 						{/each}
@@ -120,12 +133,22 @@
 				>
 					<strong>{labels[hover]}</strong>
 					{#each series as s, si (s.name)}
-						<div class="tip-row">
-							<span class="swatch" style:background={color(si)}></span>
-							<span class="name">{s.name}</span>
-							<Amount value={s.values[hover]} {code} />
-						</div>
+						{@const v = s.values[hover]}
+						{#if v !== null}
+							<div class="tip-row">
+								<span class="swatch" style:background={color(si)}></span>
+								<span class="name">{s.name}</span>
+								<Amount value={v} {code} />
+							</div>
+						{/if}
 					{/each}
+					{#if kind === 'columns' && series.length > 1}
+						<div class="tip-row">
+							<span class="swatch"></span>
+							<span class="name">Total</span>
+							<Amount value={totalAt(series, hover)} {code} />
+						</div>
+					{/if}
 				</div>
 			{/if}
 		{/if}
@@ -154,6 +177,9 @@
 	path {
 		stroke-width: 2;
 		stroke-linejoin: round;
+	}
+	.dashed {
+		stroke-dasharray: 6 4;
 	}
 	.grid {
 		stroke: var(--chart-grid);

@@ -44,6 +44,9 @@ pub struct Filter {
     /// Parties the money was for.
     #[serde(default)]
     pub purpose: Vec<String>,
+    /// Recurring expenses or income they pay; `none` for those that pay none.
+    #[serde(default)]
+    pub recurring: Vec<String>,
     #[serde(default)]
     pub tag: Vec<String>,
     /// Currency or security codes.
@@ -128,6 +131,18 @@ pub struct Checks {
 }
 
 #[derive(Deserialize, JsonSchema)]
+pub struct RecurringOf {
+    /// One, by name: with all its due dates.
+    pub recurring: Option<String>,
+    /// With `to`: a report by period instead, from this day.
+    pub from: Option<String>,
+    /// It can be in the future.
+    pub to: Option<String>,
+    /// The report's periods (default: `month`).
+    pub bucket: Option<BucketName>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 pub struct SettlementOf {
     /// `YYYY-MM` (default: this month).
     pub month: Option<String>,
@@ -189,6 +204,8 @@ pub struct EditSet {
     pub counterparties: Vec<NameChange>,
     #[serde(default)]
     pub tags: Vec<NameChange>,
+    #[serde(default)]
+    pub recurring: Vec<RecurringChange>,
     #[serde(default)]
     pub transactions: Vec<TransactionChange>,
     #[serde(default)]
@@ -295,6 +312,58 @@ pub struct Opening {
     pub commodity: Option<String>,
 }
 
+/// What something recurring is expected to be from a day on, until the next
+/// one's.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AmountFrom {
+    /// `YYYY-MM-DD`
+    pub from: String,
+    /// A positive decimal string.
+    pub amount: String,
+    /// As `get_recurring` shows it: what a payment changed it to, expected
+    /// from the next due date on.
+    #[serde(default)]
+    pub paid: bool,
+}
+
+/// A recurring expense or income: rent, a subscription, a salary. It says
+/// what to expect and never makes a transaction. What's left out of an update
+/// stays.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecurringChange {
+    pub action: Do,
+    pub name: String,
+    /// With `update`.
+    pub new_name: Option<String>,
+    /// With `create`: `expense` or `income`.
+    pub kind: Option<String>,
+    /// With `create`: what's expected, a positive decimal string. Once a new
+    /// price is paid, that's expected.
+    pub amount: Option<String>,
+    /// With `update`: every amount and from when, past ones included, in
+    /// place of those `get_recurring` shows. Past due dates expect what these
+    /// say.
+    pub amounts: Option<Vec<AmountFrom>>,
+    /// With `create` (default: USD).
+    pub commodity: Option<String>,
+    /// When it's due: an iCalendar recurrence rule, such as
+    /// `FREQ=MONTHLY;INTERVAL=2;BYDAY=1FR`. Its end goes in `ends`.
+    pub rule: Option<String>,
+    /// `YYYY-MM-DD`. The rule counts from it.
+    pub first_due: Option<String>,
+    /// Nothing is due after this day; `none` for no end.
+    pub ends: Option<String>,
+    /// What its payments usually are; `none` to clear one.
+    pub counterparty: Option<String>,
+    pub category: Option<String>,
+    pub purpose: Option<String>,
+    /// With `create`: also match the past transactions that paid it (default:
+    /// `true`).
+    pub match_past: Option<bool>,
+}
+
 /// A transaction. What's left out of an update stays.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -334,6 +403,8 @@ pub struct SplitOf {
     pub category: Option<String>,
     /// The party the money was for.
     pub purpose: Option<String>,
+    /// The recurring expense or income it pays, if any.
+    pub recurring: Option<String>,
     pub description: Option<String>,
     /// For a payment between parties: the month it settles, `YYYY-MM`.
     pub settles: Option<String>,
@@ -432,6 +503,8 @@ pub struct EditRow {
     pub category: Option<String>,
     /// The party the money was for.
     pub purpose: Option<String>,
+    /// The recurring expense or income it pays, or `none`.
+    pub recurring: Option<String>,
     /// Splits the row in two or more parts, each with labels of its own,
     /// instead of the row's.
     pub splits: Option<Vec<Part>>,
@@ -448,6 +521,7 @@ pub enum Resettable {
     Counterparty,
     Category,
     Purpose,
+    Recurring,
     Splits,
 }
 
@@ -462,6 +536,7 @@ pub struct Part {
     pub transfer_account: Option<String>,
     pub category: Option<String>,
     pub purpose: Option<String>,
+    pub recurring: Option<String>,
     pub description: Option<String>,
 }
 

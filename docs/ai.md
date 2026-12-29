@@ -26,7 +26,7 @@ how review and commit treat a row, are in [`import.md`](import.md).
 
 | Term | Meaning |
 |---|---|
-| **Label** (to suggest) | A statement's account, or a row's counterparty, purpose or category |
+| **Label** (to suggest) | A statement's account, or a row's counterparty, purpose, category or recurring |
 | **Other side** | A row's counterparty label: a counterparty, none, or one of your accounts (a transfer) |
 | **Potential transfer match** | A staged row that could be a row's other side ([`import.md` §6.4](import.md#64-transfers)) |
 | **Suggestion** | A proposed value for a label, with a confidence and a reason, made by a suggester |
@@ -45,7 +45,9 @@ Job: every label commit needs has a value before you look at it.
 - Each row that may be added gets its counterparty, purpose and category as one proposal,
   each label with its own confidence.
 - Each row's choice is suggested by [matching](#matching).
-- Bills and tags aren't suggested.
+- A row is suggested what it pays among the [recurring](ledger.md#terms) expenses or income
+  of its direction and currency with an unpaid due date closest to its date.
+- Tags aren't suggested.
 
 ## Transfers
 
@@ -53,9 +55,9 @@ Job: a level can say a row is a transfer, the same way it says anything else.
 
 - Every level may suggest one of your accounts as a row's other side, and every level sees
   the row's potential transfer matches.
-- Once a row's other side is settled as an account, its category and purpose are settled as
-  none and not asked; between a liquid and a non-liquid account, they're
-  asked as usual.
+- Once a row's other side is settled as an account, it pays nothing recurring, and its
+  category and purpose are settled as none and not asked; between a liquid and a non-liquid
+  account, they're asked as usual.
 - Whether two staged rows are one transfer is matching's, not a suggestion
   ([`import.md` §6.4](import.md#64-transfers)): suggestions never prevent a pair, and a pair
   added as one overrides what was suggested for either side.
@@ -181,6 +183,7 @@ Job: a decision model on Azure AI Foundry answers what local AI left unsure.
 | `counterparty` | Its potential transfer matches' accounts, then the other sides of similar past transactions, at most [`CANDIDATES`](../server/crates/suggest-remote-ai/src/params.rs); *none of these*; *cannot tell* |
 | `category` | Every category; *cannot tell* |
 | `purpose` | Every party; *cannot tell* |
+| `recurring` | The recurring ones it could pay; *none of these*; *cannot tell* |
 | `account` | Every account that isn't archived and fits the file's kind; *none of these*; *cannot tell* |
 
 | Setting (all of the first three, or none) | |

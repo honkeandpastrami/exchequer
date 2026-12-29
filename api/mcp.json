@@ -121,6 +121,14 @@
             },
             "type": "array"
           },
+          "recurring": {
+            "default": [],
+            "description": "Recurring expenses or income they pay; `none` for those that pay none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "tag": {
             "default": [],
             "items": {
@@ -270,6 +278,11 @@
                   "type": "string"
                 },
                 {
+                  "const": "recurring",
+                  "description": "The recurring expense or income it pays, or none.",
+                  "type": "string"
+                },
+                {
                   "const": "tag",
                   "description": "A transaction with several tags counts once per tag.",
                   "type": "string"
@@ -311,6 +324,14 @@
           "purpose": {
             "default": [],
             "description": "Parties the money was for.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recurring": {
+            "default": [],
+            "description": "Recurring expenses or income they pay; `none` for those that pay none.",
             "items": {
               "type": "string"
             },
@@ -468,6 +489,70 @@
       },
       "name": "get_balance_checks",
       "title": "Balance checks"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "What's expected to be paid or received again and again, each with its due dates: what was expected and what was paid. A due date that's `unknown` has passed, but its account has no transactions that recent yet. With `from` and `to`, past or future: what was `expected` and `paid` by period, both positive, and the due dates in it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "enum": [
+                      "day",
+                      "month",
+                      "quarter",
+                      "year"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "const": "week",
+                    "description": "Weeks start on Monday.",
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The report's periods (default: `month`)."
+          },
+          "from": {
+            "description": "With `to`: a report by period instead, from this day.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recurring": {
+            "description": "One, by name: with all its due dates.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "It can be in the future.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_recurring",
+      "title": "Recurring expenses and income"
     },
     {
       "annotations": {
@@ -995,6 +1080,139 @@
             },
             "type": "array"
           },
+          "recurring": {
+            "items": {
+              "additionalProperties": false,
+              "description": "A recurring expense or income: rent, a subscription, a salary. It says\nwhat to expect and never makes a transaction. What's left out of an update\nstays.",
+              "properties": {
+                "action": {
+                  "description": "`create`, `update` and `delete` are what committing the set will do.\n`discard` takes what the set does to it back out of the set.",
+                  "enum": [
+                    "create",
+                    "update",
+                    "delete",
+                    "discard"
+                  ],
+                  "type": "string"
+                },
+                "amount": {
+                  "description": "With `create`: what's expected, a positive decimal string. Once a new\nprice is paid, that's expected.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "amounts": {
+                  "description": "With `update`: every amount and from when, past ones included, in\nplace of those `get_recurring` shows. Past due dates expect what these\nsay.",
+                  "items": {
+                    "additionalProperties": false,
+                    "description": "What something recurring is expected to be from a day on, until the next\none's.",
+                    "properties": {
+                      "amount": {
+                        "description": "A positive decimal string.",
+                        "type": "string"
+                      },
+                      "from": {
+                        "description": "`YYYY-MM-DD`",
+                        "type": "string"
+                      },
+                      "paid": {
+                        "default": false,
+                        "description": "As `get_recurring` shows it: what a payment changed it to, expected\nfrom the next due date on.",
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "amount"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "category": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "commodity": {
+                  "description": "With `create` (default: USD).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "counterparty": {
+                  "description": "What its payments usually are; `none` to clear one.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ends": {
+                  "description": "Nothing is due after this day; `none` for no end.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "first_due": {
+                  "description": "`YYYY-MM-DD`. The rule counts from it.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "description": "With `create`: `expense` or `income`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "match_past": {
+                  "description": "With `create`: also match the past transactions that paid it (default:\n`true`).",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "new_name": {
+                  "description": "With `update`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "purpose": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "rule": {
+                  "description": "When it's due: an iCalendar recurrence rule, such as\n`FREQ=MONTHLY;INTERVAL=2;BYDAY=1FR`. Its end goes in `ends`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "rows": {
             "description": "Rows of the file: up to 500.",
             "items": {
@@ -1055,6 +1273,13 @@
                     "null"
                   ]
                 },
+                "recurring": {
+                  "description": "The recurring expense or income it pays, or `none`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "reset": {
                   "default": [],
                   "description": "Fields to put back as they were before anyone set them.",
@@ -1065,6 +1290,7 @@
                       "counterparty",
                       "category",
                       "purpose",
+                      "recurring",
                       "splits"
                     ],
                     "type": "string"
@@ -1100,6 +1326,12 @@
                         ]
                       },
                       "purpose": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "recurring": {
                         "type": [
                           "string",
                           "null"
@@ -1354,6 +1586,13 @@
                       },
                       "purpose": {
                         "description": "The party the money was for.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "recurring": {
+                        "description": "The recurring expense or income it pays, if any.",
                         "type": [
                           "string",
                           "null"

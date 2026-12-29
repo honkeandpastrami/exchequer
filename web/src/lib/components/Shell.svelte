@@ -29,6 +29,7 @@
 		{ href: resolve('/'), label: 'Accounts', route: '/' },
 		{ href: resolve('/transactions'), label: 'Transactions', route: '/transactions' },
 		{ href: resolve('/staging'), label: 'Staging', route: '/staging' },
+		{ href: resolve('/recurring'), label: 'Recurring', route: '/recurring' },
 		{ href: resolve('/settlement'), label: 'Settlement', route: '/settlement' },
 		{ href: resolve('/reports'), label: 'Reports', route: '/reports' },
 		{ href: resolve('/history'), label: 'History', route: '/history' },

@@ -878,3 +878,58 @@ async fn mistakes_are_explained(pool: PgPool) {
             .is_err()
     );
 }
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn recurring_is_staged_and_read(pool: PgPool) {
+    let (h, spent) = household(&pool).await;
+    let agent = Agent::new(&pool, &h.t).await;
+    let set = agent
+        .call("start_staging", json!({ "title": "Rent" }))
+        .await;
+    let split = json!({
+        "from_account": "Alex Checking", "to_counterparty": "Store", "amount": "80.00",
+        "category": "Shopping", "purpose": "Household", "recurring": "Rent",
+    });
+    let edited = agent
+        .call(
+            "change_staging",
+            json!({
+                "id": set["id"],
+                "recurring": [{
+                    "action": "create", "name": "Rent", "kind": "expense", "amount": "80.00",
+                    "rule": "FREQ=MONTHLY", "first_due": "2026-03-01", "counterparty": "Store",
+                }],
+                "transactions": [{ "action": "update", "id": spent, "splits": [split] }],
+            }),
+        )
+        .await;
+    let changes = edited["changes"].as_array().unwrap();
+    assert_eq!(changes[0]["state"], "unconfirmed", "{edited}");
+    let paid = &changes[1]["after"]["splits"][0];
+    assert_eq!(paid["recurring"], "Rent", "{edited}");
+
+    let path = format!("/api/v1/staging/{}", set["id"].as_str().unwrap());
+    let etag = h.send(&pool, "GET", &path, None).await.etag();
+    let r = call(&pool, "POST", format!("{path}/commit"))
+        .token(&h.t)
+        .if_match(&etag)
+        .send()
+        .await;
+    assert_eq!(r.status, axum::http::StatusCode::OK, "{}", r.body);
+
+    let rent = agent
+        .call("get_recurring", json!({ "recurring": "rent" }))
+        .await;
+    assert_eq!(rent["counterparty"], "Store");
+    assert_eq!(rent["dues"][0]["payment"]["transaction_id"], json!(spent));
+    let all = agent.call("get_recurring", json!({})).await;
+    assert_eq!(all["items"][0]["name"], "Rent");
+    let year = json!({ "from": "2026-01-01", "to": "2026-03-31" });
+    let report = agent.call("get_recurring", year).await;
+    assert_eq!(report["periods"][0]["paid"], "80.00", "{report}");
+    assert_eq!(report["dues"][0]["recurring"], "Rent");
+    let none = json!({ "recurring": ["none"], "group_by": ["recurring"] });
+    let rest = agent.call("summarize_transactions", none).await;
+    assert_eq!(rest["rows"].as_array().unwrap().len(), 1, "{rest}");
+    assert_eq!(rest["rows"][0]["amount"], "-5.00");
+}

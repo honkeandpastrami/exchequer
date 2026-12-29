@@ -43,7 +43,8 @@
 	"dependencies": {
 		"big.js": "^7.0.1",
 		"chrono-node": "^2.10.3",
-		"openapi-fetch": "^0.17.0"
+		"openapi-fetch": "^0.17.0",
+		"rrule": "^2.8.1"
 	},
 	"engines": {
 		"node": ">=26"

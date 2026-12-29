@@ -23,7 +23,8 @@ const ref: Reference = {
 	]),
 	counterparties: new Map([['grocer', { id: 'grocer', name: 'Grocer' }]]),
 	categories: new Map(),
-	tags: new Map()
+	tags: new Map(),
+	recurring: new Map()
 };
 
 const split = (quantity: string, kind: Schemas['Kind'] = 'expense') => ({
@@ -244,5 +245,21 @@ group('history', () => {
 			]
 		});
 		expect(row.words).toBe('Removed');
+	});
+	it('says a recurring one was added or deleted, and what it was matched to', () => {
+		const gym = { name: 'Gym', kind: 'expense' };
+		const moved = change('update', 'transaction', tx(), tx());
+		expect(
+			rowOf(op([change('create', 'recurring', undefined, gym), moved, moved]), ref)
+		).toMatchObject({
+			title: 'Gym',
+			noun: 'Recurring',
+			words: 'Added',
+			values: [{ name: 'Matched', value: '2 transactions' }]
+		});
+		expect(rowOf(op([moved, change('delete', 'recurring', gym)]), ref)).toMatchObject({
+			words: 'Deleted',
+			values: [{ name: 'No longer matched', value: '1 transaction' }]
+		});
 	});
 });

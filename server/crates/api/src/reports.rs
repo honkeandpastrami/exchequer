@@ -2,9 +2,10 @@
 //! and the settlement. Others (income vs. expense, spending by category or
 //! tag, balance history) are single `/query` calls.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::State;
+use ledger::query::Bucket;
 use ledger::{Amount, CommodityId, Month};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -18,7 +19,8 @@ use crate::AppState;
 use crate::filter::{IdOrNone, TransactionFilter};
 use crate::prices::ValuationOut;
 use crate::problem::{Path, Problem, Query};
-use crate::query::{GroupBy, KindName, Measure, QueryRequest, run};
+use crate::query::{BucketName, GroupBy, KindName, Measure, QueryRequest, run};
+use crate::recurring::{RecurringDue, RecurringKind, tracked};
 use crate::settlements::{compute, household, money};
 use crate::valuation_prices::Need;
 
@@ -26,6 +28,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(balances))
         .routes(routes!(household_pool))
+        .routes(routes!(recurring))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -342,4 +345,142 @@ async fn household_pool(
         savings_filter,
         fetching: c.fetching,
     }))
+}
+
+/// The most years one recurring report covers.
+const RECURRING_YEARS: i64 = 5;
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RecurringParams {
+    /// First day.
+    from: Date,
+    /// Last day, at most 5 years later. It can be in the future.
+    to: Date,
+    /// Default: `month`.
+    bucket: Option<BucketName>,
+}
+
+/// One period's recurring income or expenses, in one commodity. All positive.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecurringPeriod {
+    /// Its first day.
+    start: Date,
+    commodity_id: Uuid,
+    kind: RecurringKind,
+    /// The due dates that count in it, added up.
+    #[schema(value_type = String)]
+    expected: Amount,
+    #[schema(value_type = String)]
+    paid: Amount,
+}
+
+/// A due date in the report.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecurringReportDue {
+    recurring_id: Uuid,
+    /// The first day of the period it counts in: its payment's, or if it
+    /// isn't paid, its own.
+    start: Date,
+    #[serde(flatten)]
+    due: RecurringDue,
+}
+
+/// What was expected and what was paid, period by period.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecurringReport {
+    /// By start; those with nothing are left out.
+    periods: Vec<RecurringPeriod>,
+    /// By date.
+    dues: Vec<RecurringReportDue>,
+}
+
+/// Recurring income and expenses by period: what was expected and paid, and for
+/// periods to come, what's expected.
+#[utoipa::path(get, path = "/reports/recurring", tag = "reports", security(("bearer" = [])),
+    params(RecurringParams),
+    responses((status = OK, body = RecurringReport),
+              (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
+async fn recurring(
+    State(state): State<AppState>,
+    Query(p): Query<RecurringParams>,
+) -> Result<axum::Json<RecurringReport>, Problem> {
+    if p.to < p.from || (p.to - p.from).whole_days() > RECURRING_YEARS * 366 {
+        return Err(Problem::invalid(format!(
+            "to: from `from` to {RECURRING_YEARS} years later"
+        )));
+    }
+    let bucket = p.bucket.unwrap_or(BucketName::Month);
+    let mut db = state.pool.acquire().await?;
+    let rows = run(
+        &mut db,
+        &QueryRequest {
+            from: Some(p.from),
+            to: Some(p.to),
+            kinds: vec![KindName::Expense, KindName::Income],
+            group_by: vec![GroupBy::Kind, GroupBy::Recurring],
+            bucket: Some(bucket),
+            ..QueryRequest::default()
+        },
+    )
+    .await?;
+    let sum = |a: Amount, b: Amount| a.checked_add(b).map_err(|_| Problem::internal());
+    // Expected, paid.
+    let mut periods: BTreeMap<(Date, Uuid, bool), [Amount; 2]> = BTreeMap::new();
+    for r in rows {
+        if r.recurring_id.flatten().is_none() {
+            continue;
+        }
+        let start = r.bucket.ok_or_else(Problem::internal)?;
+        let income = r.kind == Some(KindName::Income);
+        let sums = periods.entry((start, r.commodity_id, income)).or_default();
+        let amount = if income { r.amount } else { -r.amount };
+        sums[1] = sum(sums[1], amount)?;
+    }
+    let mut dues = Vec::new();
+    for t in tracked(&mut db, None).await? {
+        let income = RecurringKind::parse(&t.row.kind)? == RecurringKind::Income;
+        for due in t.dues(state.today(), p.to)? {
+            let counts = due.payment.as_ref().map_or(due.date, |p| p.date);
+            if counts < p.from || counts > p.to {
+                continue;
+            }
+            let start = Bucket::from(bucket).start(counts);
+            let sums = periods
+                .entry((start, t.row.commodity_id, income))
+                .or_default();
+            sums[0] = sum(sums[0], due.expected)?;
+            dues.push(RecurringReportDue {
+                recurring_id: t.row.id,
+                start,
+                due,
+            });
+        }
+    }
+    dues.sort_by_key(|d| (d.due.date, d.recurring_id));
+    let commodities: Vec<Uuid> = periods.keys().map(|k| k.1).collect();
+    let scale: HashMap<Uuid, u32> = store::commodities::get_many(&mut *db, &commodities)
+        .await?
+        .into_iter()
+        .map(|c| (c.id, u32::try_from(c.precision).unwrap_or(0)))
+        .collect();
+    let periods = periods
+        .into_iter()
+        .map(|((start, commodity_id, income), sums)| {
+            let scale = *scale.get(&commodity_id).ok_or_else(Problem::internal)?;
+            let [expected, paid] = sums.map(|a| money(a, scale));
+            Ok(RecurringPeriod {
+                start,
+                commodity_id,
+                kind: if income {
+                    RecurringKind::Income
+                } else {
+                    RecurringKind::Expense
+                },
+                expected,
+                paid,
+            })
+        })
+        .collect::<Result<_, Problem>>()?;
+    Ok(axum::Json(RecurringReport { periods, dues }))
 }

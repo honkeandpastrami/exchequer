@@ -11,6 +11,7 @@ const ALEX: Uuid = Uuid::from_u128(1);
 const HOUSEHOLD: Uuid = Uuid::from_u128(2);
 const CARD: Uuid = Uuid::from_u128(10);
 const CHECKING: Uuid = Uuid::from_u128(11);
+const CLUB: Uuid = Uuid::from_u128(40);
 const CAFE: Uuid = Uuid::from_u128(20);
 const GROCER: Uuid = Uuid::from_u128(21);
 const DINING: Uuid = Uuid::from_u128(30);
@@ -103,6 +104,7 @@ fn catalog() -> Catalog {
         ],
         cash: Some(CASH),
         categories: vec![(DINING, "Dining".into()), (GROCERIES, "Groceries".into())],
+        recurring: vec![(CLUB, "Coffee club".into())],
         parties: vec![
             PartyInfo {
                 id: ALEX,
@@ -156,12 +158,14 @@ fn history() -> History {
                 counterparty: Value::Id(cp),
                 category: Value::Id(cat),
                 purpose: (cat == GROCERIES).then_some(HOUSEHOLD).into(),
+                recurring: Value::None,
             },
         });
     }
     History {
         accounts: vec![],
         examples,
+        recurring: vec![],
     }
 }
 
@@ -197,6 +201,7 @@ fn row(description: &str, facts: Facts) -> Row {
         raw: serde_json::json!({ "Type": "Sale", "Card Member": "ALEX", "Reference": "998877665544" }),
         facts,
         transfer_candidates: Vec::new(),
+        due: Vec::new(),
         duplicates: None,
     }
 }
@@ -229,7 +234,7 @@ fn open_labels_are_asked_and_answers_are_ledger_values() {
     let i = l.identity();
     assert_eq!(
         (i.kind, i.name.as_str(), i.version.as_str()),
-        (Kind::Remote, "decision-model", "q3")
+        (Kind::Remote, "decision-model", "q4")
     );
     assert_eq!(i.details["deployment"], "my-deployment");
 
@@ -312,6 +317,45 @@ fn a_potential_transfer_match_is_an_option() {
     );
 }
 
+#[test]
+fn what_is_due_is_one_more_question() {
+    let club = |q: &Question| (q.name == "recurring").then(|| "Coffee club".to_owned());
+    let none = |q: &Question| (q.name == "recurring").then(|| "(none of these)".to_owned());
+    let mut h = history();
+    h.examples[1].labels.recurring = Value::Id(CLUB);
+    let mut r = row("CORNER CAFE", Facts::default());
+    r.due = vec![suggest::Due {
+        recurring: CLUB,
+        date: date!(2026 - 03 - 01),
+        expected: Decimal::new(500, 2),
+    }];
+    let answer = |fake: &Arc<Fake>| {
+        let evidence = Evidence(vec![Uuid::from_u128(101)]);
+        let l = Remote::new(fake.clone(), 2).level(&h, &catalog(), Some(Arc::new(evidence)));
+        let p = l.labels(std::slice::from_ref(&r)).remove(0);
+        p.recurring.map(|g| g.value)
+    };
+    // That it pays none is an answer.
+    assert_eq!(answer(&Arc::new(Fake::new(none))), Some(Value::None));
+    let fake = Arc::new(Fake::new(club));
+    assert_eq!(answer(&fake), Some(Value::Id(CLUB)));
+
+    let asked = fake.asked.lock().unwrap();
+    // In the row's one request.
+    let (state, questions) = &asked[0];
+    assert_eq!(questions.len(), 4);
+    let club = questions[3].options.iter().find(|o| o.0 == "Coffee club");
+    assert_eq!(
+        club.unwrap().1,
+        "due 2026-03-01; 5.00 expected; recent bank text “CORNER CAFE #”; usual counterparties \
+         Corner Cafe 100%; usual amount 4.50; 1 times in the past year"
+    );
+    assert_eq!(
+        state["similar_past_transactions"][0]["recurring"],
+        "Coffee club"
+    );
+}
+
 /// The built-in Cash is an option apart from a counterparty called "Cash".
 #[test]
 fn cash_is_named_apart() {
@@ -328,11 +372,13 @@ fn cash_is_named_apart() {
             counterparty: Value::Id(counterparty),
             category: Value::Id(DINING),
             purpose: Value::Id(ALEX),
+            recurring: Value::None,
         },
     };
     let history = History {
         accounts: vec![],
         examples: vec![example(200, CASH), example(201, CASH_SHOP)],
+        recurring: vec![],
     };
     let evidence = Evidence(vec![Uuid::from_u128(200), Uuid::from_u128(201)]);
     let l = Remote::new(fake.clone(), 2).level(&history, &catalog(), Some(Arc::new(evidence)));
@@ -450,6 +496,7 @@ fn context_shuffle(items: &mut [u32], seed: &str) {
             raw: serde_json::Value::Null,
             facts: Facts::default(),
             transfer_candidates: Vec::new(),
+            due: Vec::new(),
             duplicates: None,
         },
         &[],

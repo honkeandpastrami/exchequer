@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.statement, s.position, s.label,\n                  coalesce(s.counterparty_id, s.category_id, s.purpose_id) AS value,\n                  s.account_id, s.suggester_id, s.confidence, s.reason\n           FROM staged_suggestion s\n           JOIN unnest($2::int2[], $3::int4[]) AS u(statement, position)\n             ON u.statement = s.statement AND u.position = s.position\n           WHERE s.import_id = $1\n           ORDER BY s.statement, s.position, s.label",
+  "query": "SELECT s.statement, s.position, s.label,\n                  coalesce(s.counterparty_id, s.category_id, s.purpose_id, s.recurring_id) AS value,\n                  s.account_id, s.suggester_id, s.confidence, s.reason\n           FROM staged_suggestion s\n           JOIN unnest($2::int2[], $3::int4[]) AS u(statement, position)\n             ON u.statement = s.statement AND u.position = s.position\n           WHERE s.import_id = $1\n           ORDER BY s.statement, s.position, s.label",
   "describe": {
     "columns": [
       {
@@ -105,5 +105,5 @@
       false
     ]
   },
-  "hash": "4e4799a47518aaf2424551586ca55512f990b096d9d74cf738ecdd483f6379f7"
+  "hash": "f5dea3b4f9ea6e148b20a744d64fc4afb69741491eca24079546c2b8a7d45666"
 }

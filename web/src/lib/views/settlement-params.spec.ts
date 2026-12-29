@@ -20,7 +20,8 @@ const ref: Reference = {
 	accounts: new Map(),
 	counterparties: new Map(),
 	categories: new Map(),
-	tags: new Map()
+	tags: new Map(),
+	recurring: new Map()
 };
 
 const settlement = (more: Partial<Schemas['Settlement']> = {}): Schemas['Settlement'] => ({

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use sqlx::PgConnection;
 use store::imports::{AccountSuggestion, RowRow, StatementRow, SuggestionRow};
 use suggest::{
-    Candidate, Facts, History, Label, Method, Row, Statement, StatementKind, Suggester, Value,
+    Candidate, Due, Facts, History, Label, Method, Row, Statement, StatementKind, Suggester, Value,
     stack,
 };
 use uuid::Uuid;
@@ -61,6 +61,43 @@ impl Suggestions {
         self.remote.as_ref()
     }
 
+    /// The local method, trained on the ledger as it is now.
+    pub(crate) async fn trained(
+        &self,
+        db: &mut PgConnection,
+    ) -> Result<Option<Arc<dyn Suggester>>, Problem> {
+        if self.local.is_none() {
+            return Ok(None);
+        }
+        let history = Arc::new(history(db).await?);
+        self.train(&history).await
+    }
+
+    async fn train(&self, history: &Arc<History>) -> Result<Option<Arc<dyn Suggester>>, Problem> {
+        let Some(method) = self.local else {
+            return Ok(None);
+        };
+        let trained = self.trained.clone();
+        let history = history.clone();
+        tokio::task::spawn_blocking(move || {
+            let key = format!("{}/{}", method.id(), history.snapshot());
+            if let Ok(t) = trained.lock()
+                && let Some((k, m)) = t.as_ref()
+                && *k == key
+            {
+                return m.clone();
+            }
+            let m: Arc<dyn Suggester> = Arc::from(method.train(&history));
+            if let Ok(mut t) = trained.lock() {
+                *t = Some((key, m.clone()));
+            }
+            m
+        })
+        .await
+        .map(Some)
+        .map_err(|_| Problem::internal())
+    }
+
     /// The levels, in order, trained on the ledger as it is now.
     pub(crate) async fn levels(
         &self,
@@ -71,29 +108,8 @@ impl Suggestions {
             return Ok(levels);
         }
         let history = Arc::new(history(db).await?);
-        let mut local: Option<Arc<dyn Suggester>> = None;
-        if let Some(method) = self.local {
-            let trained = self.trained.clone();
-            let history = history.clone();
-            let model = tokio::task::spawn_blocking(move || {
-                let key = format!("{}/{}", method.id(), history.snapshot());
-                if let Ok(t) = trained.lock()
-                    && let Some((k, m)) = t.as_ref()
-                    && *k == key
-                {
-                    return m.clone();
-                }
-                let m: Arc<dyn Suggester> = Arc::from(method.train(&history));
-                if let Ok(mut t) = trained.lock() {
-                    *t = Some((key, m.clone()));
-                }
-                m
-            })
-            .await
-            .map_err(|_| Problem::internal())?;
-            levels.push(model.clone());
-            local = Some(model);
-        }
+        let local = self.train(&history).await?;
+        levels.extend(local.clone());
         if let Some(r) = self.remote.clone() {
             let catalog = catalog(db).await?;
             let level = tokio::task::spawn_blocking(move || r.level(&history, &catalog, local))
@@ -138,10 +154,15 @@ pub(crate) async fn history(db: &mut PgConnection) -> Result<History, Problem> {
                     .map_or_else(|| e.counterparty_id.into(), Value::Account),
                 category: e.category_id.into(),
                 purpose: e.purpose_id.into(),
+                recurring: e.recurring_id.into(),
             },
         })
         .collect();
-    Ok(History { accounts, examples })
+    Ok(History {
+        accounts,
+        examples,
+        recurring: crate::recurring::due_dates(db).await?,
+    })
 }
 
 /// What remote AI may name: account numbers as their last four only.
@@ -168,6 +189,7 @@ pub(crate) async fn catalog(db: &mut PgConnection) -> Result<suggest_remote_ai::
             .into_iter()
             .map(|(id, name, kind)| suggest_remote_ai::PartyInfo { id, name, kind })
             .collect(),
+        recurring: c.recurring,
     })
 }
 
@@ -191,11 +213,17 @@ fn facts(r: &RowRow) -> Facts {
                 .map_or_else(|| r.counterparty_id.into(), Value::Account),
             category: r.category_id.into(),
             purpose: r.purpose_id.into(),
+            recurring: r.recurring_id.into(),
         },
     )
 }
 
-fn row(r: &RowRow, account: Option<Uuid>, transfer_candidates: Vec<Candidate>) -> Row {
+fn row(
+    r: &RowRow,
+    account: Option<Uuid>,
+    transfer_candidates: Vec<Candidate>,
+    due: Vec<Due>,
+) -> Row {
     Row {
         account,
         date: r.date,
@@ -204,6 +232,7 @@ fn row(r: &RowRow, account: Option<Uuid>, transfer_candidates: Vec<Candidate>) -
         raw: r.raw.clone(),
         facts: facts(r),
         transfer_candidates,
+        due,
         duplicates: r.match_transaction_id,
     }
 }
@@ -275,7 +304,10 @@ pub(crate) async fn account(
                 StatementKind::Bank
             }
         }),
-        rows: rows.iter().map(|r| row(r, None, Vec::new())).collect(),
+        rows: rows
+            .iter()
+            .map(|r| row(r, None, Vec::new(), Vec::new()))
+            .collect(),
     };
     let owned = levels.to_vec();
     let pick = tokio::task::spawn_blocking(move || {
@@ -319,16 +351,30 @@ pub(crate) async fn labels(
         store::imports::rows(&mut *db, import_id, Some(statement), None, None, i64::MAX).await?;
     let keys: Vec<(i16, i32)> = staged.iter().map(|r| (statement, r.position)).collect();
     let before = store::imports::suggestions(&mut *db, import_id, &keys).await?;
-    let kept: Vec<&SuggestionRow> = before
+    let mut kept: Vec<&SuggestionRow> = before
         .iter()
         .filter(|s| keep && s.confidence >= store::imports::CONFIDENT)
         .collect();
+    let recurring = crate::recurring::due_dates(db).await?;
     let mut candidates = candidates(db, import_id, statement).await?;
     let rows: Vec<Row> = staged
         .iter()
         .map(|r| {
             let c = candidates.remove(&r.position).unwrap_or_default();
-            let mut row = row(r, account, c);
+            let due = suggest::due(
+                &recurring,
+                Some(s.commodity_id),
+                r.date,
+                r.amount,
+                r.match_transaction_id,
+            );
+            // Not what was paid or changed since.
+            kept.retain(|k| {
+                k.position != r.position
+                    || k.label != Label::Recurring.as_str()
+                    || due.iter().any(|d| Some(d.recurring) == k.value)
+            });
+            let mut row = row(r, account, c, due);
             for k in kept.iter().filter(|k| k.position == r.position) {
                 if let Some(l) = Label::ALL.into_iter().find(|l| l.as_str() == k.label) {
                     row.facts.set(l, kept_value(k, l));
@@ -351,8 +397,8 @@ pub(crate) async fn labels(
         for l in Label::ALL {
             let Some(pick) = p.get(l) else { continue };
             // A purpose names someone and a category something; "none" is
-            // neither.
-            if matches!(l, Label::Purpose | Label::Category) && pick.guess.value.id().is_none() {
+            // neither. Most rows pay nothing recurring: it goes unsaid.
+            if l != Label::Counterparty && pick.guess.value.id().is_none() {
                 continue;
             }
             if items

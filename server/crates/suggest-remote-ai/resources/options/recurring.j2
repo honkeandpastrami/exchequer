@@ -1,0 +1,11 @@
+{#- Something recurring that is due, by its past year (`usage`). #}
+{% from "macros.j2" import amount %}
+due {{ due }}; {{ expected }} expected;
+{% if not usage %}
+  not paid in the past year
+{% else %}
+  recent bank text “{{ usage.latest }}”;
+  usual counterparties {{ usage.counterparties|join(", ") }};
+  usual amount {{ amount(usage.amount) }};
+  {{ usage.count }} times in the past year
+{% endif %}

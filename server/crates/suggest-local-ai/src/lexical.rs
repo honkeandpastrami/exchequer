@@ -1,4 +1,4 @@
-//! `lexical-knn`, version 2: suggestions from the labeled transactions
+//! `lexical-knn`, version 3: suggestions from the labeled transactions
 //! whose bank text looks most like the row's.
 //! Transfers are labeled transactions too: their other side, one of your
 //! accounts, is the counterparty's value.
@@ -12,6 +12,8 @@
 //!   potential transfer match counts double. A label's score is the weight agreeing with the
 //!   winning combination, out of all of it plus a prior, so a lone neighbor
 //!   never scores high.
+//! - What a neighbor paid that's recurring counts only if it's due for the
+//!   row too: else, the neighbor says the row pays nothing.
 //! - **Settled labels** (facts): only examples that agree with them vote
 //!   (all do if none agrees); with a settled counterparty, all of its
 //!   examples are neighbors, however their text reads.
@@ -29,8 +31,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use rust_decimal::Decimal;
 use suggest::{
-    Account, Facts, Guess, History, Identity, Kind, Label, Labels, Method, Proposal, Row,
-    Statement, StatementKind, Suggester, TRANSFER_DAYS, Value, labeled,
+    Account, Facts, Guess, History, Identity, Kind, Label, Labels, Method, Proposal, Recurring,
+    Row, Statement, StatementKind, Suggester, TRANSFER_DAYS, Value, labeled,
 };
 use time::Date;
 use uuid::Uuid;
@@ -51,7 +53,7 @@ impl Method for LexicalKnn {
     }
 
     fn version(&self) -> &'static str {
-        "2"
+        "3"
     }
 
     fn train(&self, history: &History) -> Box<dyn Suggester> {
@@ -104,6 +106,8 @@ struct Query<'a> {
     facts: Facts,
     /// The accounts of its potential transfer matches.
     candidates: Vec<Uuid>,
+    /// The recurring expenses or income it may pay.
+    due: Vec<Uuid>,
     /// Only examples dated before this (calibration and backtests).
     before: Option<Date>,
     /// Never this transaction: the one the row duplicates.
@@ -114,6 +118,23 @@ impl Query<'_> {
     /// Whether `e` may be evidence for this query.
     fn sees(&self, e: &Ex) -> bool {
         self.before.is_none_or(|b| e.date < b) && self.skip != Some(e.transaction)
+    }
+
+    /// What `e` says of this query's labels.
+    fn labels(&self, e: &Ex) -> Labels {
+        let mut l = e.labels;
+        if let Value::Id(r) = l.recurring
+            && !self.due.contains(&r)
+            && self.facts.recurring != Some(l.recurring)
+        {
+            l.recurring = Value::None;
+        }
+        l
+    }
+
+    /// Whether `e` agrees with every fact.
+    fn admits(&self, e: &Ex) -> bool {
+        self.facts.admit(&self.labels(e))
     }
 }
 
@@ -263,16 +284,17 @@ impl Model {
             alias_curve: BTreeMap::new(),
             account_curve: Curve::default(),
         };
-        model.calibrate();
+        model.calibrate(&history.recurring);
         model
     }
 
     /// Fits the curves from the model's own guesses on its latest data.
-    fn calibrate(&mut self) {
+    fn calibrate(&mut self, recurring: &[Recurring]) {
         let mut neighbors: BTreeMap<Label, Vec<(f32, bool)>> = BTreeMap::new();
         let mut alias: BTreeMap<Label, Vec<(f32, bool)>> = BTreeMap::new();
         let from = self.ex.len().saturating_sub(CALIBRATION_ROWS);
         for (i, e) in self.ex.iter().enumerate().skip(from) {
+            let due = suggest::due(recurring, None, e.date, e.amount, Some(e.transaction));
             let q = Query {
                 account: Some(e.account),
                 owner: e.owner,
@@ -281,11 +303,12 @@ impl Model {
                 key: &e.key,
                 facts: Facts::default(),
                 candidates: self.candidates_of(i),
+                due: due.iter().map(|d| d.recurring).collect(),
                 before: Some(e.date),
                 skip: None,
             };
             let (votes, aliases) = self.raw(&q);
-            // A transfer's category and purpose don't apply.
+            // A transfer's other labels don't apply.
             let transfer = !labeled(
                 &self.account_list,
                 Some(e.account),
@@ -293,7 +316,7 @@ impl Model {
                 e.labels.counterparty,
             );
             for l in Label::ALL {
-                if transfer && l != Label::Counterparty {
+                if transfer && l != Label::Counterparty || l == Label::Recurring && due.is_empty() {
                     continue;
                 }
                 let truth = e.labels.get(l);
@@ -352,6 +375,7 @@ impl Model {
                     key: &e.key,
                     facts: Facts::default(),
                     candidates: Vec::new(),
+                    due: Vec::new(),
                     before: Some(month),
                     skip: None,
                 })
@@ -383,8 +407,8 @@ impl Model {
         out
     }
 
-    /// The examples most like `q`, with their weights, heaviest first.
-    fn neighbors(&self, q: &Query, admit: impl Fn(&Ex) -> bool) -> Vec<(u32, f32)> {
+    /// The `n` examples most like `q`, with their weights, heaviest first.
+    fn neighbors(&self, q: &Query, n: usize, admit: impl Fn(&Ex) -> bool) -> Vec<(u32, f32)> {
         let counts = features(q.key);
         if counts.is_empty() {
             return Vec::new();
@@ -442,7 +466,7 @@ impl Model {
             .map(|(i, s)| (i, s * s * self.context(&self.ex[i as usize], q)))
             .collect();
         out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        out.truncate(K);
+        out.truncate(n);
         out
     }
 
@@ -485,15 +509,15 @@ impl Model {
     ) {
         // Examples that agree with the facts; if none does (a label you set
         // that nothing has had), all of them.
-        let mut near = self.neighbors(q, |e| q.facts.admit(&e.labels));
+        let mut near = self.neighbors(q, K, |e| q.admits(e));
         if near.is_empty() {
-            near = self.neighbors(q, |_| true);
+            near = self.neighbors(q, K, |_| true);
         }
         let total: f32 = near.iter().map(|n| n.1).sum();
         // The winning combination, the first to reach the most weight.
         let mut combos: Vec<(Labels, f32)> = Vec::new();
         for (i, w) in &near {
-            let l = self.ex[*i as usize].labels;
+            let l = q.labels(&self.ex[*i as usize]);
             match combos.iter_mut().find(|c| c.0 == l) {
                 Some(c) => c.1 += w,
                 None => combos.push((l, *w)),
@@ -518,11 +542,7 @@ impl Model {
                     .collect()
             })
             .unwrap_or_default();
-        let agreeing: Vec<&Ex> = same
-            .iter()
-            .copied()
-            .filter(|e| q.facts.admit(&e.labels))
-            .collect();
+        let agreeing: Vec<&Ex> = same.iter().copied().filter(|e| q.admits(e)).collect();
         let same = if agreeing.is_empty() { same } else { agreeing };
         let mine: Vec<&Ex> = same
             .iter()
@@ -547,7 +567,7 @@ impl Model {
                 let value = w.get(l);
                 let agreeing: Vec<&(u32, f32)> = near
                     .iter()
-                    .filter(|(i, _)| self.ex[*i as usize].labels.get(l) == value)
+                    .filter(|(i, _)| q.labels(&self.ex[*i as usize]).get(l) == value)
                     .collect();
                 Some(Vote {
                     value,
@@ -557,12 +577,12 @@ impl Model {
             });
             votes.insert(l, vote);
             let alias = latest.first().map(|first| {
-                let value = first.labels.get(l);
+                let value = q.labels(first).get(l);
                 Alias {
                     value,
                     streak: latest
                         .iter()
-                        .take_while(|e| e.labels.get(l) == value)
+                        .take_while(|e| q.labels(e).get(l) == value)
                         .count(),
                 }
             });
@@ -590,7 +610,7 @@ impl Model {
         let mut share: HashMap<Uuid, f32> = HashMap::new();
         let mut first: HashMap<Uuid, usize> = HashMap::new();
         for q in rows {
-            let near = self.neighbors(q, fits);
+            let near = self.neighbors(q, K, fits);
             let total: f32 = near.iter().map(|n| n.1).sum();
             if total <= 0.0 {
                 continue;
@@ -634,6 +654,7 @@ impl Model {
             key,
             facts: r.facts,
             candidates: r.transfer_candidates.iter().map(|c| c.account).collect(),
+            due: r.due.iter().map(|d| d.recurring).collect(),
             before: None,
             skip: r.duplicates,
         }
@@ -706,12 +727,11 @@ impl Suggester for Model {
     fn similar(&self, row: &Row, n: usize) -> Vec<Uuid> {
         let key = normalize::key(&row.description);
         let q = self.query(row, &key);
-        let mut near = self.neighbors(&q, |e| q.facts.admit(&e.labels));
+        let mut near = self.neighbors(&q, n, |e| q.admits(e));
         if near.is_empty() {
-            near = self.neighbors(&q, |_| true);
+            near = self.neighbors(&q, n, |_| true);
         }
         near.into_iter()
-            .take(n)
             .map(|(i, _)| self.ex[i as usize].transaction)
             .collect()
     }
@@ -730,6 +750,7 @@ impl Suggester for Model {
                 owner: None,
                 facts: Facts::default(),
                 candidates: Vec::new(),
+                due: Vec::new(),
                 ..self.query(r, k)
             })
             .collect();

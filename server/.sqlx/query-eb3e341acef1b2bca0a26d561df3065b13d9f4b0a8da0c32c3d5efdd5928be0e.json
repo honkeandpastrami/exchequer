@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT t.date, s.transaction_id, s.position,\n                s.from_account_id, s.from_counterparty_id, s.from_commodity_id, s.from_quantity,\n                s.to_account_id, s.to_counterparty_id, s.to_commodity_id, s.to_quantity,\n                s.purpose_id, s.category_id, s.description, s.settles\n         FROM split s JOIN transaction t ON t.id = s.transaction_id\n         WHERE s.purpose_id IS NOT NULL\n            OR (s.from_account_id IS NOT NULL AND s.to_account_id IS NOT NULL)\n         ORDER BY t.date, s.transaction_id, s.position",
+  "query": "SELECT t.date, s.transaction_id, s.position,\n                s.from_account_id, s.from_counterparty_id, s.from_commodity_id, s.from_quantity,\n                s.to_account_id, s.to_counterparty_id, s.to_commodity_id, s.to_quantity,\n                s.purpose_id, s.category_id, s.recurring_id, s.description, s.settles\n         FROM split s JOIN transaction t ON t.id = s.transaction_id\n         WHERE s.purpose_id IS NOT NULL\n            OR (s.from_account_id IS NOT NULL AND s.to_account_id IS NOT NULL)\n         ORDER BY t.date, s.transaction_id, s.position",
   "describe": {
     "columns": [
       {
@@ -148,6 +148,17 @@
       },
       {
         "ordinal": 13,
+        "name": "recurring_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "split",
+            "name": "recurring_id"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
         "name": "description",
         "type_info": "Text",
         "origin": {
@@ -158,7 +169,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "settles",
         "type_info": "Date",
         "origin": {
@@ -187,8 +198,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "db20d44ab76d6b4c3564a8cd49403063e1a2a98d5597478a3bf2ba01a61f4de3"
+  "hash": "eb3e341acef1b2bca0a26d561df3065b13d9f4b0a8da0c32c3d5efdd5928be0e"
 }

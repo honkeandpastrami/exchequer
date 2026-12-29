@@ -30,6 +30,8 @@ export type SplitDraft = {
 	toQuantity: string;
 	category: string;
 	purpose: string;
+	/** The recurring expense or income it pays; blank for none. */
+	recurring: string;
 	description: string;
 	/** `YYYY-MM`, settlement payments only. */
 	settles: string;
@@ -51,7 +53,8 @@ export type Preview = {
 	/** Whether it takes a category, which must then be chosen if it takes a
 	 * purpose too. */
 	category: boolean;
-	/** Whether it takes a purpose, which must then be chosen. */
+	/** Whether it takes a purpose, which must then be chosen, and can pay
+	 * something recurring. */
 	purpose: boolean;
 	settles: boolean;
 };
@@ -78,6 +81,23 @@ export function outsideLeg(id: string | null | undefined, ref: Reference): LegDr
 	return { account: OUTSIDE, outside: c?.name ?? '' };
 }
 
+/** What `s`, of this kind, can pay: those of its direction and commodity,
+ * and what it pays already, ended or not. */
+export function recurringChoices(
+	s: SplitDraft,
+	kind: Preview['kind'],
+	ref: Reference
+): Schemas['RecurringState'][] {
+	const commodity = kind === 'income' && s.converted ? s.toCommodity : s.commodity;
+	return [...ref.recurring.values()]
+		.filter(
+			(r) =>
+				r.id === s.recurring ||
+				(r.kind === kind && r.commodity_id === commodity && r.standing !== 'ended')
+		)
+		.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** What to send for an outside side: a counterparty's ID, or none for unknown. */
 export function outsideId(l: LegDraft, ref: Reference): string | null {
 	if (l.builtin) return l.builtin;
@@ -95,6 +115,7 @@ export function blankSplit(commodity: string, like?: SplitDraft): SplitDraft {
 		toQuantity: '',
 		category: like?.category ?? '',
 		purpose: like?.purpose ?? '',
+		recurring: '',
 		description: '',
 		settles: ''
 	};
@@ -133,6 +154,7 @@ export function fromTransaction(tx: Schemas['Transaction'], ref: Reference): Dra
 			toQuantity: s.to.quantity,
 			category: s.category_id ?? '',
 			purpose: s.purpose_id ?? '',
+			recurring: s.recurring_id ?? '',
 			description: s.description ?? '',
 			settles: s.settles ?? ''
 		}))
@@ -360,6 +382,7 @@ export function toRequest(d: Draft, ref: Reference): Schemas['NewTransaction'] {
 				},
 				category_id: p.category && s.category ? s.category : null,
 				purpose_id: p.purpose && s.purpose ? s.purpose : null,
+				recurring_id: p.purpose && s.recurring ? s.recurring : null,
 				settles: p.settles && s.settles ? s.settles : null,
 				description: s.description.trim() || null
 			};

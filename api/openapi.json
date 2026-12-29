@@ -3982,6 +3982,455 @@
         ]
       }
     },
+    "/api/v1/recurring": {
+      "get": {
+        "tags": [
+          "recurring"
+        ],
+        "summary": "List recurring expenses and income, with their due dates.",
+        "operationId": "recurring_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page (default 100, max 500).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` from the previous page. Opaque.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RecurringState"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "recurring"
+        ],
+        "summary": "Create a recurring expense or income.",
+        "operationId": "recurring_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRecurring"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recurring"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/recurring/dates": {
+      "get": {
+        "tags": [
+          "recurring"
+        ],
+        "summary": "When something would be due, by its rule.",
+        "operationId": "recurring_dates",
+        "parameters": [
+          {
+            "name": "rule",
+            "in": "query",
+            "description": "An iCalendar recurrence rule.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "first_due",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecurringDates"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/recurring/draft": {
+      "get": {
+        "tags": [
+          "recurring"
+        ],
+        "summary": "What a new one would be, going by a transaction and those like it.",
+        "operationId": "recurring_draft",
+        "parameters": [
+          {
+            "name": "transaction_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "split",
+            "in": "query",
+            "description": "Which of its splits, from 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecurringDraft"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not an income or expense, or already pays one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/recurring/{id}": {
+      "get": {
+        "tags": [
+          "recurring"
+        ],
+        "summary": "Get one, with all its due dates.",
+        "operationId": "recurring_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecurringState"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "recurring"
+        ],
+        "summary": "Delete one. The transactions that paid it stay, and no longer do.",
+        "operationId": "recurring_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag from your last read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "recurring"
+        ],
+        "summary": "Change some of its fields.",
+        "operationId": "recurring_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag from your last read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecurringEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recurring"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/reports/balances": {
       "get": {
         "tags": [
@@ -4084,6 +4533,73 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/reports/recurring": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Recurring income and expenses by period: what was expected and paid, and for\nperiods to come, what's expected.",
+        "operationId": "reports_recurring",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First day.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Last day, at most 5 years later. It can be in the future.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "description": "Default: `month`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/BucketName"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecurringReport"
                 }
               }
             }
@@ -5767,7 +6283,7 @@
           {
             "name": "method",
             "in": "query",
-            "description": "The local method to measure, as configured (`lexical-knn-v2`); the\nserver's own if omitted.",
+            "description": "The local method to measure, as configured (`lexical-knn-v3`); the\nserver's own if omitted.",
             "required": false,
             "schema": {
               "type": "string"
@@ -6400,6 +6916,27 @@
               "items": {
                 "$ref": "#/components/schemas/KindName"
               }
+            }
+          },
+          {
+            "name": "recurring_id",
+            "in": "query",
+            "description": "Paying one of these recurring expenses or income.",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "recurring",
+            "in": "query",
+            "description": "`true`: only what pays something recurring; `false`: only the rest.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -8796,6 +9333,16 @@
           }
         }
       },
+      "DueStatus": {
+        "type": "string",
+        "enum": [
+          "paid",
+          "upcoming",
+          "unknown",
+          "late",
+          "skipped"
+        ]
+      },
       "EditAction": {
         "type": "string",
         "description": "What to do to a change.",
@@ -8817,6 +9364,7 @@
           "category",
           "counterparty",
           "tag",
+          "recurring",
           "transaction",
           "balance_check",
           "settlement"
@@ -8918,6 +9466,7 @@
           "category",
           "counterparty",
           "kind",
+          "recurring",
           "tag"
         ]
       },
@@ -9236,7 +9785,8 @@
         "enum": [
           "counterparty",
           "category",
-          "purpose"
+          "purpose",
+          "recurring"
         ]
       },
       "LabelScore": {
@@ -9798,6 +10348,74 @@
         },
         "additionalProperties": false
       },
+      "NewRecurring": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "commodity_id",
+          "amount",
+          "rule",
+          "first_due"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "Positive."
+          },
+          "category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "commodity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "counterparty_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "ends": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "first_due": {
+            "type": "string",
+            "format": "date"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RecurringKind"
+          },
+          "match_past": {
+            "type": "boolean",
+            "description": "Also match the past transactions that paid it: those like it, for the\nsame other side and a similar amount, one for each due date."
+          },
+          "name": {
+            "type": "string"
+          },
+          "purpose_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "rule": {
+            "type": "string",
+            "description": "An iCalendar recurrence rule: `FREQ` (daily to yearly), with\n`INTERVAL`, `BYMONTH`, `BYMONTHDAY`, `BYDAY`, `BYSETPOS`..."
+          }
+        },
+        "additionalProperties": false
+      },
       "NewSet": {
         "type": "object",
         "description": "A set without a file.",
@@ -9843,6 +10461,14 @@
             ],
             "format": "uuid",
             "description": "Who the money was for. Only on income and expenses of liquid\naccounts."
+          },
+          "recurring_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The recurring expense or income it pays. Only on expenses, or only on\nincome, as that one is, and in its commodity."
           },
           "settles": {
             "type": [
@@ -10685,6 +11311,60 @@
           }
         }
       },
+      "Page_RecurringState": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Recurring"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "standing",
+                    "dues",
+                    "extra"
+                  ],
+                  "properties": {
+                    "dues": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RecurringDue"
+                      },
+                      "description": "Oldest first, through the next one to pay. In a list, only the last\n24."
+                    },
+                    "extra": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RecurringPayment"
+                      },
+                      "description": "What paid it with no due date for it: one too many."
+                    },
+                    "standing": {
+                      "$ref": "#/components/schemas/RecurringStanding"
+                    }
+                  }
+                }
+              ],
+              "description": "One, and what became of each due date."
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` to get the next page; absent on the last page."
+          }
+        }
+      },
       "Page_StagedRow": {
         "type": "object",
         "description": "One page of results.",
@@ -10818,7 +11498,7 @@
                   "items": {
                     "$ref": "#/components/schemas/Label"
                   },
-                  "description": "Labels that don't apply: a transfer's category and purpose."
+                  "description": "Labels that don't apply: a transfer's category, purpose and recurring."
                 },
                 "options": {
                   "type": "array",
@@ -10842,6 +11522,14 @@
                 "raw": {
                   "type": "object",
                   "description": "The row's fields as the file had them."
+                },
+                "recurring_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "The recurring expense or income it pays."
                 },
                 "set_description": {
                   "type": [
@@ -11329,6 +12017,17 @@
             },
             "description": "Flow only. Effective purpose, as in `group_by: purpose`."
           },
+          "recurring_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            },
+            "description": "Flow only: what pays one of these recurring expenses or income."
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -11479,6 +12178,434 @@
           }
         },
         "additionalProperties": false
+      },
+      "Recurring": {
+        "type": "object",
+        "description": "A recurring expense or income.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "commodity_id",
+          "amounts",
+          "rule",
+          "first_due"
+        ],
+        "properties": {
+          "amounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecurringAmount"
+            },
+            "description": "What's expected, oldest first. A payment at a new price adds one."
+          },
+          "category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "commodity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "counterparty_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "What its payments usually are."
+          },
+          "ends": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Nothing is due after it."
+          },
+          "first_due": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RecurringKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "purpose_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "rule": {
+            "type": "string",
+            "description": "When it's due, from `first_due` on: an iCalendar recurrence rule, such\nas `FREQ=MONTHLY;INTERVAL=2;BYDAY=1FR`. A day a month doesn't have is\nits last."
+          }
+        }
+      },
+      "RecurringAmount": {
+        "type": "object",
+        "description": "What's expected from a day on, until the next one's.",
+        "required": [
+          "from",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "Positive."
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "paid": {
+            "type": "boolean",
+            "description": "The price a payment for the due date `from` changed it to: expected\nfrom the next due date on."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecurringDates": {
+        "type": "object",
+        "description": "When something would be due.",
+        "required": [
+          "dates"
+        ],
+        "properties": {
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The first few."
+          }
+        }
+      },
+      "RecurringDraft": {
+        "type": "object",
+        "description": "What a new one from a transaction would be, going by the transactions\nlike it.",
+        "required": [
+          "name",
+          "kind",
+          "commodity_id",
+          "amount",
+          "rule",
+          "first_due",
+          "payments"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "commodity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "counterparty_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "first_due": {
+            "type": "string",
+            "format": "date"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RecurringKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecurringPayment"
+            },
+            "description": "Those that would have paid it, oldest first."
+          },
+          "purpose_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "rule": {
+            "type": "string"
+          }
+        }
+      },
+      "RecurringDue": {
+        "type": "object",
+        "required": [
+          "date",
+          "expected",
+          "status"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "payment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecurringPayment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/DueStatus"
+          }
+        }
+      },
+      "RecurringEdit": {
+        "type": "object",
+        "description": "Fields left out stay as they are.",
+        "properties": {
+          "amounts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RecurringAmount"
+            },
+            "description": "All of them, in place of those it has."
+          },
+          "category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "counterparty_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "ends": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`null`: no end."
+          },
+          "first_due": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "purpose_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "rule": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecurringKind": {
+        "type": "string",
+        "enum": [
+          "expense",
+          "income"
+        ]
+      },
+      "RecurringPayment": {
+        "type": "object",
+        "description": "A transaction that paid it.",
+        "required": [
+          "transaction_id",
+          "date",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "The splits of it that did, added up."
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RecurringPeriod": {
+        "type": "object",
+        "description": "One period's recurring income or expenses, in one commodity. All positive.",
+        "required": [
+          "start",
+          "commodity_id",
+          "kind",
+          "expected",
+          "paid"
+        ],
+        "properties": {
+          "commodity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected": {
+            "type": "string",
+            "description": "The due dates that count in it, added up."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RecurringKind"
+          },
+          "paid": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "description": "Its first day."
+          }
+        }
+      },
+      "RecurringReport": {
+        "type": "object",
+        "description": "What was expected and what was paid, period by period.",
+        "required": [
+          "periods",
+          "dues"
+        ],
+        "properties": {
+          "dues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecurringReportDue"
+            },
+            "description": "By date."
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecurringPeriod"
+            },
+            "description": "By start; those with nothing are left out."
+          }
+        }
+      },
+      "RecurringReportDue": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RecurringDue"
+          },
+          {
+            "type": "object",
+            "required": [
+              "recurring_id",
+              "start"
+            ],
+            "properties": {
+              "recurring_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "start": {
+                "type": "string",
+                "format": "date",
+                "description": "The first day of the period it counts in: its payment's, or if it\nisn't paid, its own."
+              }
+            }
+          }
+        ],
+        "description": "A due date in the report."
+      },
+      "RecurringStanding": {
+        "type": "string",
+        "enum": [
+          "current",
+          "late",
+          "looks_ended",
+          "ended"
+        ]
+      },
+      "RecurringState": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Recurring"
+          },
+          {
+            "type": "object",
+            "required": [
+              "standing",
+              "dues",
+              "extra"
+            ],
+            "properties": {
+              "dues": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RecurringDue"
+                },
+                "description": "Oldest first, through the next one to pay. In a list, only the last\n24."
+              },
+              "extra": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RecurringPayment"
+                },
+                "description": "What paid it with no due date for it: one too many."
+              },
+              "standing": {
+                "$ref": "#/components/schemas/RecurringStanding"
+              }
+            }
+          }
+        ],
+        "description": "One, and what became of each due date."
       },
       "RefreshRequest": {
         "type": "object",
@@ -11688,6 +12815,13 @@
             ],
             "format": "uuid"
           },
+          "recurring_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "tag": {
             "type": [
               "string",
@@ -11759,6 +12893,7 @@
           "counterparty",
           "category",
           "purpose",
+          "recurring",
           "splits"
         ]
       },
@@ -11823,6 +12958,14 @@
             ],
             "format": "uuid",
             "description": "Who the money was for. Not for a transfer (unless between a liquid\nand a non-liquid account)."
+          },
+          "recurring_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The recurring expense or income it pays."
           },
           "transfer_account_id": {
             "type": [
@@ -11910,6 +13053,14 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "recurring_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The recurring expense or income it pays; `null`: none."
           },
           "revert": {
             "type": "array",
@@ -12288,6 +13439,13 @@
             ],
             "format": "uuid"
           },
+          "recurring_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "settles": {
             "type": [
               "string",
@@ -12518,7 +13676,7 @@
             "items": {
               "$ref": "#/components/schemas/Label"
             },
-            "description": "Labels that don't apply: a transfer's category and purpose."
+            "description": "Labels that don't apply: a transfer's category, purpose and recurring."
           },
           "options": {
             "type": "array",
@@ -12542,6 +13700,14 @@
           "raw": {
             "type": "object",
             "description": "The row's fields as the file had them."
+          },
+          "recurring_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The recurring expense or income it pays."
           },
           "set_description": {
             "type": [
@@ -13171,6 +14337,20 @@
               "null"
             ],
             "description": "Text in the description or notes, or a split's description\n(case-insensitive)."
+          },
+          "recurring": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true`: only what pays something recurring; `false`: only the rest."
+          },
+          "recurring_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Paying one of these recurring expenses or income."
           },
           "settles": {
             "type": [

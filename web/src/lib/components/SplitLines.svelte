@@ -1,11 +1,11 @@
 <script lang="ts" module>
 	/** A field a bank row's label can be for. */
-	export type Field = 'other' | 'category' | 'purpose';
+	export type Field = 'other' | 'category' | 'purpose' | 'recurring';
 </script>
 
 <script lang="ts">
 	// A transaction's splits: one field per line, in the order
-	// from, to, amount, category, For, note; with two or more, each split is
+	// from, to, amount, category, For, recurring, note; with two or more, each split is
 	// a numbered block. Fields a split can't have stay in their place,
 	// disabled (see `preview`); the rarer ones (another commodity received, a
 	// settled month) open under More fields. Staged bank rows use it too:
@@ -26,6 +26,7 @@
 		cleanQuantity,
 		OUTSIDE,
 		preview,
+		recurringChoices,
 		redepositsCash,
 		splitTotals,
 		UNSET,
@@ -44,6 +45,7 @@
 		fixed,
 		expected,
 		more: withMore = true,
+		track,
 		badge,
 		status
 	}: {
@@ -58,6 +60,8 @@
 		expected?: string;
 		/** Whether More fields (another commodity, a settled month) is offered. */
 		more?: boolean;
+		/** Tracks split `i` as recurring; none for one that can't be. */
+		track?: (i: number) => (() => void) | undefined;
 		/** Split `i`'s field's badge: how sure its suggestion is. */
 		badge?: Snippet<[number, Field]>;
 		/** A line under split `i`'s field: where its value came from. */
@@ -185,6 +189,8 @@
 				i,
 				'purpose'
 			)}{#if filled(split, i, 'purpose')}<span>From the last cash withdrawal</span>{/if}{/snippet}
+		{#snippet recurringBadge()}{#if p.purpose}{@render badge?.(i, 'recurring')}{/if}{/snippet}
+		{@const tracking = track?.(i)}
 		<section class="split" aria-label={splits.length > 1 ? `Split ${n}` : undefined}>
 			{#if splits.length > 1}<h4 class="head">Split {n}</h4>{/if}
 			{@render side('From', split, split.from, i)}
@@ -253,6 +259,31 @@
 					</select>
 				{/if}
 			</FieldLine>
+			{#if ref.recurring.size}
+				<FieldLine label="Recurring" id="{uid}-{i}-recurring" badge={recurringBadge}>
+					{#if p.purpose}
+						<select
+							id="{uid}-{i}-recurring"
+							bind:value={split.recurring}
+							aria-label="Split {n}: recurring"
+						>
+							<option value="">No</option>
+							{#each recurringChoices(split, p.kind, ref) as r (r.id)}
+								<option value={r.id}>{r.name}</option>
+							{/each}
+						</select>
+					{:else}
+						<select
+							id="{uid}-{i}-recurring"
+							disabled
+							title={notFor}
+							aria-label="Split {n}: recurring"
+						>
+							<option>Doesn't apply</option>
+						</select>
+					{/if}
+				</FieldLine>
+			{/if}
 			<FieldLine label="Note" id="{uid}-{i}-note">
 				<input id="{uid}-{i}-note" bind:value={split.description} aria-label="Split {n}: note" />
 			</FieldLine>
@@ -292,13 +323,14 @@
 						<span class="fixed">{kinds[p.kind]}</span>
 					</FieldLine>{/if}
 			{/if}
-			{#if (withMore && !split.converted && !split.settles) || splits.length > 1}
+			{#if (withMore && !split.converted && !split.settles) || splits.length > 1 || tracking}
 				<div class="tools">
 					{#if withMore && !split.converted && !split.settles}
 						<Button aria-expanded={!!more[i]} onclick={() => (more[i] = !more[i])}>
 							{more[i] ? 'Fewer fields' : 'More fields'}
 						</Button>
 					{/if}
+					{#if tracking}<Button onclick={tracking}>Track as recurring</Button>{/if}
 					{#if splits.length > 1}
 						<Button onclick={() => remove(i)}>Remove split</Button>
 					{/if}

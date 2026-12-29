@@ -46,6 +46,7 @@ mod parties;
 mod prices;
 pub mod problem;
 mod query;
+mod recurring;
 mod reports;
 mod sessions;
 mod settlements;
@@ -141,6 +142,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(counterparties::routes())
         .merge(categories::routes())
         .merge(tags::routes())
+        .merge(recurring::routes())
         .merge(transactions::routes())
         .merge(import_batches::routes())
         .merge(staging::routes())

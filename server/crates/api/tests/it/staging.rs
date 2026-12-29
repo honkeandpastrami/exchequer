@@ -10,14 +10,14 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-struct Set<'a> {
+pub struct Set<'a> {
     pool: &'a PgPool,
     h: &'a H,
-    path: String,
+    pub path: String,
 }
 
 impl<'a> Set<'a> {
-    async fn new(pool: &'a PgPool, h: &'a H) -> Self {
+    pub async fn new(pool: &'a PgPool, h: &'a H) -> Self {
         let r = h
             .send(
                 pool,
@@ -31,7 +31,7 @@ impl<'a> Set<'a> {
         Self { pool, h, path }
     }
 
-    async fn file(pool: &'a PgPool, h: &'a H, account: &str, rows: &str) -> Self {
+    pub async fn file(pool: &'a PgPool, h: &'a H, account: &str, rows: &str) -> Self {
         let query = format!("file_name=a.csv&account_id={account}");
         let r = call(pool, "POST", format!("/api/v1/staging/files?{query}"))
             .token(&h.t)
@@ -43,11 +43,11 @@ impl<'a> Set<'a> {
         Self { pool, h, path }
     }
 
-    async fn get(&self) -> Response {
+    pub async fn get(&self) -> Response {
         self.h.send(self.pool, "GET", &self.path, None).await
     }
 
-    async fn changes(&self) -> Vec<Value> {
+    pub async fn changes(&self) -> Vec<Value> {
         let r = self
             .h
             .send(self.pool, "GET", &format!("{}/changes", self.path), None)
@@ -55,7 +55,7 @@ impl<'a> Set<'a> {
         r.body.as_array().unwrap().clone()
     }
 
-    async fn send(&self, method: &str, path: &str, body: Value) -> Response {
+    pub async fn send(&self, method: &str, path: &str, body: Value) -> Response {
         let etag = self.get().await.etag();
         call(self.pool, method, format!("{}{path}", self.path))
             .token(&self.h.t)
@@ -65,36 +65,36 @@ impl<'a> Set<'a> {
             .await
     }
 
-    async fn edit(&self, changes: Value) -> Value {
+    pub async fn edit(&self, changes: Value) -> Value {
         let r = self.send("PATCH", "", json!({ "changes": changes })).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.body);
         r.body
     }
 
-    async fn refused(&self, changes: Value) -> String {
+    pub async fn refused(&self, changes: Value) -> String {
         let r = self.send("PATCH", "", json!({ "changes": changes })).await;
         assert!(r.status.is_client_error(), "{} {}", r.status, r.body);
         r.body["detail"].as_str().unwrap().to_owned()
     }
 
-    async fn commit(&self) -> Response {
+    pub async fn commit(&self) -> Response {
         self.send("POST", "/commit", json!({})).await
     }
 }
 
-fn id() -> String {
+pub fn id() -> String {
     Uuid::now_v7().to_string()
 }
 
-fn create(entity: &str, id: &str, set: &Value) -> Value {
+pub fn create(entity: &str, id: &str, set: &Value) -> Value {
     json!({ "entity": entity, "id": id, "action": "create", "set": set })
 }
 
-fn update(entity: &str, id: &str, set: &Value) -> Value {
+pub fn update(entity: &str, id: &str, set: &Value) -> Value {
     json!({ "entity": entity, "id": id, "action": "update", "set": set })
 }
 
-fn delete(entity: &str, id: &str) -> Value {
+pub fn delete(entity: &str, id: &str) -> Value {
     json!({ "entity": entity, "id": id, "action": "delete" })
 }
 
