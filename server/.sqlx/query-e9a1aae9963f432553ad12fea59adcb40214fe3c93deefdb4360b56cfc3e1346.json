@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO staged_unshown (import_id, statement, position, label, suggester_id, value,\n                                     confidence)\n         SELECT $1, $2, u.* FROM unnest($3::int4[], $4::text[], $5::uuid[], $6::uuid[],\n                                        $7::int2[]) AS u",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Int4Array",
+        "TextArray",
+        "UuidArray",
+        "UuidArray",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e9a1aae9963f432553ad12fea59adcb40214fe3c93deefdb4360b56cfc3e1346"
+}

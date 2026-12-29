@@ -27,7 +27,7 @@ use sqlx::PgConnection;
 use store::audit::Action;
 use store::imports::{
     CONFIDENT, Fingerprint, ImportRow, ImportedRow, Matchable, NearCandidate, Outcome, RowKey,
-    RowRow, StagedSplit, StatementRow, StatusUpdate, SuggesterRow, SuggestionRow,
+    RowRow, StagedSplit, StatementRow, StatusUpdate, SuggesterRow, SuggestionRow, UnshownRow,
 };
 use store::tokens::Access;
 use time::{Date, OffsetDateTime};
@@ -1932,6 +1932,92 @@ fn parts<'a>(splits: &'a HashMap<(i16, i32), Vec<StagedSplit>>, r: &RowRow) -> &
         .map_or(&[], Vec::as_slice)
 }
 
+/// Who set a field of a row that isn't as suggested.
+fn set_by(r: &RowRow, field: &str) -> &'static str {
+    if r.agent_fields.iter().any(|f| f == field) {
+        "agent"
+    } else {
+        "person"
+    }
+}
+
+/// What a row's transaction was given: one value for each label, or its
+/// parts' own.
+enum Gave<'a> {
+    Row(&'a Labels),
+    Parts(&'a [StagedSplit]),
+}
+
+/// Every answer for a row's labels, shown or not, with what was committed.
+fn answered(
+    r: &RowRow,
+    suggestions: &[SuggestionRow],
+    unshown: &[UnshownRow],
+    transaction: Uuid,
+    gave: &Gave,
+) -> Result<Vec<Outcome>, Problem> {
+    let at = (r.statement, r.position);
+    let shown = suggestions
+        .iter()
+        .filter(|s| (s.statement, s.position) == at)
+        .map(|s| {
+            let value = s.account_id.or(s.value);
+            (&s.label, s.suggester_id, value, s.confidence, true)
+        });
+    let unshown = unshown
+        .iter()
+        .filter(|u| (u.statement, u.position) == at)
+        .map(|u| (&u.label, u.suggester_id, u.value, u.confidence, false));
+    let mut out = Vec::new();
+    for (name, suggester_id, suggested, confidence, shown) in shown.chain(unshown) {
+        let label = Label::parse(name)?;
+        let (committed, parts) = match gave {
+            // A transfer has no category or purpose: nothing to compare.
+            Gave::Row(l) if l.not_applicable.contains(&label) => continue,
+            Gave::Row(l) => (
+                match label {
+                    Label::Counterparty => l.transfer.or(l.counterparty),
+                    Label::Category => l.category,
+                    Label::Purpose => l.purpose,
+                    Label::Recurring => l.recurring,
+                },
+                None,
+            ),
+            Gave::Parts(parts) => (
+                None,
+                Some(
+                    parts
+                        .iter()
+                        .map(|p| match label {
+                            Label::Counterparty => p.transfer_account_id.or(p.counterparty_id),
+                            Label::Category => p.category_id,
+                            Label::Purpose => p.purpose_id,
+                            Label::Recurring => p.recurring_id,
+                        })
+                        .collect(),
+                ),
+            ),
+        };
+        let chosen_by = match gave {
+            Gave::Parts(_) => Some(set_by(r, RowField::Splits.as_str())),
+            Gave::Row(_) => r.chosen.iter().any(|c| c == name).then(|| set_by(r, name)),
+        };
+        out.push(Outcome {
+            suggester_id,
+            label: name.clone(),
+            suggested,
+            confidence,
+            committed,
+            transaction_id: Some(transaction),
+            decisions: None,
+            shown,
+            chosen_by,
+            parts,
+        });
+    }
+    Ok(out)
+}
+
 fn pair_key(r: &RowRow) -> Option<RowKey> {
     Some((r.pair_import_id?, r.pair_statement?, r.pair_position?))
 }
@@ -3554,6 +3640,7 @@ async fn carry_out(
         })
     };
     let matcher = matcher_id(tx).await?;
+    let unshown = store::imports::unshown(&mut *tx, id).await?;
     let mut outcomes = Vec::new();
     for (r, s) in rows.iter().zip(&shown) {
         let (Some(g), Some(committed)) = (&s.suggested_decision, s.decision) else {
@@ -3570,6 +3657,12 @@ async fn carry_out(
                 g.decision.as_str().to_owned(),
                 committed.as_str().to_owned(),
             )),
+            shown: true,
+            chosen_by: r
+                .decision
+                .is_some()
+                .then(|| set_by(r, RowField::Decision.as_str())),
+            parts: None,
         });
         debug_assert_eq!((r.statement, r.position), (s.statement, s.position));
     }
@@ -3643,6 +3736,8 @@ async fn carry_out(
             }
             (Decision::Add, RowStatus::TransferPair) => {
                 if let Some(t) = paired.get(&(id, r.statement, r.position)) {
+                    let l = labels(r, &suggestions, &context(r, decision)?);
+                    outcomes.extend(answered(r, &suggestions, &unshown, *t, &Gave::Row(&l))?);
                     *t
                 } else {
                     let p = pair_key(r)
@@ -3700,6 +3795,7 @@ async fn carry_out(
                     if p.import_id == id {
                         paired.insert((p.import_id, p.statement, p.position), t);
                     }
+                    outcomes.extend(answered(r, &suggestions, &unshown, t, &Gave::Row(&l))?);
                     t
                 }
             }
@@ -3736,7 +3832,13 @@ async fn carry_out(
                     .await
                     .map_err(at_row((r.statement, r.position)))?;
                 out.added += 1;
-                // The row's suggestions didn't apply: no outcomes for them.
+                outcomes.extend(answered(
+                    r,
+                    &suggestions,
+                    &unshown,
+                    t.id(),
+                    &Gave::Parts(mine),
+                )?);
                 t.id()
             }
             _ => {
@@ -3764,26 +3866,7 @@ async fn carry_out(
                     .await
                     .map_err(at_row((r.statement, r.position)))?;
                 out.added += 1;
-                for sg in suggestions
-                    .iter()
-                    .filter(|sg| (sg.statement, sg.position) == (r.statement, r.position))
-                {
-                    let committed = match Label::parse(&sg.label)? {
-                        Label::Counterparty => l.transfer.or(l.counterparty),
-                        Label::Category => l.category,
-                        Label::Purpose => l.purpose,
-                        Label::Recurring => l.recurring,
-                    };
-                    outcomes.push(Outcome {
-                        suggester_id: sg.suggester_id,
-                        label: sg.label.clone(),
-                        suggested: sg.account_id.or(sg.value),
-                        confidence: sg.confidence,
-                        committed,
-                        transaction_id: Some(t.id()),
-                        decisions: None,
-                    });
-                }
+                outcomes.extend(answered(r, &suggestions, &unshown, t.id(), &Gave::Row(&l))?);
                 t.id()
             }
         };
@@ -3819,6 +3902,9 @@ async fn carry_out(
                 committed: s.effective_account(),
                 transaction_id: None,
                 decisions: None,
+                shown: true,
+                chosen_by: (s.account_id.is_some() && !s.confirmed).then_some("person"),
+                parts: None,
             });
         }
     }

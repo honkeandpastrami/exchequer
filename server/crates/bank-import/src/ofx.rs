@@ -76,6 +76,16 @@ fn local_date(raw: Option<&str>, fallback: &OffsetDateTime, zone: &TimeZone) -> 
     }
 }
 
+/// The payee name, else the memo, else "Transaction", as in the preimporter.
+pub(crate) fn description(raw: &Map<String, Value>) -> &str {
+    ["NAME", "MEMO"]
+        .into_iter()
+        .filter_map(|k| raw.get(k)?.as_str())
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+        .unwrap_or("Transaction")
+}
+
 struct Reader<'a> {
     parsed: &'a Parsed,
     zone: &'a TimeZone,
@@ -128,18 +138,9 @@ impl Reader<'_> {
         }
     }
 
-    /// The description is the payee name, else the memo, else "Transaction",
-    /// as in the preimporter.
     fn row(&mut self, t: &StatementTransaction) -> Row {
         let name = t.name().map(restore);
         let memo = t.memo().map(restore);
-        let description = [&name, &memo]
-            .into_iter()
-            .flatten()
-            .map(|s| s.trim())
-            .find(|s| !s.is_empty())
-            .unwrap_or("Transaction")
-            .to_owned();
         let fit_id = restore(t.fit_id().as_str());
         let posted = t.date_posted().as_offset_date_time();
         let nth = self.seen.entry(fit_id.clone()).or_insert(0);
@@ -181,7 +182,7 @@ impl Reader<'_> {
         Row {
             date: local_date(raw_posted.as_deref(), posted, self.zone),
             amount: Amount::from_decimal(t.amount().as_decimal()),
-            description,
+            description: description(&raw).to_owned(),
             native_id: Some(fit_id),
             raw,
         }

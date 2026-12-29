@@ -89,8 +89,8 @@ Job: each label gets the most confident value the levels can give, asking the co
   with them.
 - When no level is confident about a label, the most confident suggestion any level made is
   kept, as unsure.
-- A label you set is never overwritten, and a confident suggestion stays when suggesting
-  again.
+- A label you set is never overwritten and is a fact for the row's others, whatever was
+  suggested for it; a confident suggestion stays when suggesting again.
 - On upload, statements' accounts are suggested first, then every row's labels.
 - Changing a statement's account suggests its rows' labels again, with the new account as
   context.
@@ -107,8 +107,10 @@ Job: every suggestion says which system made it, so models can be measured and c
   suggester.
 - A suggester identifies the exact system: the data a local method
   learned from, the remote model as the service reports it and the questions' version.
-- On commit, every suggestion for a committed row (its choice included), and every
-  statement's suggested account, is recorded with what was committed.
+- On commit, every level's answer for an added row's labels, shown or not, is recorded with
+  what was committed and whether a person or an agent chose it; for a row added in parts, with
+  each part's.
+- So are every row's suggested choice and every statement's suggested account.
 - That record stays when the transactions are later edited or undone.
 
 ## Review and commit
@@ -156,6 +158,9 @@ method can be named, and with remote AI configured it can include remote AI (bil
 most [`BACKTEST_REMOTE_MONTHS`](../server/crates/api/src/params.rs)). Outside the server,
 the [backtest example](../server/crates/suggest-local-ai/examples/backtest.rs) runs the same
 on a history file.
+
+**Labeled history:** what local AI learns from, with the bank's own texts and every recorded
+answer, can be downloaded to try methods on elsewhere.
 
 ## Remote AI
 

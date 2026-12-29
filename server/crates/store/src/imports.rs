@@ -1289,6 +1289,71 @@ pub async fn set_suggestions(
     Ok(())
 }
 
+/// An answer for a staged row's label that isn't its suggestion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnshownRow {
+    pub statement: i16,
+    pub position: i32,
+    pub label: String,
+    pub suggester_id: Uuid,
+    pub value: Option<Uuid>,
+    /// Per mille.
+    pub confidence: i16,
+}
+
+/// The answers not shown for an import's rows.
+pub async fn unshown(
+    db: impl PgExecutor<'_>,
+    import_id: Uuid,
+) -> Result<Vec<UnshownRow>, sqlx::Error> {
+    sqlx::query_as!(
+        UnshownRow,
+        "SELECT statement, position, label, suggester_id, value, confidence
+         FROM staged_unshown WHERE import_id = $1
+         ORDER BY statement, position, label, suggester_id",
+        import_id
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// Replaces the answers not shown for the rows of one statement with these.
+pub async fn set_unshown(
+    db: &mut sqlx::PgConnection,
+    import_id: Uuid,
+    statement: i16,
+    items: &[UnshownRow],
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM staged_unshown WHERE import_id = $1 AND statement = $2",
+        import_id,
+        statement
+    )
+    .execute(&mut *db)
+    .await?;
+    let positions: Vec<i32> = items.iter().map(|s| s.position).collect();
+    let labels: Vec<String> = items.iter().map(|s| s.label.clone()).collect();
+    let suggesters: Vec<Uuid> = items.iter().map(|s| s.suggester_id).collect();
+    let values: Vec<Option<Uuid>> = items.iter().map(|s| s.value).collect();
+    let confidences: Vec<i16> = items.iter().map(|s| s.confidence).collect();
+    sqlx::query!(
+        "INSERT INTO staged_unshown (import_id, statement, position, label, suggester_id, value,
+                                     confidence)
+         SELECT $1, $2, u.* FROM unnest($3::int4[], $4::text[], $5::uuid[], $6::uuid[],
+                                        $7::int2[]) AS u",
+        import_id,
+        statement,
+        &positions,
+        &labels,
+        &suggesters,
+        &values as &[Option<Uuid>],
+        &confidences,
+    )
+    .execute(&mut *db)
+    .await?;
+    Ok(())
+}
+
 /// Sets or clears a statement's suggested account.
 pub async fn set_account_suggestion(
     db: impl PgExecutor<'_>,
@@ -1324,6 +1389,12 @@ pub struct Outcome {
     pub transaction_id: Option<Uuid>,
     /// For a `decision`: what was suggested, and what was committed.
     pub decisions: Option<(String, String)>,
+    /// Whether it was the suggestion shown.
+    pub shown: bool,
+    /// `person` or `agent`, if one set what was committed.
+    pub chosen_by: Option<&'static str>,
+    /// For a row added in parts: what each was given.
+    pub parts: Option<Vec<Option<Uuid>>>,
 }
 
 pub async fn add_outcomes(db: impl PgExecutor<'_>, items: &[Outcome]) -> Result<(), sqlx::Error> {
@@ -1342,12 +1413,32 @@ pub async fn add_outcomes(db: impl PgExecutor<'_>, items: &[Outcome]) -> Result<
         .iter()
         .map(|o| o.decisions.as_ref().map(|d| d.1.clone()))
         .collect();
+    let shown: Vec<bool> = items.iter().map(|o| o.shown).collect();
+    let chosen_by: Vec<Option<String>> = items
+        .iter()
+        .map(|o| o.chosen_by.map(str::to_owned))
+        .collect();
+    let parts: Vec<Option<Value>> = items
+        .iter()
+        .map(|o| {
+            let id = |p: &Option<Uuid>| p.map_or(Value::Null, |p| Value::String(p.to_string()));
+            o.parts.as_ref().map(|p| p.iter().map(id).collect())
+        })
+        .collect();
     sqlx::query!(
         "INSERT INTO suggestion_outcome (id, suggester_id, label, suggested, confidence,
                                          committed, transaction_id, suggested_decision,
-                                         committed_decision)
-         SELECT * FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::uuid[], $5::int2[],
-                              $6::uuid[], $7::uuid[], $8::text[], $9::text[])",
+                                         committed_decision, shown, chosen_by, parts)
+         SELECT u.id, u.suggester, u.label, u.suggested, u.confidence, u.committed,
+                u.transaction, u.suggested_decision, u.committed_decision, u.shown, u.chosen_by,
+                CASE WHEN u.parts IS NOT NULL
+                     THEN ARRAY(SELECT p.part::uuid FROM jsonb_array_elements_text(u.parts)
+                                                         WITH ORDINALITY AS p(part, n)
+                                ORDER BY p.n) END
+         FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::uuid[], $5::int2[], $6::uuid[],
+                     $7::uuid[], $8::text[], $9::text[], $10::bool[], $11::text[], $12::jsonb[])
+              AS u(id, suggester, label, suggested, confidence, committed, transaction,
+                   suggested_decision, committed_decision, shown, chosen_by, parts)",
         &ids,
         &suggesters,
         &labels,
@@ -1357,6 +1448,9 @@ pub async fn add_outcomes(db: impl PgExecutor<'_>, items: &[Outcome]) -> Result<
         &transactions as &[Option<Uuid>],
         &suggested_decisions as &[Option<String>],
         &committed_decisions as &[Option<String>],
+        &shown,
+        &chosen_by as &[Option<String>],
+        &parts as &[Option<Value>],
     )
     .execute(db)
     .await?;

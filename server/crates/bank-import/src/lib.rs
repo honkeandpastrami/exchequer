@@ -91,6 +91,17 @@ pub enum Error {
     NoStatements,
 }
 
+/// A row's description, from its fields as kept in [`Row::raw`].
+#[must_use]
+pub fn description(raw: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
+    let found = if raw.contains_key("TRNTYPE") {
+        Some(ofx::description(raw))
+    } else {
+        csv::description(raw)
+    };
+    found.map(str::to_owned)
+}
+
 /// The file's format, from its first bytes.
 #[must_use]
 pub fn detect(bytes: &[u8]) -> Option<Format> {

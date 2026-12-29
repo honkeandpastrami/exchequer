@@ -1348,6 +1348,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/suggesters/labeled': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The labeled transactions local AI learns from, and every answer AI gave for
+		 *     a committed row, with what was committed. Your accounts' numbers are their
+		 *     last four only; the bank's texts are as the bank wrote them.
+		 */
+		get: operations['suggesters_labeled'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/tags': {
 		parameters: {
 			query?: never;
@@ -2430,6 +2451,113 @@ export interface components {
 			 */
 			value?: string | null;
 		};
+		/**
+		 * @description What local AI learns from, and how its and remote AI's answers turned out:
+		 *     to try other methods on, away from the server.
+		 */
+		Labeled: {
+			accounts: components['schemas']['LabeledAccount'][];
+			/** @description Oldest first. */
+			answers: components['schemas']['LabeledAnswer'][];
+			/**
+			 * Format: uuid
+			 * @description The built-in Cash, a counterparty.
+			 */
+			cash?: string | null;
+			categories: components['schemas']['Named'][];
+			counterparties: components['schemas']['Named'][];
+			/** @description By date. A transfer is there twice, once from each account. */
+			examples: components['schemas']['LabeledExample'][];
+			parties: components['schemas']['LabeledParty'][];
+			recurring: components['schemas']['LabeledRecurring'][];
+		};
+		LabeledAccount: {
+			archived: boolean;
+			/** Format: uuid */
+			id: string;
+			kind: string;
+			liquid: boolean;
+			name: string;
+			/** @description The last four of each number it's known by. */
+			numbers: string[];
+			/** Format: uuid */
+			owner: string;
+		};
+		LabeledAnswer: {
+			/** @description `person` or `agent`, if one set what was committed. */
+			chosen_by?: string | null;
+			/** Format: uuid */
+			committed?: string | null;
+			/**
+			 * Format: int32
+			 * @description Per mille.
+			 */
+			confidence: number;
+			label: string;
+			/** @description The suggester's level, name and version. */
+			level: string;
+			name: string;
+			/** @description For a row added in parts: what each was given. */
+			parts?: (string | null)[] | null;
+			/** @description Whether it was the suggestion shown. */
+			shown: boolean;
+			/** Format: uuid */
+			suggested?: string | null;
+			/** Format: uuid */
+			transaction: string;
+			version: string;
+		};
+		LabeledDue: {
+			date: string;
+			expected: string;
+			/**
+			 * Format: uuid
+			 * @description The transaction that paid it.
+			 */
+			paid_by?: string | null;
+		};
+		LabeledExample: {
+			/** Format: uuid */
+			account: string;
+			/** @description Signed: positive into the account. */
+			amount: string;
+			/** @description The bank's own text, if it came with a bank row. */
+			bank_description?: string | null;
+			/** @description The bank's fields that say what kind of transaction it is. */
+			bank_fields: Record<string, never>;
+			/** Format: uuid */
+			category?: string | null;
+			/** Format: uuid */
+			counterparty?: string | null;
+			date: string;
+			description: string;
+			/** Format: uuid */
+			purpose?: string | null;
+			/** Format: uuid */
+			recurring?: string | null;
+			/** Format: uuid */
+			transaction: string;
+			/**
+			 * Format: uuid
+			 * @description For a transfer: the other account.
+			 */
+			transfer_account?: string | null;
+		};
+		LabeledParty: {
+			/** Format: uuid */
+			id: string;
+			kind: string;
+			name: string;
+		};
+		LabeledRecurring: {
+			/** Format: uuid */
+			commodity: string;
+			dues: components['schemas']['LabeledDue'][];
+			/** Format: uuid */
+			id: string;
+			income: boolean;
+			name: string;
+		};
 		LastBackup: {
 			/** Format: date-time */
 			at: string;
@@ -2530,6 +2658,11 @@ export interface components {
 			rows?: components['schemas']['RowCount'][] | null;
 			/** Format: int64 */
 			version: number;
+		};
+		Named: {
+			/** Format: uuid */
+			id: string;
+			name: string;
 		};
 		NewAccount: {
 			archived?: boolean;
@@ -8526,6 +8659,26 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	suggesters_labeled: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Labeled'];
 				};
 			};
 		};
