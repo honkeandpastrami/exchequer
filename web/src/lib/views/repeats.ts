@@ -122,7 +122,7 @@ export function scheduleName({ rule, first_due }: { rule: string; first_due: str
 	const text = textOf(rule);
 	const [y, m, d] = first_due.split('-').map((x) => parseInt(x, 10));
 	const day = () => {
-		if (text === rule || / on | on$/.test(text)) return '';
+		if (text === rule || text.includes(' on ')) return '';
 		if (/^every (week|\d+ weeks)$/.test(text))
 			return ` on ${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}`;
 		if (/^every (year|\d+ years)$/.test(text)) return ` on ${MONTHS[m - 1]} ${d}`;
