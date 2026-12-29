@@ -40,7 +40,7 @@ pub struct BacktestParams {
     /// Last month, `YYYY-MM`; `from` if omitted (at most 24 months in all).
     #[param(value_type = Option<String>)]
     to: Option<Month>,
-    /// The local method to measure, as configured (`lexical-knn-v3`); the
+    /// The local method to measure, as configured (`ranked-v1`); the
     /// server's own if omitted.
     method: Option<String>,
     /// Also ask remote AI, as configured, about what the method leaves
@@ -284,7 +284,8 @@ async fn backtest(
     drop(db);
     let reports = tokio::task::spawn_blocking(move || {
         let build = |past: &suggest::History| -> Vec<Arc<dyn suggest::Suggester>> {
-            let local: Arc<dyn suggest::Suggester> = Arc::from(method.train(past));
+            let local: Arc<dyn suggest::Suggester> =
+                Arc::from(method.train(past, method.learn(past).as_ref()));
             let mut levels = vec![local.clone()];
             if let (Some(r), Some(c)) = (&remote, &catalog) {
                 levels.push(Arc::new(r.level(past, c, Some(local))));

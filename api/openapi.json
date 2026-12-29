@@ -6283,7 +6283,7 @@
           {
             "name": "method",
             "in": "query",
-            "description": "The local method to measure, as configured (`lexical-knn-v3`); the\nserver's own if omitted.",
+            "description": "The local method to measure, as configured (`ranked-v1`); the\nserver's own if omitted.",
             "required": false,
             "schema": {
               "type": "string"

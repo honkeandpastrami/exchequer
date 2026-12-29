@@ -90,9 +90,9 @@ async fn a_suggested_account_counts_only_when_confident(pool: PgPool) {
         .send()
         .await;
     let id = r.id();
-    let local = suggester(&pool, "local", "lexical-knn").await;
+    let local = suggester(&pool, "local", "ranked").await;
     // The same identity is the same suggester.
-    assert_eq!(suggester(&pool, "local", "lexical-knn").await, local);
+    assert_eq!(suggester(&pool, "local", "ranked").await, local);
 
     let suggest = |confidence: i16| {
         let pool = pool.clone();
@@ -532,7 +532,7 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
             &json!(h.alex_credit),
             &json!(true),
             &json!(true),
-            &json!("lexical-knn"),
+            &json!("ranked"),
             &json!("unconfirmed")
         ),
         "{s}"
@@ -558,7 +558,7 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
     let local = &all[0]["suggestions"][0]["suggester"];
     assert_eq!(
         (&local["kind"], &local["version"]),
-        (&json!("local"), &json!("3"))
+        (&json!("local"), &json!("1"))
     );
     assert!(local["details"]["snapshot"].is_string(), "{local}");
     // A stranger: nothing confident, so it isn't ready.
@@ -626,7 +626,7 @@ async fn a_backtest_measures_local_ai_on_past_months(pool: PgPool) {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert_eq!(r.body["method"], json!("lexical-knn-v3"));
+    assert_eq!(r.body["method"], json!("ranked-v1"));
     let october = &r.body["months"][1];
     assert_eq!(
         (&october["month"], &october["trained_on"]),
@@ -878,7 +878,7 @@ async fn confirmed_rows_make_an_import_ready_until_they_change(pool: PgPool) {
 /// Two levels' answers, stored as if they had been given: remote AI's shown,
 /// local AI's not.
 async fn answers(pool: &PgPool, id: &str, position: i32, shown: &str, unshown: &str) {
-    let local = suggester(pool, "local", "lexical-knn").await;
+    let local = suggester(pool, "local", "ranked").await;
     let remote = suggester(pool, "remote", "decision-model").await;
     let mut db = pool.acquire().await.unwrap();
     let id = uuid(id);
@@ -1036,4 +1036,119 @@ async fn a_correction_beats_a_confident_suggestion_for_the_rest(pool: PgPool) {
         .map(|s| &s["label"])
         .collect();
     assert_eq!(labels, ["category", "counterparty", "purpose"], "{row}");
+}
+
+/// Learns how many examples there are, and suggests nothing.
+struct Counts;
+
+struct Silent(suggest::Identity);
+
+impl suggest::Method for Counts {
+    fn name(&self) -> &'static str {
+        "counts"
+    }
+
+    fn version(&self) -> &'static str {
+        "1"
+    }
+
+    fn learn(&self, history: &suggest::History) -> Option<Value> {
+        Some(json!(history.examples.len()))
+    }
+
+    fn train(&self, _: &suggest::History, learned: Option<&Value>) -> Box<dyn suggest::Suggester> {
+        Box::new(Silent(suggest::Identity {
+            kind: suggest::Kind::Local,
+            name: "counts".to_owned(),
+            version: "1".to_owned(),
+            details: json!({ "learned": learned }),
+        }))
+    }
+}
+
+impl suggest::Suggester for Silent {
+    fn identity(&self) -> &suggest::Identity {
+        &self.0
+    }
+
+    /// Unsure of everything, so that it's recorded.
+    fn labels(&self, rows: &[suggest::Row]) -> Vec<suggest::Proposal> {
+        rows.iter()
+            .map(|_| suggest::Proposal {
+                counterparty: Some(suggest::Guess {
+                    value: suggest::Value::None,
+                    confidence: 1,
+                    reason: "a test".to_owned(),
+                }),
+                ..suggest::Proposal::default()
+            })
+            .collect()
+    }
+
+    fn account(&self, _: &suggest::Statement) -> Option<suggest::Guess<Uuid>> {
+        None
+    }
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn local_ai_learns_after_a_commit(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let ai = api::Suggestions::new(Some(&Counts));
+    let upload = async |csv: &'static str| {
+        let r = call(
+            &pool,
+            "POST",
+            format!("/api/v1/staging/files?account_id={}", h.alex_checking),
+        )
+        .token(&h.t)
+        .suggestions(ai.clone())
+        .bytes(csv.as_bytes().to_vec())
+        .send()
+        .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        r.id()
+    };
+    let id = upload(CSV).await;
+    for position in [0, 1] {
+        patch(
+            &pool,
+            &h,
+            format!("/api/v1/staging/{id}/rows/0/{position}"),
+            json!({ "counterparty_id": h.store, "category_id": h.shopping, "purpose_id": h.household }),
+        )
+        .await;
+    }
+    let etag = read(&pool, &h, &id).await.etag();
+    let r = call(&pool, "POST", format!("/api/v1/staging/{id}/commit"))
+        .token(&h.t)
+        .if_match(&etag)
+        .suggestions(ai.clone())
+        .send()
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // In the background: wait for it.
+    let mut learned = None;
+    for _ in 0..100 {
+        learned =
+            sqlx::query_scalar::<_, Value>("SELECT model FROM learned WHERE method = 'counts-v1'")
+                .fetch_optional(&pool)
+                .await
+                .unwrap();
+        if learned.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(learned, Some(json!(2)));
+
+    // The next file's suggestions come from it.
+    upload("Date,Description,Amount\n03/09/2026,COFFEE,-4.75\n").await;
+    let from_it: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM suggester WHERE name = 'counts' AND details = '{\"learned\": 2}'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(from_it, 1);
 }

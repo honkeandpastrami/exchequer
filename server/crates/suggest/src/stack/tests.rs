@@ -69,6 +69,7 @@ fn row(facts: Facts) -> Row {
         date: date!(2026 - 03 - 01),
         amount: Decimal::ONE,
         description: "COFFEE".into(),
+        bank: None,
         raw: serde_json::Value::Null,
         facts,
         transfer_candidates: Vec::new(),

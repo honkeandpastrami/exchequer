@@ -22,6 +22,7 @@ const UNAUDITED: &[&str] = &[
     "auth_ceremony",
     "device_sign_in",
     "invite",
+    "learned",
     "token_session",
 ];
 

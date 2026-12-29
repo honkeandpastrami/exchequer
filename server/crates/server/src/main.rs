@@ -272,6 +272,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         undo_days: config.undo_days,
         backups: backups.clone(),
     };
+    let suggestions = state.suggestions.clone();
     let app = match &config.web_dir {
         Some(dir) => api::app_with_web(state, dir),
         None => api::app(state),
@@ -290,6 +291,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         upgrade.finish().await;
         tracing::info!(schema = store::schema_version(), "database ready");
         ready.open(app);
+        suggestions.learn(pool.clone());
         tokio::spawn(backups.run(pool));
     });
     // The peer's address is a session's when no reverse proxy forwards one.

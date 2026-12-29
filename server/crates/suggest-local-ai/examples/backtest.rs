@@ -10,11 +10,8 @@
 //! With `BACKTEST_DUMP=out.json`, each row's guesses are written too, for
 //! looking into what the method gets wrong.
 //!
-//! The file: `{"accounts": [{"id", "kind", "owner", "liquid", "archived"}],
-//! "examples": [{"transaction", "account", "date", "amount", "description",
-//! "counterparty", "transfer_account", "category", "purpose"}]}`, IDs as UUID
-//! strings, the amount a signed decimal string, labels `null` for none; a
-//! transfer has `transfer_account` (the other side) and no counterparty.
+//! The file is the one Setup, AI downloads (`GET /suggesters/labeled`).
+//! A file without `recurring` or `bank_description` works too.
 #![allow(
     clippy::float_arithmetic,
     clippy::disallowed_types,
@@ -27,7 +24,7 @@ use std::time::Instant;
 use rust_decimal::Decimal;
 use serde_json::Value;
 use suggest::backtest::{BINS, Score};
-use suggest::{Account, Example, History, Label, Labels};
+use suggest::{Account, DueDate, Example, History, Label, Labels, Recurring};
 use time::{Date, Month};
 use uuid::Uuid;
 
@@ -129,16 +126,46 @@ fn main() {
                     .parse::<Decimal>()
                     .expect("a decimal"),
                 description: e["description"].as_str().unwrap_or_default().to_owned(),
+                bank: e["bank_description"].as_str().map(str::to_owned),
                 labels: Labels {
                     counterparty: uuid(&e["transfer_account"])
                         .map_or_else(|| uuid(&e["counterparty"]).into(), suggest::Value::Account),
                     category: uuid(&e["category"]).into(),
                     purpose: uuid(&e["purpose"]).into(),
-                    recurring: suggest::Value::None,
+                    recurring: uuid(&e["recurring"]).into(),
                 },
             })
             .collect(),
-        recurring: Vec::new(),
+        recurring: file["recurring"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| Recurring {
+                id: uuid(&r["id"]).expect("an ID"),
+                income: r["income"].as_bool().expect("income or not"),
+                commodity: uuid(&r["commodity"]).expect("a commodity"),
+                dues: r["dues"]
+                    .as_array()
+                    .expect("due dates")
+                    .iter()
+                    .map(|d| DueDate {
+                        date: date(d["date"].as_str().expect("a date")),
+                        expected: d["expected"]
+                            .as_str()
+                            .expect("an amount")
+                            .parse()
+                            .expect("a decimal"),
+                        paid_by: uuid(&d["paid_by"]),
+                    })
+                    .collect(),
+            })
+            .collect(),
+        names: file["counterparties"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| Some((uuid(&c["id"])?, c["name"].as_str()?.to_owned())))
+            .collect(),
     };
     println!("# {}: {} examples\n", method.id(), history.examples.len());
     let (mut month, last) = (date(from), date(to));
@@ -165,6 +192,7 @@ fn main() {
             r.labels[&Label::Counterparty].clone(),
             r.labels[&Label::Category].clone(),
             r.labels[&Label::Purpose].clone(),
+            r.labels[&Label::Recurring].clone(),
             r.accounts.clone(),
         ];
         for (t, s) in totals.iter_mut().zip(&month_scores) {
@@ -183,7 +211,7 @@ fn main() {
     }
     println!("## Calibration (all labels)\n\n| confidence | guesses | right |\n|---|--:|--:|");
     for b in 0..BINS {
-        let (g, r) = totals[..3]
+        let (g, r) = totals[..4]
             .iter()
             .fold((0, 0), |(g, r), s| (g + s.bins[b].0, r + s.bins[b].1));
         println!(
@@ -198,7 +226,10 @@ fn main() {
 /// Each transaction in `[start, end)` with the method's guesses, trained on
 /// what came before.
 fn guesses(method: &dyn suggest::Method, history: &History, start: Date, end: Date) -> Vec<Value> {
-    let s = method.train(&history.before(start));
+    let s = {
+        let past = history.before(start);
+        method.train(&past, method.learn(&past).as_ref())
+    };
     let accounts = &history.accounts;
     let tests: Vec<&Example> = history
         .examples
@@ -212,6 +243,7 @@ fn guesses(method: &dyn suggest::Method, history: &History, start: Date, end: Da
             date: e.date,
             amount: e.amount,
             description: e.description.clone(),
+            bank: e.bank.clone(),
             raw: Value::Null,
             facts: suggest::Facts::default(),
             transfer_candidates: history.transfer_candidates(e),

@@ -204,7 +204,7 @@ fn scores() -> BTreeMap<Label, Score> {
 #[must_use]
 pub fn run(method: &dyn Method, history: &History, start: Date, end: Date) -> Report {
     run_stack(
-        &|past: &History| vec![Arc::from(method.train(past))],
+        &|past: &History| vec![Arc::from(method.train(past, method.learn(past).as_ref()))],
         history,
         start,
         end,
@@ -235,6 +235,7 @@ pub fn run_stack(
             date: e.date,
             amount: e.amount,
             description: e.description.clone(),
+            bank: e.bank.clone(),
             raw: serde_json::Value::Null,
             facts: Facts::default(),
             // As if each period's rows were staged together.

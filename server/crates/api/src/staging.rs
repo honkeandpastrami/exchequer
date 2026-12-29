@@ -3503,6 +3503,7 @@ async fn commit(
     tx.commit().await?;
     if committed.is_some() {
         state.backups.ask(Reason::Import);
+        state.suggestions.learn(state.pool.clone());
     }
     committed.map(axum::Json).ok_or_else(|| {
         Problem::conflict("the ledger changed since the set was checked: review it again")
@@ -4047,6 +4048,9 @@ async fn commit_ready(
                 results.push(outcome(None, Some(p.detail.unwrap_or(p.title))));
             }
         }
+    }
+    if results.iter().any(|r| r.committed.is_some()) {
+        state.suggestions.learn(state.pool.clone());
     }
     Ok(axum::Json(ReadyCommitted { results }))
 }

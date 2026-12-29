@@ -193,7 +193,7 @@ async fn a_backtest_can_ask_remote_ai_too(pool: PgPool) {
     assert_eq!(
         levels,
         [
-            (&json!("local"), &json!("lexical-knn")),
+            (&json!("local"), &json!("ranked")),
             (&json!("remote"), &json!("decision-model"))
         ]
     );

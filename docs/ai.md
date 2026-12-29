@@ -138,7 +138,15 @@ Job: suggest from the ledger's own past, with a confidence that means what it sa
 - Local AI learns from every transaction with one split between one of your accounts and
   the outside, and every one-split transfer between two of yours, from each side;
   adjustments are left out.
-- It's trained on the ledger as it is when needed, and kept until the ledger changes.
+- For each label, it finds the values past transactions like the row had, and gives the one
+  a ranker says is most likely right; of a new text, a counterparty it names is one of them.
+- A row and past transactions are compared by the bank's own text, where there is one.
+- What it finds comes from the ledger as it is.
+- The ranker is trained on the ledger's own past, on the right and the wrong values alike,
+  in the background when the server starts and after each commit; the one before is used
+  until it's done.
+- A label with fewer than [`LEAST_ROWS`](../server/crates/suggest-local-ai/src/params.rs)
+  past transactions, or no ranker yet, gets what most similar past transactions have.
 - The server runs one method, chosen by `EXCHEQUER_LOCAL_AI` (the newest by default,
   [`config.rs`](../server/crates/server/src/config.rs)), or none (`off`).
 - A method's suggestions name it and its version, so methods can be compared on what was

@@ -17,11 +17,12 @@ pub mod calibrate;
 pub mod lexical;
 pub mod normalize;
 pub mod params;
+pub mod ranked;
 
 use suggest::Method;
 
 /// Every local method, the default first.
-pub static METHODS: [&dyn Method; 1] = [&lexical::LexicalKnn];
+pub static METHODS: [&dyn Method; 2] = [&ranked::Ranked, &lexical::LexicalKnn];
 
 /// The method configuration names `id` (`<name>-v<version>`).
 #[must_use]

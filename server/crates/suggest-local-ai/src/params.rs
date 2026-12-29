@@ -1,4 +1,4 @@
-//! Local AI's parameters: `lexical-knn-v3`'s neighbors, how
+//! Local AI's parameters: `lexical-knn-v4`'s neighbors, how
 //! their circumstances weigh, and its calibration. Changing one changes
 //! what the method suggests: it's then a new version of it.
 
@@ -38,3 +38,33 @@ pub const CALIBRATION_STATEMENT_ROWS: usize = 20;
 /// Without calibration data, a score's confidence is the score times this,
 /// per mille: well below confident.
 pub const UNCALIBRATED: f32 = 500.0;
+
+/// `ranked-v1`'s: what its retriever finds, and how its trees are trained.
+pub mod ranked {
+    /// Past transactions found by their text, and how alike they are at least.
+    pub const NEAR: usize = 60;
+    pub const NEAR_SIMILARITY: f32 = 0.15;
+    /// Found by exactly the same text, and by the same amount.
+    pub const SAME_TEXT: usize = 20;
+    pub const SAME_AMOUNT: usize = 10;
+    /// The latest of the likely counterparty's.
+    pub const THEIRS: usize = 40;
+    /// A counterparty's name shorter than this isn't looked for in texts.
+    pub const NAME: usize = 4;
+    /// Values offered to the ranker for a label.
+    pub const CANDIDATES: usize = 20;
+
+    /// The latest transactions the ranker learns from, and the fewest.
+    pub const TRAINING_ROWS: usize = 3000;
+    pub const LEAST_ROWS: usize = 200;
+    pub const TREES: usize = 100;
+    pub const DEPTH: usize = 5;
+    pub const LEARNING_RATE: f32 = 0.1;
+    pub const LEAF_WEIGHT: f32 = 2.0;
+
+    /// What's known of a candidate, and where among it its part of the vote
+    /// and how far that's ahead are.
+    pub const FEATURES: usize = 27;
+    pub const VOTE: usize = 2;
+    pub const AHEAD: usize = 4;
+}

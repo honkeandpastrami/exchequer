@@ -4,10 +4,10 @@
 //! the ledger changes, then remote AI if configured, shown the local
 //! method's evidence.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgPool};
 use store::imports::{AccountSuggestion, RowRow, StatementRow, SuggestionRow, UnshownRow};
 use suggest::{
     Candidate, Due, Facts, History, Label, Method, Row, Statement, StatementKind, Suggester, Value,
@@ -27,6 +27,8 @@ pub struct Suggestions {
     local: Option<&'static dyn Method>,
     /// The local method trained on a snapshot of the history.
     trained: Arc<Mutex<Trained>>,
+    /// Held while the local method learns: once at a time.
+    learning: Arc<tokio::sync::Mutex<()>>,
     remote: Option<Arc<suggest_remote_ai::Remote>>,
 }
 
@@ -44,6 +46,7 @@ impl Suggestions {
         Self {
             local,
             trained: Arc::default(),
+            learning: Arc::default(),
             remote: None,
         }
     }
@@ -71,24 +74,35 @@ impl Suggestions {
             return Ok(None);
         }
         let history = Arc::new(history(db).await?);
-        self.train(&history).await
+        self.train(db, &history).await
     }
 
-    async fn train(&self, history: &Arc<History>) -> Result<Option<Arc<dyn Suggester>>, Problem> {
+    async fn train(
+        &self,
+        db: &mut PgConnection,
+        history: &Arc<History>,
+    ) -> Result<Option<Arc<dyn Suggester>>, Problem> {
         let Some(method) = self.local else {
             return Ok(None);
         };
+        let from = store::learned::snapshot(&mut *db, &method.id()).await?;
+        let key = format!(
+            "{}/{}/{}",
+            method.id(),
+            history.snapshot(),
+            from.unwrap_or_default()
+        );
+        if let Ok(t) = self.trained.lock()
+            && let Some((k, m)) = t.as_ref()
+            && *k == key
+        {
+            return Ok(Some(m.clone()));
+        }
+        let learned = store::learned::model(db, &method.id()).await?;
         let trained = self.trained.clone();
         let history = history.clone();
         tokio::task::spawn_blocking(move || {
-            let key = format!("{}/{}", method.id(), history.snapshot());
-            if let Ok(t) = trained.lock()
-                && let Some((k, m)) = t.as_ref()
-                && *k == key
-            {
-                return m.clone();
-            }
-            let m: Arc<dyn Suggester> = Arc::from(method.train(&history));
+            let m: Arc<dyn Suggester> = Arc::from(method.train(&history, learned.as_ref()));
             if let Ok(mut t) = trained.lock() {
                 *t = Some((key, m.clone()));
             }
@@ -97,6 +111,43 @@ impl Suggestions {
         .await
         .map(Some)
         .map_err(|_| Problem::internal())
+    }
+
+    /// Has the local method learn from the ledger as it is now, in the
+    /// background; what it learned before is used until then.
+    pub fn learn(&self, pool: PgPool) {
+        let this = self.clone();
+        tokio::spawn(async move {
+            let _one = this.learning.lock().await;
+            if let Err(e) = this.learned(&pool).await {
+                tracing::error!(error = e.title, "local AI couldn't learn from the ledger");
+            }
+        });
+    }
+
+    async fn learned(&self, pool: &PgPool) -> Result<(), Problem> {
+        let Some(method) = self.local else {
+            return Ok(());
+        };
+        let history = {
+            let mut db = pool.acquire().await?;
+            let history = history(&mut db).await?;
+            let from = store::learned::snapshot(&mut *db, &method.id()).await?;
+            if from.is_some_and(|s| s == history.snapshot()) {
+                return Ok(());
+            }
+            history
+        };
+        let started = std::time::Instant::now();
+        let (snapshot, model) =
+            tokio::task::spawn_blocking(move || (history.snapshot(), method.learn(&history)))
+                .await
+                .map_err(|_| Problem::internal())?;
+        if let Some(model) = model {
+            store::learned::save(pool, &method.id(), &snapshot, &model).await?;
+            tracing::info!(method = method.id(), took = ?started.elapsed(), "local AI learned");
+        }
+        Ok(())
     }
 
     /// The levels, in order, trained on the ledger as it is now.
@@ -109,7 +160,7 @@ impl Suggestions {
             return Ok(levels);
         }
         let history = Arc::new(history(db).await?);
-        let local = self.train(&history).await?;
+        let local = self.train(db, &history).await?;
         levels.extend(local.clone());
         if let Some(r) = self.remote.clone() {
             let catalog = catalog(db).await?;
@@ -140,6 +191,14 @@ pub(crate) async fn accounts(db: &mut PgConnection) -> Result<Vec<suggest::Accou
 /// The ledger's labeled history (store::history).
 pub(crate) async fn history(db: &mut PgConnection) -> Result<History, Problem> {
     let accounts = accounts(db).await?;
+    let mut bank: HashMap<(Uuid, Uuid), String> = store::history::bank_rows(&mut *db)
+        .await?
+        .into_iter()
+        .filter_map(|r| {
+            let text = r.raw.as_object().and_then(bank_import::description)?;
+            Some(((r.transaction_id, r.account_id), text))
+        })
+        .collect();
     let examples = store::history::examples(&mut *db)
         .await?
         .into_iter()
@@ -148,6 +207,7 @@ pub(crate) async fn history(db: &mut PgConnection) -> Result<History, Problem> {
             account: e.account_id,
             date: e.date,
             amount: e.amount,
+            bank: bank.remove(&(e.transaction_id, e.account_id)),
             description: e.description,
             labels: suggest::Labels {
                 counterparty: e
@@ -163,6 +223,7 @@ pub(crate) async fn history(db: &mut PgConnection) -> Result<History, Problem> {
         accounts,
         examples,
         recurring: crate::recurring::due_dates(db).await?,
+        names: store::history::counterparties(&mut *db).await?,
     })
 }
 
@@ -230,6 +291,7 @@ fn row(
         date: r.date,
         amount: r.amount,
         description: r.description.clone(),
+        bank: r.raw.as_object().and_then(bank_import::description),
         raw: r.raw.clone(),
         facts: facts(r),
         transfer_candidates,

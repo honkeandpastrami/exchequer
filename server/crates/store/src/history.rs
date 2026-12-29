@@ -163,6 +163,18 @@ pub struct CatalogAccount {
     pub numbers: Vec<ledger::AccountNumber>,
 }
 
+/// Counterparties' names, but the built-in ones'.
+pub async fn counterparties(db: impl PgExecutor<'_>) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
+    Ok(
+        sqlx::query!("SELECT id, name FROM counterparty WHERE system IS NULL ORDER BY name")
+            .fetch_all(db)
+            .await?
+            .into_iter()
+            .map(|r| (r.id, r.name))
+            .collect(),
+    )
+}
+
 pub async fn catalog(db: &mut sqlx::PgConnection) -> Result<Catalog, sqlx::Error> {
     let numbers = sqlx::query!("SELECT account_id, number FROM account_number ORDER BY number")
         .fetch_all(&mut *db)
@@ -186,13 +198,7 @@ pub async fn catalog(db: &mut sqlx::PgConnection) -> Result<Catalog, sqlx::Error
         archived: a.archived,
     })
     .collect();
-    let counterparties =
-        sqlx::query!("SELECT id, name FROM counterparty WHERE system IS NULL ORDER BY name")
-            .fetch_all(&mut *db)
-            .await?
-            .into_iter()
-            .map(|r| (r.id, r.name))
-            .collect();
+    let counterparties = counterparties(&mut *db).await?;
     let cash = super::counterparties::cash(&mut *db).await?;
     let categories = sqlx::query!("SELECT id, name FROM category ORDER BY name")
         .fetch_all(&mut *db)

@@ -234,7 +234,18 @@ pub struct Example {
     /// Signed, as the account's statement shows it: positive into it.
     pub amount: Decimal,
     pub description: String,
+    /// The bank's own text, if it came with a bank row: the description may
+    /// have been edited, and a transfer's is one side's.
+    pub bank: Option<String>,
     pub labels: Labels,
+}
+
+impl Example {
+    /// What a bank row is compared with.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        self.bank.as_deref().unwrap_or(&self.description)
+    }
 }
 
 /// What a local method learns from.
@@ -243,6 +254,8 @@ pub struct History {
     pub accounts: Vec<Account>,
     pub examples: Vec<Example>,
     pub recurring: Vec<Recurring>,
+    /// Counterparties' names.
+    pub names: Vec<(Uuid, String)>,
 }
 
 /// A recurring expense or income, and when it's due.
@@ -324,6 +337,7 @@ impl History {
                 .cloned()
                 .collect(),
             recurring: self.recurring.clone(),
+            names: self.names.clone(),
         }
     }
 
@@ -354,7 +368,7 @@ impl History {
                 e.account,
                 e.date,
                 e.amount.normalize(),
-                e.description,
+                e.text(),
                 id(e.labels.counterparty),
                 id(e.labels.category),
                 id(e.labels.purpose),
@@ -366,6 +380,11 @@ impl History {
             for d in &r.dues {
                 h.update(format!("d|{}|{}\n", d.date, d.expected.normalize()));
             }
+        }
+        let mut names: Vec<&(Uuid, String)> = self.names.iter().collect();
+        names.sort();
+        for (id, name) in names {
+            h.update(format!("n|{id}|{name}\n"));
         }
         h.finalize()
             .iter()
@@ -439,6 +458,8 @@ pub struct Row {
     /// Signed: positive into the account.
     pub amount: Decimal,
     pub description: String,
+    /// The bank's own text, if it came from a bank file.
+    pub bank: Option<String>,
     /// What the bank file said about it, field by field (a JSON object), if
     /// it came from one.
     pub raw: serde_json::Value,
@@ -450,6 +471,14 @@ pub struct Row {
     /// The existing transaction it duplicates, if any: never evidence for
     /// it, or every suggestion would echo the transaction it may replace.
     pub duplicates: Option<Uuid>,
+}
+
+impl Row {
+    /// What's compared with past transactions' [`Example::text`].
+    #[must_use]
+    pub fn text(&self) -> &str {
+        self.bank.as_deref().unwrap_or(&self.description)
+    }
 }
 
 /// What kind of account a bank file says a statement is for.
@@ -543,7 +572,16 @@ pub trait Method: Send + Sync {
     fn name(&self) -> &'static str;
     /// Changes whenever what it suggests from the same history may change.
     fn version(&self) -> &'static str;
-    fn train(&self, history: &History) -> Box<dyn Suggester>;
+    /// What takes long to learn from the history, and holds for a while as
+    /// it grows: learned now and then, stored, and given to [`Self::train`].
+    /// None if there's nothing of the kind, or too little history.
+    fn learn(&self, _history: &History) -> Option<serde_json::Value> {
+        None
+    }
+
+    /// Quick: done whenever the history changes. `learned`: from it or an
+    /// earlier one, if there is any yet.
+    fn train(&self, history: &History, learned: Option<&serde_json::Value>) -> Box<dyn Suggester>;
 
     /// How configuration names it: `<name>-v<version>`.
     fn id(&self) -> String {

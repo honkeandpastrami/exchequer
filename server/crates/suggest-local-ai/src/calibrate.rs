@@ -12,7 +12,7 @@
 pub struct Curve {
     /// `(lowest score, confidence per mille)`, by score, confidence
     /// nondecreasing.
-    steps: Vec<(f32, u16)>,
+    pub(crate) steps: Vec<(f32, u16)>,
 }
 
 impl Curve {

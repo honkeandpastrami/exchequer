@@ -531,6 +531,7 @@ fn as_row(
             -amount
         },
         description: description.to_owned(),
+        bank: None,
         raw: serde_json::Value::Null,
         facts,
         transfer_candidates: Vec::new(),

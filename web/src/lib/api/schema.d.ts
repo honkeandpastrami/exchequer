@@ -8627,7 +8627,7 @@ export interface operations {
 				/** @description Last month, `YYYY-MM`; `from` if omitted (at most 24 months in all). */
 				to?: string;
 				/**
-				 * @description The local method to measure, as configured (`lexical-knn-v3`); the
+				 * @description The local method to measure, as configured (`ranked-v1`); the
 				 *     server's own if omitted.
 				 */
 				method?: string;
