@@ -32,27 +32,32 @@ expect() {
     [ "$got" = "$1" ] || { echo "expected $1, got $got"; exit 1; }
 }
 
-merge && git tag -a v0.27.0 -m v0.27.0
-expect 0.27.0                  # already tagged: the same version again
+merge && git tag -a v7.0.0 -m v7.0.0
+expect 7.0.0                   # already tagged: the same version again
+merge release:patch
+expect 7.1                     # two numbers, also after a tag with three
+git tag -a v7.1 -m v7.1
+expect 7.1
+merge release:patch
+expect 7.2
 merge
-expect 0.28.0                  # no label: minor
+expect 8.0                     # no label: major, the largest bump since the last release
 merge release:patch
-expect 0.28.0                  # the largest bump since the last release
-git tag -a v0.28.0 -m v0.28.0
-merge release:patch
-expect 0.28.1
+expect 8.0
+git tag -a v8.0 -m v8.0
 merge release:major release:patch
-expect 1.0.0
-git tag -a v1.0.0 -m v1.0.0
+expect 9.0                     # release:major beats release:patch
+git tag -a v9.0 -m v9.0
 author='dependabot[bot]' merge release:major dependencies
-expect 1.0.1                   # dependabot: always a patch, whatever its labels
-author='dependabot[bot]' merge release:minor
-expect 1.0.1
+expect 9.1                     # dependabot: always a patch, whatever its labels
 author='dependabot[bot]' merge
-expect 1.0.1
+expect 9.1
 merge
-expect 1.1.0                   # anyone else's pull request still counts
-git tag -a v1.1.0 -m v1.1.0
-merge release:minor release:patch
-expect 1.2.0                   # release:minor beats release:patch
+expect 10.0                    # anyone else's pull request still counts
+git tag -a v10.0 -m v10.0
+for n in 1 2 3 4 5 6 7 8 9 10; do
+    merge release:patch
+    expect "10.$n"
+    git tag -a "v10.$n" -m "v10.$n"
+done
 echo "release-version: ok"

@@ -22,10 +22,15 @@ release 0.1.0                  # before there was a database
 release 0.9.0 0008_first
 release 0.10.0                 # after 0.9.0, though not alphabetically
 release 1.0.0 0009_second
-touch server/migrations/0010_unreleased.sql
+release 1.1                    # two numbers, after three
+release 2.0 0010_third
+release 2.9
+release 2.10
+touch server/migrations/0011_unreleased.sql
 git add -A && git commit -q -m unreleased
 git tag -a other -m other
-want='9 1.0.0 1.0.0
+want='10 2.0 2.10
+9 1.0.0 1.1
 8 0.9.0 0.10.0'
 got=$(deploy/versions)
 [ "$got" = "$want" ] || { echo "expected:"; echo "$want"; echo "got:"; echo "$got"; exit 1; }

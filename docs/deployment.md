@@ -4,7 +4,7 @@ How a change gets from a branch to the running server. Installing a deployment f
 time is in [`deploy/README.md`](../deploy/README.md).
 
 ```
-branch ─▶ pull request ─▶ checks ─▶ merge to main ─▶ release vX.Y.Z ─▶ podman auto-update
+branch ─▶ pull request ─▶ checks ─▶ merge to main ─▶ release vX.Y ─▶ podman auto-update
 ```
 
 ## Pull requests
@@ -44,20 +44,19 @@ check the repository rule requires, so a pull request merges only when all of th
 
 ## Versions
 
-- **One version for everything** (server, web app, backup manager), and it lives only in git tags `vX.Y.Z`. Nothing in the repository holds it: builds read it from git
+- **One version for everything** (server, web app, backup manager), and it lives only in git tags `vX.Y`. Nothing in the repository holds it: builds read it from git
   (`deploy/version`), so a release never edits a file.
-- On a release tag a build reports `X.Y.Z`; anywhere else, `X.Y.Z-dev.N+g<commit>` (N
+- On a release tag a build reports `X.Y`; anywhere else, `X.Y-dev.N+g<commit>` (N
   commits after the last release), plus `.dirty` with uncommitted changes. `just version`
   shows it, and `/version` reports the running server's, with its schema version.
 - **The pull request's labels pick the bump:**
 
-  | Label | Bump | Example |
+  | Label | For | Example |
   |---|---|---|
-  | `release:major` | major | 0.27.0 → 1.0.0 |
-  | `release:minor` or none | minor | 0.27.0 → 0.28.0 |
-  | `release:patch` | patch | 0.27.0 → 0.27.1 |
+  | `release:major` or none | a new feature, or a change to how the app, the API or the MCP tools are meant to work | 8.1 → 9.0 |
+  | `release:patch` | anything else: internal changes, CI, docs, and fixes that restore the intended behavior | 8.1 → 8.2 |
 
-  The largest bump wins on one pull request. Dependabot's pull requests are always a
+  With both, it's a major. Dependabot's pull requests are always a
   patch, whatever their labels. Labels are read when the release runs, so they can be
   changed up to the merge.
 
@@ -69,12 +68,12 @@ check the repository rule requires, so a pull request merges only when all of th
    once by the largest bump among the pull requests merged since. Usually that's one pull
    request; if several merged while a release was running, the next release covers them
    all.
-2. **Tag the merge commit** `vX.Y.Z`, locally.
+2. **Tag the merge commit** `vX.Y`, locally.
 3. **Stamp** the server image (the web app's static build inside it) and the backup
    manager's, which the merge queue built from the merge commit, with the version and the
    table of `deploy/versions`, building them only if the queue has none, and **smoke-test** both (`deploy/tests/image-smoke.sh`).
 4. **Push the tag,** then **publish** both images to GitHub's container registry as
-   `X.Y.Z`, `X.Y` and `latest`, and create the **GitHub Release** `vX.Y.Z` with notes
+   `X.Y`, `X` and `latest`, and create the **GitHub Release** `vX.Y` with notes
    generated from the merged pull requests.
 
 The tag is pushed only after everything is built and tested, so a failed release leaves
@@ -103,7 +102,7 @@ The server runs the newest release; nothing is built on it.
 - **Check it** after an update: `curl -s http://127.0.0.1:7438/version` names the release
   and the schema version, and `journalctl --user -u exchequer-server` has the startup.
 - **Going back.** Set the quadlet's `Image=` to the release's version tag
-  (`…/exchequer-server:0.27.0`) and restart. Each database version works with a range of
+  (`…/exchequer-server:8.1`) and restart. Each database version works with a range of
   releases: `deploy/versions` lists them, from the git tags. Going back to an earlier range
   also means restoring a backup from it (`deploy/restore`,
   [`deploy/README.md`](../deploy/README.md#restore)); backup file names have both versions.

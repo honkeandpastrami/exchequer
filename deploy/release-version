@@ -3,49 +3,40 @@
 #
 #   deploy/release-version
 #
-# HEAD already tagged vX.Y.Z (a release run again): X.Y.Z. Otherwise the last
-# release's version, bumped once by the largest bump among the pull requests
-# merged since, from each one's labels: `release:major`, `release:minor`,
-# `release:patch` or, with none of them, minor.
+# HEAD already tagged vX.Y (a release run again): X.Y. Otherwise the last
+# release's version, bumped once: a patch (X.Y+1) if every pull request merged
+# since is one, else a major (X+1.0). `release:patch` makes a pull request a
+# patch, unless it has `release:major` too.
 # Dependabot's pull requests are always a patch, whatever their labels: a
-# dependency bump isn't a feature or a breaking change of ours.
+# dependency bump isn't a feature or an API change of ours.
 # Reads the labels with `gh`, so it needs GH_TOKEN and GITHUB_REPOSITORY.
 
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-tag=$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1)
+tag=$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*' | sort -V | tail -n 1)
 if [ -n "$tag" ]; then
     echo "${tag#v}"
     exit 0
 fi
 
-last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD)
-IFS=. read -r major minor patch <<< "${last#v}"
+last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*' HEAD)
+# Tags up to v7 can have a third number, which no longer counts.
+IFS=. read -r major patch _ <<< "${last#v}"
 
-# 0 patch, 1 minor, 2 major.
-bump=0
+bump="patch"
 for commit in $(git rev-list --first-parent "$last..HEAD"); do
     # The pull request's author on the first line, then one label per line.
     pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" --jq '.[0] | (.user.login // ""), ((.labels // [])[].name)')
     author=$(head -n 1 <<< "$pr")
     labels=$(tail -n +2 <<< "$pr")
-    if [ "$author" = "dependabot[bot]" ]; then
-        this=0
-    elif grep -qx release:major <<< "$labels"; then
-        this=2
-    elif grep -qx release:minor <<< "$labels"; then
-        this=1
-    elif grep -qx release:patch <<< "$labels"; then
-        this=0
-    else
-        this=1
+    [ "$author" = "dependabot[bot]" ] && continue
+    if grep -qx release:major <<< "$labels" || ! grep -qx release:patch <<< "$labels"; then
+        bump=major
     fi
-    [ "$this" -gt "$bump" ] && bump=$this
 done
 
 case $bump in
-    2) echo "$((major + 1)).0.0" ;;
-    1) echo "$major.$((minor + 1)).0" ;;
-    0) echo "$major.$minor.$((patch + 1))" ;;
+    major) echo "$((major + 1)).0" ;;
+    patch) echo "$major.$((patch + 1))" ;;
 esac
