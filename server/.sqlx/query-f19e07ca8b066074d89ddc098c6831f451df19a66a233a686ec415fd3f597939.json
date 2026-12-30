@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO job (id, request, kind, subject, version, file_name)\n         VALUES ($1, $2, $3, $4, $5, $6)\n         ON CONFLICT (request) WHERE finished_at IS NULL DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f19e07ca8b066074d89ddc098c6831f451df19a66a233a686ec415fd3f597939"
+}

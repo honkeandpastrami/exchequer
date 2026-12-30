@@ -17,6 +17,7 @@ use super::{ReviewState, rematch, shown, split_rows, staged_statements};
 use crate::AppState;
 use crate::auth::Principal;
 use crate::common::audit;
+use crate::jobs::{self, JobPhase};
 use crate::problem::Problem;
 use crate::suggestions::{self, Levels, Question, Suggested};
 
@@ -210,6 +211,9 @@ pub(super) async fn ask_now(
     levels: &Levels,
     questions: &[Question],
 ) {
+    if !questions.is_empty() {
+        jobs::phase(JobPhase::Asking, questions.len()).await;
+    }
     if let Err(e) = ask(state, principal, levels, questions, || true).await {
         tracing::error!(error = e.title, "remote AI's answers couldn't be recorded");
     }
@@ -252,6 +256,7 @@ async fn ask(
             }
             tx.commit().await?;
         }
+        jobs::step(some.len()).await;
     }
     Ok(())
 }

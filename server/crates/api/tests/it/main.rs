@@ -13,6 +13,7 @@ mod import_batches;
 mod import_commit;
 mod import_suggestions;
 mod imports;
+mod jobs;
 mod mcp;
 mod opening_balances;
 mod operations;

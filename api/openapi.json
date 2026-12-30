@@ -2921,6 +2921,140 @@
         ]
       }
     },
+    "/api/v1/jobs": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "The latest jobs, newest first. Committing, undoing, uploading a bank file,\nchecking a set for updates and changing a statement's account run as jobs,\nkept for a day. With `Prefer: respond-async, wait=<seconds>`, those are\nanswered 202 with the job if they take longer; it holds the answer once\nthere's one.",
+        "operationId": "jobs_list",
+        "parameters": [
+          {
+            "name": "running",
+            "in": "query",
+            "description": "Only those still running.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "subject",
+            "in": "query",
+            "description": "Only those about this set, or the undoing of this operation.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Job"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/jobs/{id}": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "How far a job is, or its answer.",
+        "operationId": "jobs_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Stop a job that can be stopped: an evaluation. Its answer says so.",
+        "operationId": "jobs_stop",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "None running that can be stopped",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -3556,58 +3690,11 @@
       }
     },
     "/api/v1/prices/refresh": {
-      "get": {
-        "tags": [
-          "prices"
-        ],
-        "summary": "The latest refresh since the server started: how it went, once it's\nfinished or the wait is over.",
-        "operationId": "prices_refresh_status",
-        "parameters": [
-          {
-            "name": "wait",
-            "in": "query",
-            "description": "Seconds to wait for it to finish, at most 50. Default: 0, answer\nat once.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refreshed"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "None since the server started",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      },
       "post": {
         "tags": [
           "prices"
         ],
-        "summary": "Start fetching every commodity's prices in `value_in` for a range of\ndays, again, from the configured sources in order. It answers at once;\n`GET /prices/refresh` waits for it and tells how it went. While one runs, another isn't\nstarted: the one running is returned.",
+        "summary": "Fetch every commodity's prices in `value_in` for a range of days, again,\nfrom the configured sources in order.",
         "operationId": "prices_refresh",
         "requestBody": {
           "content": {
@@ -3620,8 +3707,8 @@
           "required": true
         },
         "responses": {
-          "202": {
-            "description": "Accepted",
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -6331,7 +6418,7 @@
         "tags": [
           "suggesters"
         ],
-        "summary": "Compare versions of AI with what's in use, on the ledger's last months.\nIt runs in the background: one at a time.",
+        "summary": "Compare versions of AI with what's in use, on the ledger's last months.\nOne runs at a time, and can take minutes.",
         "operationId": "suggesters_create",
         "requestBody": {
           "content": {
@@ -6373,6 +6460,16 @@
                 }
               }
             }
+          },
+          "502": {
+            "description": "It failed: `detail` says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6387,7 +6484,7 @@
         "tags": [
           "suggesters"
         ],
-        "summary": "Delete an evaluation, stopping it if it's running.",
+        "summary": "Delete an evaluation.",
         "operationId": "suggesters_delete",
         "parameters": [
           {
@@ -9481,21 +9578,13 @@
           "from",
           "to",
           "remote",
-          "state",
           "months",
-          "months_done"
+          "result"
         ],
         "properties": {
           "created_at": {
             "type": "string",
             "format": "date-time"
-          },
-          "failure": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why it failed."
           },
           "from": {
             "type": "string"
@@ -9508,26 +9597,12 @@
             "type": "integer",
             "format": "int32"
           },
-          "months_done": {
-            "type": "integer",
-            "format": "int32"
-          },
           "remote": {
             "type": "boolean",
             "description": "Whether remote AI was asked."
           },
           "result": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/EvaluationResult"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "state": {
-            "$ref": "#/components/schemas/EvaluationState"
+            "$ref": "#/components/schemas/EvaluationResult"
           },
           "to": {
             "type": "string"
@@ -9571,14 +9646,6 @@
             "description": "What's in use first."
           }
         }
-      },
-      "EvaluationState": {
-        "type": "string",
-        "enum": [
-          "running",
-          "done",
-          "failed"
-        ]
       },
       "ExternalRef": {
         "type": "object",
@@ -9968,6 +10035,155 @@
             "$ref": "#/components/schemas/User"
           }
         }
+      },
+      "Job": {
+        "type": "object",
+        "description": "An operation that can take a while: how far it is, or its answer.",
+        "required": [
+          "id",
+          "kind",
+          "created_at",
+          "done",
+          "total",
+          "stops"
+        ],
+        "properties": {
+          "answer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobAnswer",
+                "description": "Once it's done."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "done": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Of this phase, how much is done, of how much; 0 of 0 if there's\nnothing to count."
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file uploaded."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/JobKind"
+          },
+          "part": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Which set it's at, of how many."
+          },
+          "parts": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "phase": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stops": {
+            "type": "boolean",
+            "description": "Whether it can be stopped."
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ID of the set, or of the operation undone."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The set's version it was asked of: its ETag."
+          }
+        }
+      },
+      "JobAnswer": {
+        "type": "object",
+        "description": "What the request would have been answered.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "body": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "etag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "JobKind": {
+        "type": "string",
+        "enum": [
+          "commit",
+          "commit_ready",
+          "undo",
+          "upload",
+          "refresh",
+          "account",
+          "evaluation",
+          "prices"
+        ]
+      },
+      "JobPhase": {
+        "type": "string",
+        "description": "What a job is doing.",
+        "enum": [
+          "checking",
+          "rows",
+          "changes",
+          "payments",
+          "staged",
+          "suggesting",
+          "asking",
+          "undoing",
+          "months",
+          "prices"
+        ]
       },
       "Kind": {
         "type": "string",
@@ -11696,21 +11912,13 @@
                 "from",
                 "to",
                 "remote",
-                "state",
                 "months",
-                "months_done"
+                "result"
               ],
               "properties": {
                 "created_at": {
                   "type": "string",
                   "format": "date-time"
-                },
-                "failure": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Why it failed."
                 },
                 "from": {
                   "type": "string"
@@ -11723,26 +11931,12 @@
                   "type": "integer",
                   "format": "int32"
                 },
-                "months_done": {
-                  "type": "integer",
-                  "format": "int32"
-                },
                 "remote": {
                   "type": "boolean",
                   "description": "Whether remote AI was asked."
                 },
                 "result": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/EvaluationResult"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "state": {
-                  "$ref": "#/components/schemas/EvaluationState"
+                  "$ref": "#/components/schemas/EvaluationResult"
                 },
                 "to": {
                   "type": "string"
@@ -13264,11 +13458,9 @@
       },
       "Refreshed": {
         "type": "object",
-        "description": "A refresh: running, or how it went.",
+        "description": "How a refresh went.",
         "required": [
           "sources",
-          "running",
-          "started_at",
           "stored",
           "errors"
         ],
@@ -13280,27 +13472,12 @@
             },
             "description": "`source: what went wrong`, for each failure; the next source was\nasked instead."
           },
-          "finished_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "running": {
-            "type": "boolean",
-            "description": "Still fetching: `GET /prices/refresh?wait=…` waits for it."
-          },
           "sources": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "description": "The configured sources, in the order asked."
-          },
-          "started_at": {
-            "type": "string",
-            "format": "date-time"
           },
           "stored": {
             "type": "integer",

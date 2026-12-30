@@ -27,6 +27,7 @@ use crate::AppState;
 use crate::adjustments::Stored;
 use crate::auth::Principal;
 use crate::common::{Actors, Who, audit, write_error};
+use crate::jobs::{self, JobPhase};
 use crate::opening_balances::{self as openings, OpeningBalance};
 use crate::problem::{Path, Problem, Query};
 use crate::staging::changes as staged;
@@ -513,6 +514,7 @@ async fn undo_set(
         .collect();
     // Of what it changed twice, what it left is the last.
     let mut checked = HashSet::new();
+    jobs::phase(JobPhase::Undoing, made.len()).await;
     for e in &made {
         if checked.insert((&e.entity, e.entity_id)) {
             staged::unchanged(db, e).await?;
@@ -521,6 +523,7 @@ async fn undo_set(
     let back = restore(db, set.xact).await?;
     for e in &made {
         staged::undo(db, principal, e, state.today()).await?;
+        jobs::step(1).await;
     }
     store::imports::forget_recorded(db, set.xact).await?;
     let batch = set

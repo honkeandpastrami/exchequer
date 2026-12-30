@@ -20,6 +20,7 @@ use super::{ReviewState, Suggester, known};
 use crate::auth::Principal;
 use crate::balance_checks::{self, BalanceCheck, NewBalanceCheck};
 use crate::common::Snapshot;
+use crate::jobs::{self, JobPhase};
 use crate::problem::Problem;
 use crate::suggestions::Suggestions;
 use crate::{
@@ -773,15 +774,17 @@ pub(super) async fn carry_out(
     part: Part,
 ) -> Result<HashSet<Uuid>, Problem> {
     let mut accounts = HashSet::new();
+    let mut changes = Vec::new();
     for c in ordered(list(db, set).await?)? {
-        let of = if place(&c)?.0 <= 3 {
-            Part::Before
-        } else {
-            Part::After
-        };
-        if of != part {
-            continue;
+        if (place(&c)?.0 <= 3) == (part == Part::Before) {
+            changes.push(c);
         }
+    }
+    if !changes.is_empty() {
+        jobs::phase(JobPhase::Changes, changes.len()).await;
+    }
+    for c in changes {
+        jobs::step(1).await;
         apply(db, principal, &c, today, &HashSet::new())
             .await
             .map_err(about(&c))?;
@@ -798,9 +801,11 @@ pub(super) async fn carry_out(
                 && c.body.as_ref().is_some_and(|b| b["match_past"] == true)
         });
         if !matching.is_empty() {
+            jobs::phase(JobPhase::Payments, matching.len()).await;
             let model = suggestions.trained(db).await?;
             for c in matching {
                 recurring::match_past(db, model.clone(), principal, c.entity_id, today).await?;
+                jobs::step(1).await;
             }
         }
     }

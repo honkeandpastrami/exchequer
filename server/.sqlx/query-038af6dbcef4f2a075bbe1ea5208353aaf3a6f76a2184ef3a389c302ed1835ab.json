@@ -60,39 +60,6 @@
       },
       {
         "ordinal": 5,
-        "name": "state",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "ai_evaluation",
-            "name": "state"
-          }
-        }
-      },
-      {
-        "ordinal": 6,
-        "name": "months_done",
-        "type_info": "Int2",
-        "origin": {
-          "Table": {
-            "table": "ai_evaluation",
-            "name": "months_done"
-          }
-        }
-      },
-      {
-        "ordinal": 7,
-        "name": "failure",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "ai_evaluation",
-            "name": "failure"
-          }
-        }
-      },
-      {
-        "ordinal": 8,
         "name": "result",
         "type_info": "Jsonb",
         "origin": {
@@ -115,10 +82,7 @@
       false,
       false,
       false,
-      false,
-      false,
-      true,
-      true
+      false
     ]
   },
   "hash": "038af6dbcef4f2a075bbe1ea5208353aaf3a6f76a2184ef3a389c302ed1835ab"

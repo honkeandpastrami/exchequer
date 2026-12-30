@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE job SET finished_at = now(), status = $2, etag = $3, body = $4 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b11cf445e1921741e912eac5a0b5df624cf0d1edc1c27b6e802a60bdaf126e5c"
+}

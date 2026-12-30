@@ -290,7 +290,8 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(async move {
         upgrade.finish().await;
         tracing::info!(schema = store::schema_version(), "database ready");
-        suggestions.start(pool.clone()).await;
+        api::jobs::interrupted(&pool).await;
+        suggestions.learn(pool.clone());
         ready.open(app);
         tokio::spawn(backups.run(pool));
     });

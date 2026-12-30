@@ -308,27 +308,14 @@ async fn missing_prices_are_fetched_in_source_order(pool: PgPool) {
     get("from=USD&to=GBP&date=2026-07-01").await;
     assert!(asked.lock().unwrap().is_empty());
 
-    // A refresh asks anyway, the first too, and answers before it's done.
-    let refresh = |method: &'static str| {
-        let call = common::call(&pool, method, "/api/v1/prices/refresh")
-            .token(&h.t)
-            .pricing(pricing.clone());
-        if method == "POST" {
-            call.json(json!({ "from": "2026-06-01", "to": "2026-06-05" }))
-        } else {
-            call
-        }
+    // A refresh asks anyway, the first too.
+    let r = common::call(&pool, "POST", "/api/v1/prices/refresh")
+        .token(&h.t)
+        .pricing(pricing.clone())
+        .json(json!({ "from": "2026-06-01", "to": "2026-06-05" }))
         .send()
-    };
-    let r = refresh("GET").await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND, "none yet");
-    let r = refresh("POST").await;
-    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
-    assert_eq!(r.body["running"], true);
-    pricing.settled().await;
-    let r = refresh("GET").await;
+        .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert_eq!(r.body["running"], false);
     assert_eq!(
         r.body["sources"],
         json!(["first", "second", "third", "fourth"])
@@ -365,13 +352,7 @@ async fn an_outage_is_asked_again_soon(pool: PgPool) {
         .json(json!({ "from": "2026-06-01", "to": "2026-06-01" }))
         .send()
         .await;
-    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
-    pricing.settled().await;
-    let r = common::call(&pool, "GET", "/api/v1/prices/refresh")
-        .token(&h.t)
-        .pricing(pricing.clone())
-        .send()
-        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body["errors"], json!(["net: unreachable: no network"]));
     assert_eq!(asked.lock().unwrap().len(), 1);
 
@@ -431,18 +412,28 @@ async fn waiting_for_a_fetch(pool: PgPool) {
     assert_eq!(r.body["rate"], "1.27");
     assert_eq!(r.body["fetching"], false);
 
-    // A refresh: running at first, and its result once waited for.
+    // A refresh is a job: it says how far it is, and then how it went.
     let r = call("POST", "/api/v1/prices/refresh")
+        .header("prefer", "respond-async, wait=0")
         .json(json!({ "from": "2026-06-01", "to": "2026-06-01" }))
         .send()
         .await;
-    assert_eq!(r.body["running"], true);
-    let r = call("GET", "/api/v1/prices/refresh").send().await;
-    assert_eq!(r.body["running"], true);
-    let r = call("GET", "/api/v1/prices/refresh?wait=5").send().await;
-    assert_eq!(r.body["running"], false, "{}", r.body);
-    assert_eq!(r.body["stored"], 1);
-    assert!(r.body["finished_at"].is_string());
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    let path = format!("/api/v1/jobs/{}", r.id());
+    let ended = async || loop {
+        let j = h.send(&pool, "GET", &path, None).await.body;
+        if j["answer"].is_object() {
+            return j;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let j = tokio::time::timeout(Duration::from_secs(10), ended());
+    let j = j.await.unwrap();
+    assert_eq!(
+        (&j["phase"], &j["total"], &j["answer"]["body"]["stored"]),
+        (&json!("prices"), &json!(1), &json!(1)),
+        "{j}"
+    );
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]

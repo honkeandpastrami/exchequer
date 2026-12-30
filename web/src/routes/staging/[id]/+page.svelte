@@ -24,6 +24,7 @@
 	import Tags from '#lib/components/Tags.svelte';
 	import TransactionRow from '#lib/components/TransactionRow.svelte';
 	import Values from '#lib/components/Values.svelte';
+	import Working from '#lib/components/Working.svelte';
 	import Who from '#lib/components/Who.svelte';
 	import { dayName, stampName } from '#lib/dates.ts';
 	import { negate } from '#lib/money.ts';
@@ -67,6 +68,7 @@
 		unconfirmedQuestion,
 		type Side
 	} from '#lib/views/staging.ts';
+	import { Tasks, type Answer, type Kind } from '#lib/tasks.svelte.ts';
 	import { otherThanExpected } from '#lib/views/recurring.ts';
 	import { effectOn, recurringNames } from '#lib/views/transactions.ts';
 
@@ -117,7 +119,6 @@
 	let name = $state('');
 	let notice = $state('');
 	let failure: unknown = $state(null);
-	let busy = $state(false);
 	/** Commit asked about unconfirmed rows, and waits for an answer. */
 	let asking = $state(false);
 
@@ -260,7 +261,7 @@
 			notice = '';
 			asking = false;
 			show('');
-			load().then(reveal);
+			load().then(resume).then(reveal);
 		});
 	});
 	$effect(() => {
@@ -330,24 +331,20 @@
 	/** Picks a statement's account, or confirms its suggestion; the
 	 * rows are worked out again. */
 	const setStatement = (s: Schemas['StagedStatement'], body: Schemas['StatementUpdate']) =>
-		serial(async () => {
+		run('account', () => {
 			const about = () => {
 				const now = imp?.statements.find((x) => x.position === s.position);
 				return [now?.account_id, now?.confirmed];
 			};
-			await onto(about, async () =>
-				ok(
-					await api.PATCH('/api/v1/staging/{id}/statements/{position}', {
-						params: { path: { id, position: s.position }, header: { 'If-Match': etag } },
-						body
-					})
-				)
-			);
-			// The file's number may now be the account's.
-			if (s.number_last4) forgetReference();
-			await load();
+			return onto(about, async () => {
+				const r = await api.PATCH('/api/v1/staging/{id}/statements/{position}', {
+					params: { path: { id, position: s.position }, header: { 'If-Match': etag } },
+					body
+				});
+				ok(r);
+				return r;
+			});
 		});
-
 	const setRow = (row: Row, body: Schemas['RowUpdate']) =>
 		serial(
 			async () => {
@@ -628,30 +625,66 @@
 		return nameOf(r, label, ids[label]);
 	}
 
-	async function commit() {
-		busy = true;
+	const tasks = new Tasks(
+		{
+			commit: async (r) => {
+				if (r.response.status === 409 && r.error?.detail?.includes('again')) {
+					notice = 'The ledger changed since these rows were checked. Here they are again.';
+					await load();
+				} else if (r.response.status === 412) {
+					notice = 'This changed before it was committed. This is how it is now.';
+					await load();
+				} else {
+					result = ok(r) as Schemas['Committed'];
+					failure = null;
+					// What was due may be paid now.
+					forgetReference();
+					imp = null;
+				}
+			},
+			refresh: again,
+			account: again
+		},
+		() => id
+	);
+	const busy = $derived(tasks.busy());
+	async function again(r: Answer) {
+		ok(r);
+		// The file's number may now be the account's.
+		forgetReference();
+		await load();
+	}
+	/** Starts one, after the edits before it: `ask` needs their ETag. */
+	function run(kind: Kind, ask: () => Promise<Answer>) {
 		notice = '';
 		asking = false;
-		await serial(async () => {
-			const r = await api.POST('/api/v1/staging/{id}/commit', {
-				params: { path: { id }, header: { 'If-Match': etag } }
-			});
-			if (r.response.status === 409 && r.error?.detail?.includes('again')) {
-				notice = 'The ledger changed since these rows were checked. Here they are again.';
-				await load();
-				return;
-			}
-			if (r.response.status === 412) {
-				notice = 'This changed before it was committed. This is how it is now.';
-				await load();
-				return;
-			}
-			result = ok(r);
-			// What was due may be paid now.
-			forgetReference();
-			imp = null;
+		tasks.run({ kind, subject: id }, async () => {
+			let answer: Answer | undefined, failed: unknown;
+			await serial(
+				async () => void (answer = await ask()),
+				(e) => (failed = e)
+			);
+			if (!answer) throw failed;
+			return answer;
 		});
-		busy = false;
+	}
+	const commit = () =>
+		run('commit', () =>
+			api.POST('/api/v1/staging/{id}/commit', {
+				params: { path: { id }, header: { 'If-Match': etag } }
+			})
+		);
+
+	/** What ended while the page was closed, if it's news. */
+	async function resume() {
+		const last = await tasks.resume();
+		const missing = failure instanceof ApiError && failure.status === 404;
+		if (
+			imp
+				? last && last.answer!.status >= 500 && last.version === etag
+				: missing && last?.kind === 'commit' && last.answer!.status === 200
+		)
+			tasks.replay(last!);
 	}
 
 	/** Commit; with anything unconfirmed left, ask once first. */
@@ -661,24 +694,19 @@
 	}
 
 	// Suggestions, labels and transfer pairs worked out again; yours stay.
-	let refreshing = $state(false);
-	async function refresh() {
-		refreshing = true;
-		notice = '';
-		await serial(async () => {
-			await onto(
+	const refresh = () =>
+		run('refresh', () =>
+			onto(
 				() => null,
-				async () =>
-					ok(
-						await api.POST('/api/v1/staging/{id}/refresh', {
-							params: { path: { id }, header: { 'If-Match': etag } }
-						})
-					)
-			);
-			await load();
-		});
-		refreshing = false;
-	}
+				async () => {
+					const r = await api.POST('/api/v1/staging/{id}/refresh', {
+						params: { path: { id }, header: { 'If-Match': etag } }
+					});
+					ok(r);
+					return r;
+				}
+			)
+		);
 
 	async function discard() {
 		if (!confirm('Discard this? Nothing of it enters the ledger.')) return;
@@ -724,7 +752,7 @@
 <p class="back"><a href={resolve('/staging')}>← Staging</a></p>
 
 {#if result && names}
-	<h1 class="file">{name}</h1>
+	<h1 class="file">{name || 'Set'}</h1>
 	<Committed committed={result} ref={names} />
 {:else if gone}
 	<h1 class="file">{name}</h1>
@@ -828,13 +856,12 @@
 				</div>
 				<div class="others">
 					{#if i.format}
-						<Button disabled={busy || refreshing} onclick={refresh}>
-							{refreshing ? 'Refreshing…' : 'Refresh suggestions'}
-						</Button>
+						<Button disabled={busy} onclick={refresh}>Refresh suggestions</Button>
 					{/if}
-					<Button danger onclick={discard}>Discard</Button>
+					<Button danger disabled={busy} onclick={discard}>Discard</Button>
 				</div>
 			</div>
+			<Working {tasks} />
 			{#if asking}
 				<div class="ask" role="alertdialog" aria-label="Commit with unconfirmed rows">
 					<p>
@@ -850,33 +877,36 @@
 		{/snippet}
 	</Section>
 
-	{#if i.format}
-		{@render bankRows(i, r)}
-	{/if}
-	{#if changes.length || !i.format}
-		{#if i.format}<h2>Other changes</h2>{/if}
-		<Section label="Changes" tag="section">
-			{#snippet children(look)}
-				<div class="rows">
-					{@render bar(look, unconfirmed(visibleChanges).length, coveredChanges, (all) =>
-						markConfirmed([], all ? unconfirmed(visibleChanges) : coveredChanges, all)
-					)}
-					{#each visibleChanges as c (changeKey(c))}
-						<ChangeRow
-							change={c}
-							ref={r}
-							open={open === changeKey(c)}
-							ontoggle={() => toggleChange(c)}
-							onset={(edit) => setChange(c, edit)}
-							onsave={(set, fresh) => saveChange(c, set, fresh)}
-						/>
-					{:else}
-						<p class="muted none">No changes.</p>
-					{/each}
-				</div>
-			{/snippet}
-		</Section>
-	{/if}
+	<!-- What runs on it changes it: nothing's edited meanwhile. -->
+	<div inert={busy} class:waiting={tasks.jobs().length}>
+		{#if i.format}
+			{@render bankRows(i, r)}
+		{/if}
+		{#if changes.length || !i.format}
+			{#if i.format}<h2>Other changes</h2>{/if}
+			<Section label="Changes" tag="section">
+				{#snippet children(look)}
+					<div class="rows">
+						{@render bar(look, unconfirmed(visibleChanges).length, coveredChanges, (all) =>
+							markConfirmed([], all ? unconfirmed(visibleChanges) : coveredChanges, all)
+						)}
+						{#each visibleChanges as c (changeKey(c))}
+							<ChangeRow
+								change={c}
+								ref={r}
+								open={open === changeKey(c)}
+								ontoggle={() => toggleChange(c)}
+								onset={(edit) => setChange(c, edit)}
+								onsave={(set, fresh) => saveChange(c, set, fresh)}
+							/>
+						{:else}
+							<p class="muted none">No changes.</p>
+						{/each}
+					</div>
+				{/snippet}
+			</Section>
+		{/if}
+	</div>
 {:else if failure}
 	<Failure error={failure} />
 {:else}
@@ -1140,6 +1170,9 @@
 {/snippet}
 
 <style>
+	.waiting {
+		opacity: 0.6;
+	}
 	.back {
 		margin: 0 0 var(--space-3);
 	}

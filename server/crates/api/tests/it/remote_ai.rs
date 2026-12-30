@@ -20,12 +20,12 @@ use crate::staging::Set;
 /// Picks a fixed option per question when offered, at 0.95, and keeps what
 /// it was asked.
 #[derive(Default)]
-struct Fake {
+pub struct Fake {
     asked: Mutex<Vec<(Value, Vec<Question>)>>,
     /// Answers at 0.6 instead.
     unsure: bool,
     /// No answer comes while it's locked.
-    gate: tokio::sync::Mutex<()>,
+    pub gate: tokio::sync::Mutex<()>,
 }
 
 impl Fake {
@@ -83,14 +83,14 @@ impl Decide for Fake {
     }
 }
 
-fn with_remote(fake: &Arc<Fake>) -> api::Suggestions {
+pub fn with_remote(fake: &Arc<Fake>) -> api::Suggestions {
     api::Suggestions::default().with_remote(Some(Arc::new(suggest_remote_ai::Remote::new(
         fake.clone(),
         2,
     ))))
 }
 
-async fn spend(pool: &PgPool, h: &H, date: &str, description: &str) {
+pub async fn spend(pool: &PgPool, h: &H, date: &str, description: &str) {
     let r = h
         .send(
             pool,
@@ -189,7 +189,7 @@ async fn remote_ai_answers_what_local_ai_leaves_unsure(pool: PgPool) {
     assert!(!sent.contains("41111"), "{sent}");
 }
 
-/// The evaluation asked for, once it ended.
+/// The evaluation asked for.
 async fn evaluate(pool: &PgPool, h: &H, fake: &Arc<Fake>, body: Value) -> Value {
     let path = "/api/v1/suggesters/evaluations";
     let r = call(pool, "POST", path)
@@ -199,14 +199,7 @@ async fn evaluate(pool: &PgPool, h: &H, fake: &Arc<Fake>, body: Value) -> Value 
         .send()
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
-    for _ in 0..200 {
-        let r = h.send(pool, "GET", path, None).await;
-        if r.body["items"][0]["state"] != "running" {
-            return r.body["items"][0].clone();
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    panic!("it's still running");
+    r.body
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
@@ -257,7 +250,7 @@ async fn remote_ai_is_shown_what_was_corrected(pool: PgPool) {
         json!({ "months": 1, "remote": true, "local": [] }),
     )
     .await;
-    assert_eq!(e["state"], json!("done"), "{e}");
+    assert_eq!(e["remote"], json!(true), "{e}");
     let asked = fake.asked.lock().unwrap();
     let corrections: Vec<&Value> = asked
         .iter()

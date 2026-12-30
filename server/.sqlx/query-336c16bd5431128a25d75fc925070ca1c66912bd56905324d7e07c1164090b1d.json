@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id, a.xact, a.at, a.action, a.entity, a.entity_id, a.token_id, a.before, a.after\n         FROM audit_log a\n         WHERE a.xact = ANY($1)\n           AND ($2 OR a.action <> 'create'\n                OR NOT EXISTS (SELECT 1 FROM audit_log i\n                               WHERE i.xact = a.xact AND i.entity = 'staged_import'\n                                 AND i.before->>'committed' = 'true'\n                                 AND (a.after->>'import_batch_id' = i.after->>'import_batch_id'\n                                      OR a.after->>'source' = 'ofx')))\n         ORDER BY a.id",
+  "query": "WITH staged AS MATERIALIZED (\n             SELECT xact, before->>'committed' AS committed, after->>'undone' AS undone,\n                    after->>'import_batch_id' AS batch\n             FROM audit_log\n             WHERE xact = ANY($1) AND entity = 'staged_import')\n         SELECT a.id, a.xact, a.at, a.action, a.entity, a.entity_id, a.token_id, a.before, a.after\n         FROM audit_log a\n         WHERE a.xact = ANY($1)\n           AND ($2 OR NOT EXISTS (\n                SELECT 1 FROM staged s\n                WHERE s.xact = a.xact\n                  AND ((s.committed = 'true' AND a.action = 'create'\n                        AND (a.after->>'import_batch_id' = s.batch OR a.after->>'source' = 'ofx'))\n                       OR (s.undone = 'true' AND a.action = 'delete'\n                           AND a.entity = 'transaction'))))\n         ORDER BY a.id",
   "describe": {
     "columns": [
       {
@@ -121,5 +121,5 @@
       true
     ]
   },
-  "hash": "38dfcca335310e42d7d971737196a253d822fc95cbf5eb9436931020af426c96"
+  "hash": "336c16bd5431128a25d75fc925070ca1c66912bd56905324d7e07c1164090b1d"
 }

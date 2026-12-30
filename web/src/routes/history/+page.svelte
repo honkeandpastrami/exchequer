@@ -8,7 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, ok, type Schemas } from '#lib/api/client.ts';
+	import { api, done, ok, type Schemas } from '#lib/api/client.ts';
 	import Failure from '#lib/components/Failure.svelte';
 	import PageHeading from '#lib/components/PageHeading.svelte';
 	import Quantities from '#lib/components/Quantities.svelte';
@@ -16,9 +16,11 @@
 	import Section from '#lib/components/Section.svelte';
 	import TransactionRow from '#lib/components/TransactionRow.svelte';
 	import Values from '#lib/components/Values.svelte';
+	import Working from '#lib/components/Working.svelte';
 	import Who from '#lib/components/Who.svelte';
 	import { transactionsPath } from '#lib/filters.ts';
 	import { hashQuery } from '#lib/query.ts';
+	import { Tasks } from '#lib/tasks.svelte.ts';
 	import { reference, type Reference } from '#lib/reference.ts';
 	import { actsText, rowOf, type Value } from '#lib/views/history.ts';
 	import { changedRow, upgradeRow, upgradesSince } from '#lib/views/upgrades.ts';
@@ -39,10 +41,6 @@
 	let next: string | null = $state(null);
 	let loading = $state(false);
 	let failure: unknown = $state(null);
-	/** Per operation: undoing it, or why that failed. */
-	let busy: Record<number, boolean> = $state({});
-	let failed: Record<number, unknown> = $state({});
-
 	/** The operations and the upgrades among them, newest first. */
 	let feed = $derived(
 		[
@@ -94,21 +92,18 @@
 		load(null, entity, upgradeId);
 	});
 
-	async function undo(op: Operation) {
-		busy[op.id] = true;
-		delete failed[op.id];
-		try {
-			const r = await api.POST('/api/v1/history/{id}/undo', {
-				params: { path: { id: op.id } }
-			});
-			if (r.error) ok(r);
+	const tasks = new Tasks({
+		undo: async (r) => {
+			done(r);
 			await load(null, entity, upgradeId);
-		} catch (e) {
-			failed[op.id] = e;
-		} finally {
-			busy[op.id] = false;
 		}
-	}
+	});
+	tasks.resume();
+
+	const undo = (op: Operation) =>
+		tasks.run({ kind: 'undo', subject: `${op.id}` }, () =>
+			api.POST('/api/v1/history/{id}/undo', { params: { path: { id: op.id } } })
+		);
 </script>
 
 <PageHeading>
@@ -220,6 +215,7 @@
 
 {#snippet entry(op: Operation, r: Reference)}
 	{@const row = rowOf(op, r)}
+	{@const subject = `${op.id}`}
 	{#snippet description()}
 		{#if row.noun}<span class="tag small">{row.noun}</span>{/if}{row.title}
 	{/snippet}
@@ -238,9 +234,7 @@
 	{#snippet actions()}
 		<div class="tools">
 			{#if op.undoable}
-				<Button fill disabled={busy[op.id]} onclick={() => undo(op)}>
-					{busy[op.id] ? 'Undoing…' : 'Undo'}
-				</Button>
+				<Button fill disabled={tasks.busy({ subject })} onclick={() => undo(op)}>Undo</Button>
 			{/if}
 			{#if row.batch && !op.undone}
 				<Button fill href={resolve(transactionsPath({ import_batch_id: row.batch }))}>
@@ -252,7 +246,7 @@
 			{/if}
 		</div>
 	{/snippet}
-	{#snippet failedForm()}<Failure error={failed[op.id]} />{/snippet}
+	{#snippet working()}<Working {tasks} {subject} />{/snippet}
 	<TransactionRow
 		label="{row.words}: {row.title}, {actsText(row)}"
 		date={row.date}
@@ -263,7 +257,7 @@
 		{status}
 		values={row.values.length ? values : undefined}
 		{actions}
-		form={failed[op.id] ? failedForm : undefined}
+		form={tasks.jobs({ subject }).length || tasks.failed({ subject }).length ? working : undefined}
 	/>
 {/snippet}
 

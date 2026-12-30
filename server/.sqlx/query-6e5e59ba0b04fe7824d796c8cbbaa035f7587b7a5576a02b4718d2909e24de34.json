@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT DISTINCT r.position, t.id AS transaction_id,\n                  round(similarity(lower(r.description), lower(t.description)) * 1000)::int4\n                      AS \"similarity!\",\n                  abs(r.date - t.date) AS \"days_apart!\"\n           FROM staged_row r\n           JOIN split s ON (r.amount < 0 AND s.from_account_id = $3\n                            AND s.from_commodity_id = $4 AND s.from_quantity = -r.amount)\n                        OR (r.amount > 0 AND s.to_account_id = $3\n                            AND s.to_commodity_id = $4 AND s.to_quantity = r.amount)\n           JOIN transaction t ON t.id = s.transaction_id\n           WHERE r.import_id = $1 AND r.statement = $2\n             AND t.date BETWEEN r.date - $5::int4 AND r.date + $5::int4",
+  "query": "SELECT DISTINCT r.position, t.id AS transaction_id,\n                  round(similarity(lower(r.description), lower(t.description)) * 1000)::int4\n                      AS \"similarity!\",\n                  abs(r.date - t.date) AS \"days_apart!\"\n           FROM staged_row r\n           JOIN (SELECT transaction_id, -from_quantity AS amount FROM split\n                 WHERE from_account_id = $3 AND from_commodity_id = $4 AND from_quantity > 0\n                 UNION ALL\n                 SELECT transaction_id, to_quantity FROM split\n                 WHERE to_account_id = $3 AND to_commodity_id = $4 AND to_quantity > 0) s\n             ON s.amount = r.amount\n           JOIN transaction t ON t.id = s.transaction_id\n           WHERE r.import_id = $1 AND r.statement = $2\n             AND t.date BETWEEN r.date - $5::int4 AND r.date + $5::int4",
   "describe": {
     "columns": [
       {
@@ -54,5 +54,5 @@
       null
     ]
   },
-  "hash": "d0855d00895997e8b9d7cb6057704d64207656e973ee8ed29e6b7fb7cefa2177"
+  "hash": "6e5e59ba0b04fe7824d796c8cbbaa035f7587b7a5576a02b4718d2909e24de34"
 }

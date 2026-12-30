@@ -4,6 +4,7 @@ import createClient, { type Middleware } from 'openapi-fetch';
 import type { components, paths } from './schema';
 import { session, signOut } from '../session.svelte';
 import { idempotentFetch } from './idempotent';
+import { follow, prefer, settled, type Job } from './jobs.svelte';
 
 export type Schemas = components['schemas'];
 export type Problem = Schemas['Problem'];
@@ -44,9 +45,18 @@ const updating: Middleware = {
 	}
 };
 
+/** How far a job is, asked without the middleware: a failure is only a wait. */
+const job = (id: string) =>
+	fetch(`${baseUrl()}/api/v1/jobs/${id}`, {
+		headers: { Authorization: `Bearer ${session.token}` }
+	});
+
 export const api = createClient<paths>({
 	baseUrl: baseUrl(),
-	fetch: (request) => idempotentFetch(request)
+	async fetch(request) {
+		prefer(request);
+		return settled(await idempotentFetch(request), job);
+	}
 });
 api.use(auth, updating);
 
@@ -65,6 +75,27 @@ export class ApiError extends Error {
 export function ok<T>(r: { data?: T; error?: unknown; response: Response }): T {
 	if (r.data === undefined) throw new ApiError(r.response.status, r.error as Problem | undefined);
 	return r.data;
+}
+
+/** The jobs running, or the last ones about something; none if that can't be
+ * asked: pages show what's there either way. */
+export async function jobs(query: { running: true } | { subject: string }): Promise<Job[]> {
+	return api
+		.GET('/api/v1/jobs', { params: { query } })
+		.then(ok)
+		.catch(() => []);
+}
+
+/** The answer of a job found running or done, as if this page had asked. */
+export async function resume<T>(
+	j: Job
+): Promise<{ data?: T; error?: Problem; response: Response }> {
+	const response = await follow(j, job);
+	const body = await response
+		.clone()
+		.json()
+		.catch(() => undefined);
+	return response.ok ? { data: body, response } : { error: body, response };
 }
 
 const PAGE = 500;

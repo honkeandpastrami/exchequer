@@ -46,7 +46,7 @@ pub async fn operations(
                               AND a.before->'opening_balances'
                                   IS DISTINCT FROM a.after->'opening_balances')
                    OR bool_or(a.entity = 'staged_import' AND a.before->>'committed' = 'true')
-                   OR EXISTS (SELECT 1 FROM deleted_row d WHERE d.xact = a.xact))
+                   OR a.xact IN (SELECT d.xact FROM deleted_row d))
               AND ($2::uuid IS NULL OR bool_or(a.entity_id = $2))
               AND ($3::uuid IS NULL OR max(a.id::text) < $3::text)
            ORDER BY 2 DESC
@@ -62,7 +62,8 @@ pub async fn operations(
 }
 
 /// Every entry of these operations, oldest first; without `rows`, not what a
-/// committed set's bank file added (its import batch has that).
+/// committed set's bank file added (its import batch has that), nor the
+/// transactions undoing a set deleted.
 pub async fn entries(
     db: impl PgExecutor<'_>,
     xacts: &[i64],
@@ -70,15 +71,21 @@ pub async fn entries(
 ) -> Result<Vec<Entry>, sqlx::Error> {
     sqlx::query_as!(
         Entry,
-        "SELECT a.id, a.xact, a.at, a.action, a.entity, a.entity_id, a.token_id, a.before, a.after
+        "WITH staged AS MATERIALIZED (
+             SELECT xact, before->>'committed' AS committed, after->>'undone' AS undone,
+                    after->>'import_batch_id' AS batch
+             FROM audit_log
+             WHERE xact = ANY($1) AND entity = 'staged_import')
+         SELECT a.id, a.xact, a.at, a.action, a.entity, a.entity_id, a.token_id, a.before, a.after
          FROM audit_log a
          WHERE a.xact = ANY($1)
-           AND ($2 OR a.action <> 'create'
-                OR NOT EXISTS (SELECT 1 FROM audit_log i
-                               WHERE i.xact = a.xact AND i.entity = 'staged_import'
-                                 AND i.before->>'committed' = 'true'
-                                 AND (a.after->>'import_batch_id' = i.after->>'import_batch_id'
-                                      OR a.after->>'source' = 'ofx')))
+           AND ($2 OR NOT EXISTS (
+                SELECT 1 FROM staged s
+                WHERE s.xact = a.xact
+                  AND ((s.committed = 'true' AND a.action = 'create'
+                        AND (a.after->>'import_batch_id' = s.batch OR a.after->>'source' = 'ofx'))
+                       OR (s.undone = 'true' AND a.action = 'delete'
+                           AND a.entity = 'transaction'))))
          ORDER BY a.id",
         xacts,
         rows,

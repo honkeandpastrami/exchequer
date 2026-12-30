@@ -39,6 +39,7 @@ mod filter;
 mod fingerprints;
 mod health;
 mod import_batches;
+pub mod jobs;
 mod ledger_from_store;
 mod mcp;
 mod opening_balances;
@@ -154,6 +155,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(balance_checks::routes())
         .merge(suggesters::routes())
         .merge(evaluations::routes())
+        .merge(jobs::routes())
         .merge(undo::routes())
         .merge(upgrades::routes())
         .merge(backups::routes())
@@ -251,8 +253,9 @@ fn build(state: AppState, web_dir: Option<&Path>) -> Router {
     let (v1, _) = v1().split_for_parts();
     // The fallback sits inside the auth layer: unknown /api/v1 paths need a
     // token too, so they don't reveal which routes exist.
-    // Layers run outside-in in reverse order: auth first, then idempotency
-    // (which needs to know the token).
+    // Layers run outside-in in reverse order: auth first, then jobs (so that
+    // the rest goes on without the client), and idempotency (which needs to
+    // know the token).
     let v1 = v1
         .fallback(not_found)
         .layer(axum::middleware::from_fn_with_state(
@@ -274,6 +277,10 @@ fn build(state: AppState, web_dir: Option<&Path>) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             backups::follow,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            jobs::run,
         ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),

@@ -23,13 +23,13 @@ use crate::auth::Principal;
 use crate::common::{Snapshot, audit, write_error};
 use crate::conventions::{IfMatch, Page, etag};
 use crate::problem::{Json, Path, Problem, Query};
-use crate::valuation_prices::{Need, Refresh, same, to_ledger};
+use crate::valuation_prices::{Need, same, to_ledger};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list, create))
         .routes(routes!(value))
-        .routes(routes!(refresh, refresh_status))
+        .routes(routes!(refresh))
         .routes(routes!(fetching))
         .routes(routes!(get, update, delete))
 }
@@ -151,38 +151,16 @@ pub struct Fetching {
     fetching: bool,
 }
 
-/// A refresh: running, or how it went.
+/// How a refresh went.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Refreshed {
     /// The configured sources, in the order asked.
     sources: Vec<String>,
-    /// Still fetching: `GET /prices/refresh?wait=…` waits for it.
-    running: bool,
-    #[serde(with = "time::serde::rfc3339")]
-    started_at: OffsetDateTime,
-    #[serde(
-        with = "time::serde::rfc3339::option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    finished_at: Option<OffsetDateTime>,
     /// Prices stored or replaced.
     stored: usize,
     /// `source: what went wrong`, for each failure; the next source was
     /// asked instead.
     errors: Vec<String>,
-}
-
-impl Refreshed {
-    fn new(sources: Vec<String>, r: Refresh) -> Self {
-        Self {
-            sources,
-            running: r.finished_at.is_none(),
-            started_at: r.started_at,
-            finished_at: r.finished_at,
-            stored: r.stored,
-            errors: r.errors,
-        }
-    }
 }
 
 /// A valuation, and whether fresher prices for it are being fetched.
@@ -558,18 +536,16 @@ async fn value(
     }))
 }
 
-/// Start fetching every commodity's prices in `value_in` for a range of
-/// days, again, from the configured sources in order. It answers at once;
-/// `GET /prices/refresh` waits for it and tells how it went. While one runs, another isn't
-/// started: the one running is returned.
+/// Fetch every commodity's prices in `value_in` for a range of days, again,
+/// from the configured sources in order.
 #[utoipa::path(post, path = "/prices/refresh", tag = "prices", security(("bearer" = [])),
     request_body = RefreshRequest,
-    responses((status = ACCEPTED, body = Refreshed),
+    responses((status = OK, body = Refreshed),
               (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
 async fn refresh(
     State(state): State<AppState>,
     Json(req): Json<RefreshRequest>,
-) -> Result<(StatusCode, axum::Json<Refreshed>), Problem> {
+) -> Result<axum::Json<Refreshed>, Problem> {
     let today = state.today();
     let to_date = req.to.unwrap_or(today).min(today);
     let from_date = req.from.unwrap_or(to_date);
@@ -590,32 +566,13 @@ async fn refresh(
             })
         })
         .collect();
-    let r = state
-        .pricing
-        .refresh(&state.pool, &mut conn, today, &needs)
-        .await?;
-    Ok((
-        StatusCode::ACCEPTED,
-        axum::Json(Refreshed::new(state.pricing.names(), r)),
-    ))
-}
-
-/// The latest refresh since the server started: how it went, once it's
-/// finished or the wait is over.
-#[utoipa::path(get, path = "/prices/refresh", tag = "prices", security(("bearer" = [])),
-    params(WaitParams),
-    responses((status = OK, body = Refreshed),
-              (status = NOT_FOUND, description = "None since the server started", body = Problem, content_type = "application/problem+json")))]
-async fn refresh_status(
-    State(state): State<AppState>,
-    Query(p): Query<WaitParams>,
-) -> Result<axum::Json<Refreshed>, Problem> {
-    let r = state
-        .pricing
-        .refresh_after(p.duration())
-        .await
-        .ok_or_else(Problem::not_found)?;
-    Ok(axum::Json(Refreshed::new(state.pricing.names(), r)))
+    drop(conn);
+    let (stored, errors) = state.pricing.refresh(&state.pool, today, &needs).await?;
+    Ok(axum::Json(Refreshed {
+        sources: state.pricing.names(),
+        stored,
+        errors,
+    }))
 }
 
 /// Whether prices are being fetched (an answer said `fetching`), once
