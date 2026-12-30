@@ -27,6 +27,8 @@ struct Turn {
     held: usize,
     /// Which run is the latest.
     run: u64,
+    /// The set the only change since suggested for itself.
+    suggested: Option<Uuid>,
 }
 
 #[derive(Default)]
@@ -53,37 +55,52 @@ impl Again {
 }
 
 /// A change under way: nothing is suggested in the background until it's
-/// dropped, and then everything is again.
+/// dropped, and then everything is again, but for the set it did itself.
 pub(crate) struct Held {
     state: AppState,
     principal: Principal,
+    /// Which run this change made the latest, if no other was under way.
+    alone: Option<u64>,
+}
+
+impl Held {
+    /// The change suggested for this set, and is saved.
+    pub(crate) fn did(&self, set: Uuid) {
+        let mut t = self.state.suggestions.again().turn();
+        if self.alone == Some(t.run) {
+            t.suggested = Some(set);
+        }
+    }
 }
 
 pub(crate) fn hold(state: &AppState, principal: Principal) -> Held {
     let mut t = state.suggestions.again().turn();
+    t.suggested = None;
     t.held += 1;
     t.run += 1;
+    let alone = (t.held == 1).then_some(t.run);
     Held {
         state: state.clone(),
         principal,
+        alone,
     }
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
         let again = self.state.suggestions.again().clone();
-        let run = {
+        let (run, suggested) = {
             let mut t = again.turn();
             t.held -= 1;
             if t.held > 0 {
                 return;
             }
-            t.run
+            (t.run, t.suggested)
         };
         again.running.send_modify(|n| *n += 1);
         let (state, principal) = (self.state.clone(), self.principal);
         tokio::spawn(async move {
-            if let Err(e) = everything(&state, principal, run).await {
+            if let Err(e) = everything(&state, principal, run, suggested).await {
                 tracing::error!(
                     error = e.title,
                     "staged files couldn't be suggested for again"
@@ -94,13 +111,18 @@ impl Drop for Held {
     }
 }
 
-/// Suggests again on every staged file: first local AI, then remote AI about
-/// the rows that could gain from it.
-async fn everything(state: &AppState, principal: Principal, run: u64) -> Result<(), Problem> {
+/// Suggests again on every staged file but `except`: first local AI, then
+/// remote AI about the rows that could gain from it.
+async fn everything(
+    state: &AppState,
+    principal: Principal,
+    run: u64,
+    except: Option<Uuid>,
+) -> Result<(), Problem> {
     let goes_on = || state.suggestions.again().goes_on(run);
     let (statements, levels) = {
         let mut db = state.pool.acquire().await?;
-        let statements = staged_statements(&mut db, None).await?;
+        let statements = staged_statements(&mut db, except).await?;
         if statements.is_empty() || !goes_on() {
             return Ok(());
         }

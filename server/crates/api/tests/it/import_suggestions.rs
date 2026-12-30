@@ -615,6 +615,42 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
     );
 }
 
+/// A file is suggested for once: suggesting again in the background is for the
+/// others, and would change the set while you review it.
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_file_is_not_suggested_for_again_after_itself(pool: PgPool) {
+    let h = H::new(&pool).await;
+    history(&pool, &h).await;
+    // What's saved is never what was suggested, so suggesting again always
+    // changes the set.
+    for q in [
+        "create function lower_it() returns trigger language plpgsql as
+         $$ begin new.confidence := new.confidence / 2; return new; end $$",
+        "create trigger lower_it before insert on staged_suggestion
+         for each row execute function lower_it()",
+    ] {
+        sqlx::query(q).execute(&pool).await.unwrap();
+    }
+    let upload = async |name: &str, amount: &str| {
+        let csv = format!("Date,Description,Amount\n11/03/2025,SQ *CORNER CAFE,-{amount}\n");
+        call(
+            &pool,
+            "POST",
+            format!("/api/v1/staging/files?file_name={name}"),
+        )
+        .token(&h.t)
+        .bytes(csv.into_bytes())
+        .send()
+        .await
+    };
+    let first = upload("first.csv", "4.75").await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+    assert_eq!(read(&pool, &h, &first.id()).await.etag(), first.etag());
+    let second = upload("second.csv", "5.25").await;
+    assert_eq!(read(&pool, &h, &second.id()).await.etag(), second.etag());
+    assert_ne!(read(&pool, &h, &first.id()).await.etag(), first.etag());
+}
+
 /// The newest evaluation, once it isn't running.
 async fn evaluated(pool: &PgPool, h: &H) -> Value {
     for _ in 0..200 {

@@ -2388,7 +2388,7 @@ async fn upload(
     }
 
     let id = Uuid::now_v7();
-    let _held = hold(&state, principal);
+    let held = hold(&state, principal);
     let mut tx = state.pool.begin().await?;
     let token = principal.actor().map(|t| *t.as_uuid());
     store::imports::insert(&mut *tx, id, file_name, &sha256, format, token).await?;
@@ -2529,6 +2529,7 @@ async fn upload(
     )
     .await?;
     tx.commit().await?;
+    held.did(id);
     again::ask_now(&state, principal, &levels, &unsure).await;
     Ok(respond_created(&now(&state, id).await?))
 }
@@ -2766,7 +2767,7 @@ async fn refresh(
     Path(id): Path<Uuid>,
     IfMatch(version): IfMatch,
 ) -> Result<Response, Problem> {
-    let _held = hold(&state, principal);
+    let held = hold(&state, principal);
     let mut tx = state.pool.begin().await?;
     let import = store::imports::get(&mut *tx, id)
         .await?
@@ -2813,6 +2814,7 @@ async fn refresh(
     )
     .await?;
     tx.commit().await?;
+    held.did(id);
     again::ask_now(&state, principal, &levels, &unsure).await;
     Ok(respond(StatusCode::OK, &now(&state, id).await?))
 }
