@@ -118,6 +118,19 @@ systemctl --user enable --now podman-auto-update.timer
 To update now, run `podman auto-update`. If a release can't be pulled, `deploy/build-images`
 builds it from your clone.
 
+### Go back a release
+
+In `exchequer-server.container`, set `Image=` to the release, such as
+`ghcr.io/honkeandpastrami/exchequer-server:9.1`, then:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user restart exchequer-server.service
+```
+
+If the app then says it needs a newer version, [restore](#restore) a backup made by the
+release you went back to. Its name has the release.
+
 ### Backup manager not set up
 
 If Setup → Backups says so, copy its unit and set `Volume=` to your backup directory:
