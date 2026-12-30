@@ -2,8 +2,8 @@
 	import Button from '#lib/components/Button.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { all, api, ok, resume, type Schemas } from '#lib/api/client.ts';
-	import { about, type Job } from '#lib/api/jobs.svelte.ts';
+	import { all, api, jobs, ok, resume, type Schemas } from '#lib/api/client.ts';
+	import { about } from '#lib/api/jobs.svelte.ts';
 	import Committed from '#lib/components/Committed.svelte';
 	import Failure from '#lib/components/Failure.svelte';
 	import Mark from '#lib/components/Mark.svelte';
@@ -45,13 +45,7 @@
 
 	/** What was still running when the page opened. */
 	async function pickUp() {
-		let running: Job[];
-		try {
-			running = ok(await api.GET('/api/v1/jobs', { params: { query: { running: true } } }));
-		} catch {
-			// The page shows what's staged either way.
-			return;
-		}
+		const running = await jobs({ running: true });
 		await Promise.all(
 			running
 				.filter((j) => j.kind !== 'undo')

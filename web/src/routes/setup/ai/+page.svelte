@@ -5,6 +5,7 @@
 	import Button from '#lib/components/Button.svelte';
 	import Failure from '#lib/components/Failure.svelte';
 	import PageHeading from '#lib/components/PageHeading.svelte';
+	import Progress from '#lib/components/Progress.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import Tag from '#lib/components/Tag.svelte';
 	import { stampName } from '#lib/dates.ts';
@@ -159,10 +160,11 @@
 					</div>
 				</div>
 				{#if e.state === 'running'}
-					<label class="progress">
-						<progress max={e.months} value={e.months_done}></progress>
-						{e.months_done} of {e.months} months
-					</label>
+					<Progress
+						words="{e.months_done} of {e.months} months"
+						done={e.months_done}
+						total={e.months}
+					/>
 				{:else if e.state === 'failed'}
 					<p class="failed">Failed: {e.failure}</p>
 				{:else if look === 'wide'}
@@ -265,11 +267,6 @@
 	.actions.narrow {
 		flex-direction: column;
 		align-items: start;
-	}
-	.progress {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
 	}
 	.failed {
 		margin: 0;

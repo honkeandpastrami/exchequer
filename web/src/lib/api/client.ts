@@ -77,6 +77,15 @@ export function ok<T>(r: { data?: T; error?: unknown; response: Response }): T {
 	return r.data;
 }
 
+/** The jobs running, or the last ones about something; none if that can't be
+ * asked: pages show what's there either way. */
+export async function jobs(query: { running: true } | { subject: string }): Promise<Job[]> {
+	return api
+		.GET('/api/v1/jobs', { params: { query } })
+		.then(ok)
+		.catch(() => []);
+}
+
 /** The answer of a job found running or done, as if this page had asked. */
 export async function resume<T>(
 	j: Job

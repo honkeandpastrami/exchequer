@@ -8,8 +8,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, done, ok, resume, type Schemas } from '#lib/api/client.ts';
-	import { about, type Job } from '#lib/api/jobs.svelte.ts';
+	import { api, done, jobs, ok, resume, type Schemas } from '#lib/api/client.ts';
+	import { about } from '#lib/api/jobs.svelte.ts';
 	import Failure from '#lib/components/Failure.svelte';
 	import PageHeading from '#lib/components/PageHeading.svelte';
 	import Quantities from '#lib/components/Quantities.svelte';
@@ -98,14 +98,7 @@
 
 	/** Undoing that was running when the page opened. */
 	async function pickUp() {
-		let running: Job[];
-		try {
-			running = ok(await api.GET('/api/v1/jobs', { params: { query: { running: true } } }));
-		} catch {
-			// The page shows what happened either way.
-			return;
-		}
-		for (const j of running.filter((j) => j.kind === 'undo'))
+		for (const j of (await jobs({ running: true })).filter((j) => j.kind === 'undo'))
 			undoing(j.subject ?? '', () => resume(j));
 	}
 	pickUp();

@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
-	import { all, api, ApiError, done, ok, resume, type Schemas } from '#lib/api/client.ts';
+	import { all, api, ApiError, done, jobs, ok, resume, type Schemas } from '#lib/api/client.ts';
 	import Amount from '#lib/components/Amount.svelte';
 	import ChangeRow from '#lib/components/ChangeRow.svelte';
 	import Committed from '#lib/components/Committed.svelte';
@@ -68,7 +68,7 @@
 		unconfirmedQuestion,
 		type Side
 	} from '#lib/views/staging.ts';
-	import { about, type Job } from '#lib/api/jobs.svelte.ts';
+	import { about } from '#lib/api/jobs.svelte.ts';
 	import { otherThanExpected } from '#lib/views/recurring.ts';
 	import { effectOn, recurringNames } from '#lib/views/transactions.ts';
 
@@ -672,14 +672,8 @@
 	 * was closed. */
 	async function pickUp() {
 		const of = id;
-		let last: Job | undefined;
-		try {
-			[last] = ok(await api.GET('/api/v1/jobs', { params: { query: { subject: of } } }));
-		} catch {
-			// The set shows either way.
-		}
-		if (!last || of !== id) return;
-		const j = last;
+		const j = (await jobs({ subject: of })).at(0);
+		if (!j || of !== id) return;
 		const missing = failure instanceof ApiError && failure.status === 404;
 		if (!j.answer) {
 			if (j.kind === 'commit') await committing(() => resume(j));
