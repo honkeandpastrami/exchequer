@@ -28,7 +28,7 @@ Run everything as the non-root user that will own the service, from a clone of t
    - `exchequer-backup-manager.container`: set `Volume=` to your backup directory. The limits
      on how long and how much to keep are there too.
 
-4. Optional: for [remote AI](../docs/ai.md#remote-ai) or stock and fund prices from Tiingo,
+4. Optional: for remote AI, or stock and fund prices from Tiingo,
    store the key, pasted on stdin, and uncomment its lines in `exchequer-server.container`:
 
    ```sh
@@ -116,7 +116,7 @@ systemctl --user enable --now podman-auto-update.timer
 ```
 
 To update now, run `podman auto-update`. To go back a release, see
-[Deployment](../docs/deployment.md#deployment). If a release can't be pulled,
+[Going back a release](../docs/deployment.md#going-back-a-release). If a release can't be pulled,
 `deploy/build-images` builds it from your clone.
 
 ### Backup manager not set up
