@@ -2,6 +2,9 @@
 //! their circumstances weigh, and its calibration. Changing one changes
 //! what the method suggests: it's then a new version of it.
 
+/// The method in use, unless the server's configuration names another.
+pub const IN_USE: &str = "lexical-knn-v3";
+
 /// Neighbors that vote.
 pub const K: usize = 15;
 /// Less similar texts don't count as neighbors.

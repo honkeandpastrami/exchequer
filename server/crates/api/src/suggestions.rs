@@ -13,7 +13,7 @@ use suggest::{
     Candidate, Due, Facts, History, Label, Method, Row, Statement, StatementKind, Suggester, Value,
     stack,
 };
-use suggest_remote_ai::QUESTIONS;
+use suggest_remote_ai::params::IN_USE;
 use uuid::Uuid;
 
 use crate::problem::Problem;
@@ -38,7 +38,7 @@ pub struct Suggestions {
 impl Default for Suggestions {
     /// The default local method.
     fn default() -> Self {
-        Self::new(suggest_local_ai::METHODS.first().copied())
+        Self::new(Some(suggest_local_ai::in_use()))
     }
 }
 
@@ -180,11 +180,10 @@ impl Suggestions {
         levels.extend(local.clone());
         if let Some(r) = self.remote.clone() {
             let catalog = catalog(db).await?;
-            let level = tokio::task::spawn_blocking(move || {
-                r.level(&history, &catalog, local, QUESTIONS[0])
-            })
-            .await
-            .map_err(|_| Problem::internal())?;
+            let level =
+                tokio::task::spawn_blocking(move || r.level(&history, &catalog, local, IN_USE))
+                    .await
+                    .map_err(|_| Problem::internal())?;
             levels.push(Arc::new(level));
         }
         Ok(levels)

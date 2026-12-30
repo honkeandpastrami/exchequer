@@ -13,6 +13,7 @@ use common::{Response, call};
 use external_calls::decision::{Answer, Decide, Decision, Error, Question};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use suggest_remote_ai::params::IN_USE;
 
 /// Picks a fixed option per question when offered, at 0.95, and keeps what
 /// it was asked.
@@ -110,7 +111,7 @@ async fn remote_ai_answers_what_local_ai_leaves_unsure(pool: PgPool) {
             &json!(h.alex_credit),
             &json!("remote"),
             &json!("decision-model"),
-            &json!("q4"),
+            &json!(format!("q{IN_USE}")),
             &json!("decision-model: 0.95")
         ),
         "{s}"
@@ -275,7 +276,11 @@ async fn an_evaluation_asks_remote_ai_only_if_told_to(pool: PgPool) {
     let v = &versions[0];
     assert_eq!(
         (&v["local"], &v["questions"], &v["in_use"]),
-        (&json!("lexical-knn-v3"), &json!(4), &json!(true))
+        (
+            &json!(suggest_local_ai::params::IN_USE),
+            &json!(IN_USE),
+            &json!(true)
+        )
     );
     // Remote AI says the store, which it was.
     let counterparty = &v["labels"][0];

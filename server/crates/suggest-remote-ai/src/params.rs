@@ -4,6 +4,9 @@
 
 use time::Duration;
 
+/// The version of the questions in use, one of [`crate::QUESTIONS`].
+pub const IN_USE: u32 = 4;
+
 /// Similar past transactions shown per row.
 pub const SIMILAR: usize = 10;
 /// Of how many similar past transactions wrong suggestions are looked for, and

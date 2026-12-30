@@ -11,6 +11,7 @@ use common::{Response, call};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use store::imports::{AccountSuggestion, SuggestionRow};
+use suggest_local_ai::{METHODS, in_use, params::IN_USE};
 use uuid::Uuid;
 
 const CSV: &str = "Date,Description,Amount\n\
@@ -90,9 +91,9 @@ async fn a_suggested_account_counts_only_when_confident(pool: PgPool) {
         .send()
         .await;
     let id = r.id();
-    let local = suggester(&pool, "local", "lexical-knn").await;
+    let local = suggester(&pool, "local", in_use().name()).await;
     // The same identity is the same suggester.
-    assert_eq!(suggester(&pool, "local", "lexical-knn").await, local);
+    assert_eq!(suggester(&pool, "local", in_use().name()).await, local);
 
     let suggest = |confidence: i16| {
         let pool = pool.clone();
@@ -532,7 +533,7 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
             &json!(h.alex_credit),
             &json!(true),
             &json!(true),
-            &json!("lexical-knn"),
+            &json!(in_use().name()),
             &json!("unconfirmed")
         ),
         "{s}"
@@ -558,7 +559,7 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
     let local = &all[0]["suggestions"][0]["suggester"];
     assert_eq!(
         (&local["kind"], &local["version"]),
-        (&json!("local"), &json!("3"))
+        (&json!("local"), &json!(in_use().version()))
     );
     assert!(local["details"]["snapshot"].is_string(), "{local}");
     // A stranger: nothing confident, so it isn't ready.
@@ -639,10 +640,12 @@ async fn an_evaluation_compares_versions_on_past_months(pool: PgPool) {
     let r = h.send(&pool, "GET", "/api/v1/suggesters", None).await;
     assert_eq!(
         r.body["local"],
-        json!([
-            { "id": "lexical-knn-v3", "in_use": true },
-            { "id": "ranked-v1", "in_use": false }
-        ])
+        json!(
+            METHODS
+                .iter()
+                .map(|m| json!({ "id": m.id(), "in_use": m.id() == IN_USE }))
+                .collect::<Vec<_>>()
+        )
     );
 
     let r = h
@@ -665,17 +668,12 @@ async fn an_evaluation_compares_versions_on_past_months(pool: PgPool) {
     // Remote AI isn't configured.
     assert_eq!(result.get("requests"), Some(&Value::Null));
     let versions = result["versions"].as_array().unwrap();
-    let names: Vec<_> = versions
-        .iter()
-        .map(|v| (&v["local"], &v["in_use"]))
-        .collect();
-    assert_eq!(
-        names,
-        [
-            (&json!("lexical-knn-v3"), &json!(true)),
-            (&json!("ranked-v1"), &json!(false))
-        ]
-    );
+    assert_eq!(versions.len(), METHODS.len());
+    // What's in use comes first.
+    for (i, v) in versions.iter().enumerate() {
+        assert_eq!(v["in_use"], json!(i == 0));
+        assert_eq!(v["local"] == json!(IN_USE), i == 0, "{v}");
+    }
     let counterparty = &versions[0]["labels"][0];
     assert_eq!(
         (
@@ -934,7 +932,7 @@ async fn confirmed_rows_make_an_import_ready_until_they_change(pool: PgPool) {
 /// Two levels' answers, stored as if they had been given: remote AI's shown,
 /// local AI's not.
 async fn answers(pool: &PgPool, id: &str, position: i32, shown: &str, unshown: &str) {
-    let local = suggester(pool, "local", "lexical-knn").await;
+    let local = suggester(pool, "local", in_use().name()).await;
     let remote = suggester(pool, "remote", "decision-model").await;
     let mut db = pool.acquire().await.unwrap();
     let id = uuid(id);

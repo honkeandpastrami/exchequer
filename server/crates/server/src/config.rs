@@ -63,8 +63,8 @@ pub struct Config {
     /// zone: what "today" and a bank file's dates mean. The image has no
     /// time zone files; the names come with the binary.
     pub zone: TimeZone,
-    /// `EXCHEQUER_LOCAL_AI`: the local AI method, by its ID,
-    /// default the one in use (`lexical-knn-v3`); `off` for none.
+    /// `EXCHEQUER_LOCAL_AI`: the local AI method, by its ID, default
+    /// [`suggest_local_ai::params::IN_USE`]; `off` for none.
     pub local_ai: Option<String>,
     /// Remote AI, when its endpoint, deployment and key are all
     /// given; none of them, no remote AI.
@@ -313,7 +313,7 @@ impl Config {
                         });
                     }
                 },
-                None => suggest_local_ai::METHODS.first().map(|m| m.id()),
+                None => Some(suggest_local_ai::in_use().id()),
             },
             remote_ai,
             prices,
