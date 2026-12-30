@@ -4,15 +4,13 @@ One issue, one problem. The title says what's wrong or wanted, in plain words.
 
 ## Type: what kind of issue
 
-Every issue has exactly one type.
+Every issue has exactly one type. Don't use the `bug` and `enhancement` labels.
 
 | Type | When |
 |---|---|
-| **Bug** | Something behaves differently from the design or from what's obviously intended |
+| **Bug** | Something behaves differently from what's obviously intended |
 | **Feature** | Something new, or a change to how something works |
 | **Task** | Work with no visible behavior change: cleanup, docs, deployment, tests |
-
-The type replaces the old `bug` and `enhancement` labels; don't use those.
 
 ## Labels: where it is
 

@@ -1,7 +1,6 @@
 # UX principles
 
-How the web app behaves. A screen that can't follow these is
-a reason to change this doc, not to make an exception.
+A screen that can't follow these is a reason to change this doc, not to make an exception.
 
 ## 1. The user decides
 
@@ -40,7 +39,6 @@ a reason to change this doc, not to make an exception.
   mistaken for data.
 - A status is a symbol plus a word, never colour alone.
 - Only meaningful choices are offered.
-
 - A chart's shape follows its question: lines for how amounts move over time, stacked
   columns for the parts of a total period by period, horizontal bars to rank categories.
 
@@ -68,25 +66,15 @@ a reason to change this doc, not to make an exception.
 
 ## 9. Short text
 
-- A label or a one-line hint. Explanations go in the docs.
+- A label or a one-line hint.
 - No paragraph at the top of a page, and no footnotes at the bottom. What the user needs
   goes where it applies: a label, a column header, a field hint.
 
 ## 10. Privacy
 
 - Identifiers are masked by default; one remembered setting shows them, everywhere at once.
-  It's a display choice only, decided in one place.
 
 ## 11. Dates
-
-- One date system, from `web/src/lib/components/dates/`; a page never adds a date control of
-  its own (lint enforces it).
-
-  | What the page needs            | Component     |
-  | ------------------------------ | ------------- |
-  | Its current day, month or year | `DateStepper` |
-  | A run of months                | `MonthRange`  |
-  | A day in a form or a filter    | `DateField`   |
 
 - Every date shown has one format: `Aug 14, 2026`, `Aug 2026`, `2026`,
   `Sep 2025 – Aug 2026`.

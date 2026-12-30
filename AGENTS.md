@@ -1,8 +1,7 @@
 # Working in this repo
 
 `just --list` has the commands. [`docs/ledger.md`](docs/ledger.md) has the accounting rules
-the code must follow, and [`docs/deployment.md`](docs/deployment.md) how to open a pull
-request.
+the code must follow.
 
 ## Rules
 
@@ -16,15 +15,15 @@ request.
   everything else.
 - Every button is `web/src/lib/components/Button.svelte`. If a button needs something it
   can't do, change it there, for all of them.
+- Every merge to `main` is a release. Label a pull request `release:patch`, or
+  `release:major` if it adds a feature or changes how the app, the API or the MCP tools are
+  meant to work.
+- A migration declares what it changes in existing data, with the functions in
+  `0034_migration_audit.sql`. Test it through `store::upgrade::run`.
 
 ## Writing
 
-This goes for docs, comments, pull requests and text in the app.
-
-- Most changes need no new text in any doc. If one does, change the sentence that's already
-  there instead of adding another.
-- Write what the reader needs to do or decide. How it works is in the code.
-- No history: delete what no longer applies. Git has it.
+- A doc says only what someone must do or decide, and can't learn from the app or the code.
+- No history, in docs or comments: delete what no longer applies. Git has it.
 - Code cites a `.md` file only as a last resort. Say what matters in the comment.
-- `deploy/README.md` has only steps an operator takes.
 - In the app, state facts, not who should do or ask what.
