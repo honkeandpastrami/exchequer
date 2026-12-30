@@ -1,4 +1,6 @@
-{#- A party, by its past year (`usage`). #}
+{#- A party, by its past year (`usage`), and what it was
+    mistaken for. #}
+{% from "macros.j2" import mistaken_for %}
 {% if party %}a {{ party.kind }};{% endif %}
 {% if not usage %}
   not used in the past year
@@ -7,3 +9,4 @@
   usual counterparties {{ usage.counterparties|join(", ") }};
   {{ usage.count }} times in the past year
 {% endif %}
+{{- mistaken_for(mistaken) }}

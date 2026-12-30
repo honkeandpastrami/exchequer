@@ -678,6 +678,36 @@ impl Suggester for Model {
     fn similar(&self, row: &Row, n: usize) -> Vec<Uuid> {
         self.index.similar(row, n)
     }
+
+    fn likeliest(&self, row: &Row, n: usize) -> Vec<(Label, Vec<(Value, u16)>)> {
+        let mut out = self.index.likeliest(row, n);
+        let key = normalize::key(row.text());
+        let q = self.index.query(row, &key);
+        let found = self.retrieve(&q);
+        for (label, ranker) in &self.rankers {
+            out.retain(|o| o.0 != *label);
+            if row.facts.get(*label).is_some() {
+                continue;
+            }
+            let all = self.candidates(&q, &row.due, &found, *label);
+            let known: Vec<[f64; FEATURES]> = all.iter().map(|c| c.known).collect();
+            let scores = score(&ranker.trees, &known);
+            // Each is scored on its own; only one is right.
+            let total = scores.iter().sum::<f64>().max(1.0);
+            let mut top: Vec<(Value, u16)> = all
+                .iter()
+                .zip(scores)
+                .map(|(c, s)| (c.value, (s / total * 1000.0).round() as u16))
+                .collect();
+            top.sort_by_key(|t| std::cmp::Reverse(t.1));
+            top.truncate(n);
+            if !top.is_empty() {
+                out.push((*label, top));
+            }
+        }
+        out.sort_by_key(|o| o.0);
+        out
+    }
 }
 
 #[cfg(test)]

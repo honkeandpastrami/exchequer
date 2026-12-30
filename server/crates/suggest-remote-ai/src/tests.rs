@@ -169,6 +169,7 @@ fn history() -> History {
         examples,
         recurring: vec![],
         names: Vec::new(),
+        corrections: Vec::new(),
     }
 }
 
@@ -396,6 +397,7 @@ fn cash_is_named_apart() {
         examples: vec![example(200, CASH), example(201, CASH_SHOP)],
         recurring: vec![],
         names: Vec::new(),
+        corrections: Vec::new(),
     };
     let evidence = Evidence(vec![Uuid::from_u128(200), Uuid::from_u128(201)]);
     let l = Remote::new(fake.clone(), 2).level(
@@ -508,7 +510,7 @@ fn context_shuffle(items: &mut [u32], seed: &str) {
             .collect(),
         ..Catalog::default()
     };
-    let ctx = context::Context::new(&History::default(), &c);
+    let ctx = context::Context::new(&History::default(), &c, QUESTIONS[0]);
     let (_, asked) = ctx.row(
         &Row {
             account: None,
@@ -522,7 +524,7 @@ fn context_shuffle(items: &mut [u32], seed: &str) {
             due: Vec::new(),
             duplicates: None,
         },
-        &[],
+        &context::Evidence::default(),
     );
     let order: Vec<u32> = asked
         .iter()
@@ -569,4 +571,107 @@ fn a_statement_is_asked_its_account() {
 fn the_templates_parse() {
     // Loading the labels parses every template.
     assert_eq!(prompts::LABELS.cannot_tell, "(cannot tell)");
+}
+
+/// The local level's evidence, with what it finds likeliest.
+struct Likeliest(Vec<(Label, Vec<(Value, u16)>)>);
+
+impl Suggester for Likeliest {
+    fn identity(&self) -> &Identity {
+        unimplemented!()
+    }
+    fn labels(&self, rows: &[Row]) -> Vec<Proposal> {
+        vec![Proposal::default(); rows.len()]
+    }
+    fn account(&self, _: &Statement) -> Option<Guess<Uuid>> {
+        None
+    }
+    fn likeliest(&self, _: &Row, _: usize) -> Vec<(Label, Vec<(Value, u16)>)> {
+        self.0.clone()
+    }
+}
+
+#[test]
+fn past_mistakes_and_the_likeliest_values_are_shown() {
+    let mut h = history();
+    // The cafe sells groceries too, once suggested as dining by both levels.
+    // What was suggested then no longer exists for the other.
+    h.examples[1].labels.category = Value::Id(GROCERIES);
+    h.examples[1].amount = Decimal::new(-4187, 2);
+    let wrong = |label, wrong| suggest::Correction {
+        transaction: h.examples[1].transaction,
+        label,
+        wrong,
+    };
+    h.corrections = vec![
+        wrong(Label::Category, Value::Id(DINING)),
+        wrong(Label::Category, Value::Id(DINING)),
+        wrong(Label::Purpose, Value::Id(Uuid::from_u128(999))),
+    ];
+    let fake = Arc::new(Fake::new(pick));
+    let evidence = Likeliest(vec![
+        (Label::Counterparty, vec![(Value::Id(CAFE), 960)]),
+        (
+            Label::Category,
+            vec![(Value::Id(DINING), 584), (Value::Id(GROCERIES), 352)],
+        ),
+    ]);
+    let evidence: Arc<dyn Suggester> = Arc::new(evidence);
+    for version in QUESTIONS {
+        let l = Remote::new(fake.clone(), 1).level(&h, &catalog(), Some(evidence.clone()), version);
+        l.labels(&[Row {
+            bank: Some("THE BANK'S OWN".into()),
+            ..row("CAFE CORNER NEW TEXT", Facts::default())
+        }]);
+    }
+
+    let asked = fake.asked.lock().unwrap();
+    assert_eq!(asked.len(), 2);
+    // Version 4 shows none of it.
+    let v4 = serde_json::to_string(&asked[0].0).unwrap();
+    for new in ["local_ai", "this_merchant", "corrections", "BANK"] {
+        assert!(!v4.contains(new), "{v4}");
+    }
+    let mut v4 = asked[0].1.iter().flat_map(|q| &q.options);
+    assert!(v4.all(|o| !o.1.contains("mistaken")));
+    let (state, questions) = &asked[1];
+    assert_eq!(
+        state["local_ai"],
+        serde_json::json!({
+            "counterparty": ["Corner Cafe 96%"],
+            "category": ["Dining 58%", "Groceries 35%"],
+        })
+    );
+    assert_eq!(
+        state["this_merchant"],
+        serde_json::json!({
+            "counterparty": ["Corner Cafe 2 times, usually 4.50 to 41.87"],
+            "category": [
+                "Dining 1 times, usually 4.50",
+                "Groceries 1 times, usually 41.87",
+            ],
+            "purpose": ["(no purpose) 2 times, usually 4.50 to 41.87"],
+        })
+    );
+    assert_eq!(
+        state["corrections"],
+        serde_json::json!(["CORNER CAFE #, 41.87: category is Groceries, not Dining"])
+    );
+    // The likeliest counterparty is an option, though no text is alike.
+    assert!(questions[0].options.iter().any(|o| o.0 == "Corner Cafe"));
+    let option = |name: &str| {
+        let o = questions[1].options.iter().find(|o| o.0 == name);
+        o.unwrap().1.clone()
+    };
+    assert!(
+        option("Groceries").ends_with("; mistaken for Dining 1 times: Corner Cafe, 41.87"),
+        "{}",
+        option("Groceries")
+    );
+    assert!(!option("Dining").contains("mistaken"));
+    assert!(
+        questions[1]
+            .instructions
+            .contains("\"corrections\" are past wrong answers")
+    );
 }

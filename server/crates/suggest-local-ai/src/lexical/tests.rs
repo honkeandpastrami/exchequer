@@ -116,6 +116,7 @@ fn history() -> History {
         examples,
         recurring: vec![],
         names: Vec::new(),
+        corrections: Vec::new(),
     }
 }
 

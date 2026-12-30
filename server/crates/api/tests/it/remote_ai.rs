@@ -163,6 +163,89 @@ async fn remote_ai_answers_what_local_ai_leaves_unsure(pool: PgPool) {
     assert!(!sent.contains("41111"), "{sent}");
 }
 
+/// The evaluation asked for, once it ended.
+async fn evaluate(pool: &PgPool, h: &H, fake: &Arc<Fake>, body: Value) -> Value {
+    let path = "/api/v1/suggesters/evaluations";
+    let r = call(pool, "POST", path)
+        .token(&h.t)
+        .suggestions(with_remote(fake))
+        .json(body)
+        .send()
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    for _ in 0..200 {
+        let r = h.send(pool, "GET", path, None).await;
+        if r.body["items"][0]["state"] != "running" {
+            return r.body["items"][0].clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("it's still running");
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn remote_ai_is_shown_what_was_corrected(pool: PgPool) {
+    let h = H::new(&pool).await;
+    spend(&pool, &h, "2026-02-01", "CORNER CAFE").await;
+    spend(&pool, &h, "2026-02-08", "CORNER CAFE").await;
+    let fake = Arc::new(Fake::default());
+    let upload = async |csv: &'static str| {
+        let r = call(
+            &pool,
+            "POST",
+            format!("/api/v1/staging/files?account_id={}", h.alex_credit),
+        )
+        .token(&h.t)
+        .bytes(csv.as_bytes().to_vec())
+        .suggestions(with_remote(&fake))
+        .send()
+        .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        r
+    };
+    // Remote AI says it's for the household; it's Alex's.
+    let r = upload("Date,Description,Amount\n03/01/2026,CORNER CAFE,-4.50\n").await;
+    let path = format!("/api/v1/staging/{}", r.id());
+    let r = call(&pool, "PATCH", format!("{path}/rows/0/0"))
+        .token(&h.t)
+        .if_match(&r.etag())
+        .json(json!({ "purpose_id": h.alex }))
+        .send()
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let etag = h.send(&pool, "GET", &path, None).await.etag();
+    let r = call(&pool, "POST", format!("{path}/commit"))
+        .token(&h.t)
+        .if_match(&etag)
+        .send()
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    spend(&pool, &h, "2026-04-09", "CORNER CAFE").await;
+    spend(&pool, &h, "2026-05-01", "CORNER CAFE").await;
+    fake.asked.lock().unwrap().clear();
+    let e = evaluate(
+        &pool,
+        &h,
+        &fake,
+        json!({ "months": 1, "remote": true, "local": [] }),
+    )
+    .await;
+    assert_eq!(e["state"], json!("done"), "{e}");
+    let asked = fake.asked.lock().unwrap();
+    let corrections: Vec<&Value> = asked
+        .iter()
+        .filter_map(|(state, _)| state.get("corrections"))
+        .collect();
+    // From version 5 on.
+    assert_eq!(
+        corrections,
+        [&json!([
+            "CORNER CAFE, 4.50: purpose is Alex, not Household"
+        ])]
+    );
+}
+
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn an_evaluation_asks_remote_ai_only_if_told_to(pool: PgPool) {
     let h = H::new(&pool).await;
@@ -170,23 +253,14 @@ async fn an_evaluation_asks_remote_ai_only_if_told_to(pool: PgPool) {
         spend(&pool, &h, day, "CORNER CAFE").await;
     }
     let fake = Arc::new(Fake::default());
-    let path = "/api/v1/suggesters/evaluations";
     let evaluate = async |remote: bool| {
-        let r = call(&pool, "POST", path)
-            .token(&h.t)
-            .suggestions(with_remote(&fake))
-            .json(json!({ "months": 1, "remote": remote, "local": [] }))
-            .send()
-            .await;
-        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
-        for _ in 0..200 {
-            let r = h.send(&pool, "GET", path, None).await;
-            if r.body["items"][0]["state"] != "running" {
-                return r.body["items"][0].clone();
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        panic!("it's still running");
+        evaluate(
+            &pool,
+            &h,
+            &fake,
+            json!({ "months": 1, "remote": remote, "local": [], "questions": [] }),
+        )
+        .await
     };
 
     // The account, then the row's labels.

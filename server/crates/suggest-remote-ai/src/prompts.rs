@@ -18,9 +18,12 @@ macro_rules! templates {
 const TEMPLATES: &[(&str, &str)] = templates!(
     "labels.j2",
     "macros.j2",
-    "questions/counterparty.j2",
-    "questions/category.j2",
-    "questions/purpose.j2",
+    "questions/v4/counterparty.j2",
+    "questions/v5/counterparty.j2",
+    "questions/v4/category.j2",
+    "questions/v5/category.j2",
+    "questions/v4/purpose.j2",
+    "questions/v5/purpose.j2",
     "questions/account.j2",
     "questions/recurring.j2",
     "options/counterparty.j2",
@@ -29,6 +32,8 @@ const TEMPLATES: &[(&str, &str)] = templates!(
     "options/account.j2",
     "options/recurring.j2",
     "state/recurs.j2",
+    "state/used.j2",
+    "state/correction.j2",
 );
 
 // The templates are part of the source: one that doesn't parse or render
@@ -51,6 +56,17 @@ pub fn render(name: &str, ctx: &Json) -> String {
         .and_then(|t| t.render(Serde(ctx)))
         .unwrap_or_else(|e| panic!("{name}: {e:#}"));
     s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A question's instructions: a version's own (`questions/v<version>/`), or
+/// those every version shares.
+pub fn instructions(version: u32, name: &str) -> String {
+    let own = format!("questions/v{version}/{name}.j2");
+    if ENV.get_template(&own).is_ok() {
+        render(&own, &Json::Null)
+    } else {
+        render(&format!("questions/{name}.j2"), &Json::Null)
+    }
 }
 
 /// The names of the options that stand for "none" or for no answer, and
