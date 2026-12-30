@@ -27,6 +27,7 @@ pub mod idempotency;
 pub mod import_batches;
 pub mod imports;
 pub mod installation;
+pub mod jobs;
 pub mod learned;
 pub mod opening_balances;
 pub mod parties;

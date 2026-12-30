@@ -39,6 +39,7 @@ use crate::AppState;
 use crate::auth::Principal;
 use crate::common::{Actors, Who, audit, nullable, write_error};
 use crate::conventions::{IfMatch, IfNoneMatch, Page, PageParams, etag};
+use crate::jobs::{self, JobPhase};
 use crate::problem::{Json, Path, Problem, Query};
 use crate::suggestions;
 use crate::transactions::{Leg, MAX_SPLITS, NewSplit, NewTransaction, create_in};
@@ -1392,8 +1393,10 @@ pub(crate) async fn refresh_others(
 ) -> Result<(), Problem> {
     let before = matched(db).await?;
     let statements = staged_statements(db, Some(except)).await?;
+    jobs::phase(JobPhase::Staged, statements.len()).await;
     for (import, statement) in &statements {
         restatus(db, *import, *statement, &HashSet::new()).await?;
+        jobs::step(1).await;
     }
     let forgot = suggestions::forget_paid(db, &statements).await?;
     let mut touched = rematch(db, &HashSet::new()).await?;
@@ -1865,6 +1868,13 @@ async fn shown(
     let all = store::imports::suggestions(&mut *db, import_id, &keys).await?;
     let agents = rows.iter().filter_map(|r| r.agent_id);
     let by = suggesters(db, all.iter().map(|s| s.suggester_id).chain(agents)).await?;
+    let mut suggested: HashMap<(i16, i32), Vec<SuggestionRow>> = HashMap::new();
+    for s in all {
+        suggested
+            .entry((s.statement, s.position))
+            .or_default()
+            .push(s);
+    }
     let statements: HashMap<i16, Option<Uuid>> = store::imports::statements(&mut *db, &[import_id])
         .await?
         .into_iter()
@@ -1877,11 +1887,9 @@ async fn shown(
     let splits = split_rows(db, import_id).await?;
     rows.into_iter()
         .map(|r| {
-            let mine: Vec<SuggestionRow> = all
-                .iter()
-                .filter(|s| (s.statement, s.position) == (r.statement, r.position))
-                .cloned()
-                .collect();
+            let mine = suggested
+                .remove(&(r.statement, r.position))
+                .unwrap_or_default();
             let pair = partner(&r).and_then(|k| pairs.get(&k)).cloned();
             let account = statements.get(&r.statement).copied().flatten();
             let parts = parts(&splits, &r);
@@ -2389,6 +2397,7 @@ async fn upload(
 
     let id = Uuid::now_v7();
     let held = hold(&state, principal);
+    jobs::phase(JobPhase::Suggesting, 0).await;
     let mut tx = state.pool.begin().await?;
     let token = principal.actor().map(|t| *t.as_uuid());
     store::imports::insert(&mut *tx, id, file_name, &sha256, format, token).await?;
@@ -2768,6 +2777,7 @@ async fn refresh(
     IfMatch(version): IfMatch,
 ) -> Result<Response, Problem> {
     let held = hold(&state, principal);
+    jobs::phase(JobPhase::Suggesting, 0).await;
     let mut tx = state.pool.begin().await?;
     let import = store::imports::get(&mut *tx, id)
         .await?
@@ -3554,6 +3564,7 @@ async fn carry_out(
     principal: Principal,
     id: Uuid,
 ) -> Result<Option<Committed>, Problem> {
+    jobs::phase(JobPhase::Checking, 0).await;
     let import = store::imports::get(&mut *tx, id)
         .await?
         .ok_or_else(Problem::internal)?;
@@ -3718,7 +3729,11 @@ async fn carry_out(
     // row: it's recorded already.
     let mut paired: HashMap<RowKey, Uuid> = HashMap::new();
     let mut batch_id = None;
+    if !rows.is_empty() {
+        jobs::phase(JobPhase::Rows, rows.len()).await;
+    }
     for r in &rows {
+        jobs::step(1).await;
         let s = statements
             .iter()
             .find(|s| s.position == r.statement)
@@ -4051,7 +4066,9 @@ async fn commit_ready(
             skipped: Some("it's gone".to_owned()),
         })
         .collect();
-    for i in imports {
+    let sets = imports.len();
+    for (n, i) in (1..).zip(imports) {
+        jobs::part(n, sets).await;
         let outcome = |committed: Option<Committed>, skipped: Option<String>| ReadyOutcome {
             id: i.id,
             title: i.title.clone().or_else(|| i.file_name.clone()),

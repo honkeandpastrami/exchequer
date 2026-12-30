@@ -20,12 +20,12 @@ use crate::staging::Set;
 /// Picks a fixed option per question when offered, at 0.95, and keeps what
 /// it was asked.
 #[derive(Default)]
-struct Fake {
+pub struct Fake {
     asked: Mutex<Vec<(Value, Vec<Question>)>>,
     /// Answers at 0.6 instead.
     unsure: bool,
     /// No answer comes while it's locked.
-    gate: tokio::sync::Mutex<()>,
+    pub gate: tokio::sync::Mutex<()>,
 }
 
 impl Fake {
@@ -83,7 +83,7 @@ impl Decide for Fake {
     }
 }
 
-fn with_remote(fake: &Arc<Fake>) -> api::Suggestions {
+pub fn with_remote(fake: &Arc<Fake>) -> api::Suggestions {
     api::Suggestions::default().with_remote(Some(Arc::new(suggest_remote_ai::Remote::new(
         fake.clone(),
         2,

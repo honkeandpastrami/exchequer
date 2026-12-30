@@ -5,6 +5,7 @@
 //! method's evidence.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
@@ -18,6 +19,7 @@ use suggest::{
 use suggest_remote_ai::params::{IN_USE, SIMILAR};
 use uuid::Uuid;
 
+use crate::jobs::{self, JobPhase};
 use crate::problem::Problem;
 
 /// A trained suggester, and what it was trained on (the method's ID and
@@ -581,10 +583,20 @@ pub(crate) async fn labels(
         .await?
         .into_iter()
         .collect();
-    let (stack, own) = (levels.clone(), rows.clone());
-    let (picks, open) = tokio::task::spawn_blocking(move || suggest(&stack, &own, &earlier))
-        .await
-        .map_err(|_| Problem::internal())?;
+    let (mut picks, mut open) = (Vec::with_capacity(rows.len()), Vec::new());
+    let (own, earlier) = (Arc::new(rows.clone()), Arc::new(earlier));
+    jobs::phase(JobPhase::Suggesting, rows.len()).await;
+    for start in (0..rows.len()).step_by(AT_ONCE) {
+        let some = start..rows.len().min(start + AT_ONCE);
+        let n = some.len();
+        let (stack, own, earlier) = (levels.clone(), own.clone(), earlier.clone());
+        let (p, o) = tokio::task::spawn_blocking(move || suggest(&stack, &own, &some, &earlier))
+            .await
+            .map_err(|_| Problem::internal())?;
+        picks.extend(p);
+        open.extend(o);
+        jobs::step(n).await;
+    }
     for (r, p) in staged.iter().zip(picks) {
         let at = (statement, r.position);
         let local = levels.local.as_deref();
@@ -667,6 +679,9 @@ pub(crate) async fn answered(
     Ok(())
 }
 
+/// Rows suggested for between two reports of progress.
+const AT_ONCE: usize = 250;
+
 /// A row still open after local AI.
 struct Open {
     index: usize,
@@ -679,9 +694,15 @@ struct Open {
 /// what it said.
 type Earlier = HashMap<usize, Vec<(usize, Proposal)>>;
 
-/// What local AI and remote AI's earlier answers suggest for each row, and
-/// the rows remote AI could tell more about.
-fn suggest(levels: &Levels, rows: &[Row], earlier: &Earlier) -> (Vec<Picks>, Vec<Open>) {
+/// What local AI and remote AI's earlier answers suggest for each of `some`
+/// of the rows, and those of them remote AI could tell more about.
+fn suggest(
+    levels: &Levels,
+    all: &[Row],
+    some: &Range<usize>,
+    earlier: &Earlier,
+) -> (Vec<Picks>, Vec<Open>) {
+    let rows = &all[some.clone()];
     let accounts = &levels.history.accounts;
     let mut picks = vec![Picks::default(); rows.len()];
     if let Some(local) = &levels.local {
@@ -700,12 +721,12 @@ fn suggest(levels: &Levels, rows: &[Row], earlier: &Earlier) -> (Vec<Picks>, Vec
     let mut open = Vec::new();
     for (index, asked) in stack::open(rows, &picks, accounts) {
         let local = picks[index].clone();
-        for (level, p) in earlier.get(&index).into_iter().flatten() {
+        for (level, p) in earlier.get(&(some.start + index)).into_iter().flatten() {
             stack::take(&mut picks[index], *level, &asked, p);
         }
         if levels.remote.is_some() {
             open.push(Open {
-                index,
+                index: some.start + index,
                 evidence: evidence(levels, &past, &asked),
                 asked,
                 local,

@@ -64,7 +64,7 @@ impl<S: Send + Sync> FromRequestParts<S> for IfNoneMatch {
 }
 
 /// The version an ETag of ours stands for.
-fn version(etag: &str) -> Option<i64> {
+pub(crate) fn version(etag: &str) -> Option<i64> {
     let digits = etag.trim().trim_start_matches("W/").trim_matches('"');
     digits.parse().ok()
 }
@@ -198,14 +198,14 @@ pub async fn idempotency(
     // away meanwhile: otherwise the claim would outlive it and block retries.
     let req = Request::from_parts(parts, Body::from(bytes));
     let pool = state.pool.clone();
-    let run = tokio::spawn(async move {
+    let run = tokio::spawn(crate::jobs::carried(async move {
         let res = next.run(req).await;
         let stored = store_response(&pool, token, &key, res).await;
         if stored.is_err() {
             store::idempotency::release(&pool, token, &key).await?;
         }
         stored
-    });
+    }));
     run.await.map_err(|_| Problem::internal())?
 }
 

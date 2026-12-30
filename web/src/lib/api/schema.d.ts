@@ -580,6 +580,46 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/jobs': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The latest jobs, newest first. Committing, undoing, uploading a bank file,
+		 *     checking a set for updates and changing a statement's account run as jobs,
+		 *     kept for a day. With `Prefer: respond-async, wait=<seconds>`, those are
+		 *     answered 202 with the job if they take longer; it holds the answer once
+		 *     there's one.
+		 */
+		get: operations['jobs_list'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/jobs/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** How far a job is, or its answer. */
+		get: operations['jobs_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/me': {
 		parameters: {
 			query?: never;
@@ -2485,6 +2525,52 @@ export interface components {
 			invite: components['schemas']['Invite'];
 			user: components['schemas']['User'];
 		};
+		/** @description An operation that can take a while: how far it is, or its answer. */
+		Job: {
+			answer?: components['schemas']['JobAnswer'] | null;
+			/** Format: date-time */
+			created_at: string;
+			/**
+			 * Format: int32
+			 * @description Of this phase, how much is done, of how much; 0 of 0 if there's
+			 *     nothing to count.
+			 */
+			done: number;
+			/** @description The file uploaded. */
+			file_name?: string | null;
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['JobKind'];
+			/**
+			 * Format: int32
+			 * @description Which set it's at, of how many.
+			 */
+			part?: number | null;
+			/** Format: int32 */
+			parts?: number | null;
+			phase?: components['schemas']['JobPhase'] | null;
+			/** @description The ID of the set, or of the operation undone. */
+			subject?: string | null;
+			/** Format: int32 */
+			total: number;
+			/** @description The set's version it was asked of: its ETag. */
+			version?: string | null;
+		};
+		/** @description What the request would have been answered. */
+		JobAnswer: {
+			body?: Record<string, never> | null;
+			etag?: string | null;
+			/** Format: int32 */
+			status: number;
+		};
+		/** @enum {string} */
+		JobKind: 'commit' | 'commit_ready' | 'undo' | 'upload' | 'refresh' | 'account';
+		/**
+		 * @description What a job is doing.
+		 * @enum {string}
+		 */
+		JobPhase:
+			'checking' | 'rows' | 'changes' | 'payments' | 'staged' | 'suggesting' | 'asking' | 'undoing';
 		/**
 		 * @description Derived from who is on each side; never stored or entered.
 		 * @enum {string}
@@ -6536,6 +6622,62 @@ export interface operations {
 			};
 			/** @description Unprocessable Entity */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	jobs_list: {
+		parameters: {
+			query?: {
+				/** @description Only those still running. */
+				running?: boolean;
+				/** @description Only those about this set, or the undoing of this operation. */
+				subject?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Job'][];
+				};
+			};
+		};
+	};
+	jobs_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Job'];
+				};
+			};
+			/** @description Not Found */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

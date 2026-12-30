@@ -511,17 +511,23 @@ pub async fn known_fingerprints(
 ) -> Result<Vec<KnownFingerprint>, sqlx::Error> {
     sqlx::query_as!(
         KnownFingerprint,
-        r#"SELECT u.fp AS "asked!", f.fingerprint, f.transaction_id,
+        r#"SELECT f.fp AS "asked!", f.fingerprint AS "fingerprint!",
+                  f.transaction_id AS "transaction_id!",
                   coalesce(array_agg(r.raw ORDER BY r.imported_at)
                                FILTER (WHERE r.raw IS NOT NULL), '{}') AS "raws!"
-           FROM unnest($2::text[]) AS u(fp)
-           JOIN import_fingerprint f
-             ON f.account_id = $1
-            AND (f.fingerprint = u.fp OR starts_with(f.fingerprint, u.fp || '~'))
+           FROM (SELECT u.fp, f.*
+                 FROM unnest($2::text[]) AS u(fp)
+                 JOIN import_fingerprint f ON f.account_id = $1 AND f.fingerprint = u.fp
+                 UNION
+                 SELECT u.fp, f.*
+                 FROM unnest($2::text[]) AS u(fp)
+                 JOIN import_fingerprint f
+                   ON f.account_id = $1 AND f.fingerprint LIKE '%~%'
+                  AND starts_with(f.fingerprint, u.fp || '~')) f
            LEFT JOIN imported_row r
              ON r.account_id = f.account_id AND r.fingerprint = f.fingerprint
-           GROUP BY u.fp, f.fingerprint, f.transaction_id
-           ORDER BY u.fp, f.fingerprint"#,
+           GROUP BY f.fp, f.fingerprint, f.transaction_id
+           ORDER BY f.fp, f.fingerprint"#,
         account_id,
         fingerprints
     )
@@ -587,10 +593,12 @@ pub async fn near_candidates(
                       AS "similarity!",
                   abs(r.date - t.date) AS "days_apart!"
            FROM staged_row r
-           JOIN split s ON (r.amount < 0 AND s.from_account_id = $3
-                            AND s.from_commodity_id = $4 AND s.from_quantity = -r.amount)
-                        OR (r.amount > 0 AND s.to_account_id = $3
-                            AND s.to_commodity_id = $4 AND s.to_quantity = r.amount)
+           JOIN (SELECT transaction_id, -from_quantity AS amount FROM split
+                 WHERE from_account_id = $3 AND from_commodity_id = $4 AND from_quantity > 0
+                 UNION ALL
+                 SELECT transaction_id, to_quantity FROM split
+                 WHERE to_account_id = $3 AND to_commodity_id = $4 AND to_quantity > 0) s
+             ON s.amount = r.amount
            JOIN transaction t ON t.id = s.transaction_id
            WHERE r.import_id = $1 AND r.statement = $2
              AND t.date BETWEEN r.date - $5::int4 AND r.date + $5::int4"#,
@@ -621,12 +629,14 @@ pub async fn transfer_duplicates(
         r#"SELECT DISTINCT r.position, t.id AS transaction_id, 0 AS "similarity!",
                   abs(r.date - t.date) AS "days_apart!"
            FROM staged_row r
-           JOIN split s ON s.from_commodity_id = $4 AND s.to_commodity_id = $4
-                AND s.from_account_id IS NOT NULL AND s.to_account_id IS NOT NULL
-                AND ((r.amount < 0 AND s.from_account_id = $3 AND s.to_account_id <> $3
-                      AND s.from_quantity = -r.amount)
-                  OR (r.amount > 0 AND s.to_account_id = $3 AND s.from_account_id <> $3
-                      AND s.to_quantity = r.amount))
+           JOIN (SELECT transaction_id, -from_quantity AS amount FROM split
+                 WHERE from_account_id = $3 AND to_account_id <> $3
+                   AND from_commodity_id = $4 AND to_commodity_id = $4 AND from_quantity > 0
+                 UNION ALL
+                 SELECT transaction_id, to_quantity FROM split
+                 WHERE to_account_id = $3 AND from_account_id <> $3
+                   AND from_commodity_id = $4 AND to_commodity_id = $4 AND to_quantity > 0) s
+             ON s.amount = r.amount
            JOIN transaction t ON t.id = s.transaction_id
            WHERE r.import_id = $1 AND r.statement = $2
              AND t.date BETWEEN r.date - $5::int4 AND r.date + $5::int4

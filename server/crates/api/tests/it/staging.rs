@@ -257,6 +257,9 @@ async fn a_mixed_set_is_committed_and_undone_whole(pool: PgPool) {
     let ops = h.send(&pool, "GET", "/api/v1/history", None).await.body;
     assert_eq!(ops["items"][0]["undoes"], op["id"]);
     assert_eq!(ops["items"][0]["undoable"], false, "{ops}");
+    let changes = ops["items"][0]["changes"].as_array().unwrap();
+    let gone = |c: &Value| c["entity"] == "transaction" && c["action"] == "delete";
+    assert!(!changes.iter().any(gone));
     // The file is as if never seen.
     let again = Set::file(&pool, &h, &h.alex_checking, rows).await;
     let rows = h

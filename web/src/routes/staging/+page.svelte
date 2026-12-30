@@ -2,7 +2,8 @@
 	import Button from '#lib/components/Button.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { all, api, ok, type Schemas } from '#lib/api/client.ts';
+	import { all, api, ok, resume, type Schemas } from '#lib/api/client.ts';
+	import { about, type Job } from '#lib/api/jobs.svelte.ts';
 	import Committed from '#lib/components/Committed.svelte';
 	import Failure from '#lib/components/Failure.svelte';
 	import Mark from '#lib/components/Mark.svelte';
@@ -10,6 +11,7 @@
 	import Section from '#lib/components/Section.svelte';
 	import StateCounts from '#lib/components/StateCounts.svelte';
 	import Who from '#lib/components/Who.svelte';
+	import Working from '#lib/components/Working.svelte';
 	import { stampName } from '#lib/dates.ts';
 	import { accountLabel } from '#lib/names.ts';
 	import { reference, type Reference } from '#lib/reference.ts';
@@ -39,7 +41,56 @@
 			failure = e;
 		}
 	}
-	load();
+	load().then(pickUp);
+
+	/** What was still running when the page opened. */
+	async function pickUp() {
+		let running: Job[];
+		try {
+			running = ok(await api.GET('/api/v1/jobs', { params: { query: { running: true } } }));
+		} catch {
+			// The page shows what's staged either way.
+			return;
+		}
+		await Promise.all(
+			running
+				.filter((j) => j.kind !== 'undo')
+				.map(async (j) => {
+					try {
+						if (j.kind === 'commit_ready') {
+							results(ok(await resume<Schemas['ReadyCommitted']>(j)));
+						} else if (j.kind === 'commit') {
+							const imp = staged?.find((i) => i.id === j.subject);
+							const c = await resume<Schemas['Committed']>(j);
+							outcomes = [outcome(imp ? setName(imp) : 'Set', c)];
+						} else ok(await resume(j));
+					} catch (e) {
+						if (j.file_name) failures.push({ file: j.file_name, error: e });
+						else failure = e;
+					}
+					await load();
+				})
+		);
+	}
+
+	/** A job about a set, if one runs. */
+	const jobOf = (id: string) => about({ subject: id }).at(0);
+	const ahead = $derived(about({ kinds: ['upload', 'commit_ready'] }));
+	const uploading = $derived(busy || ahead.some((j) => j.kind === 'upload'));
+	const working = $derived(committing || uploading || about({}).some((j) => j.kind !== 'undo'));
+
+	const outcome = (name: string, c: { data?: Schemas['Committed']; error?: Schemas['Problem'] }) =>
+		c.data
+			? { name, committed: c.data }
+			: { name, skipped: c.error?.detail ?? c.error?.title ?? 'refused' };
+
+	function results(r: Schemas['ReadyCommitted']) {
+		outcomes = r.results.map((o) => ({
+			name: setName(o),
+			committed: o.committed ?? undefined,
+			skipped: o.skipped ?? undefined
+		}));
+	}
 
 	async function upload(list: FileList) {
 		// A copy: clearing the input empties `list`.
@@ -87,11 +138,7 @@
 					header: { 'If-Match': r.response.headers.get('etag') ?? '' }
 				}
 			});
-			outcomes = [
-				c.data
-					? { name: setName(imp), committed: c.data }
-					: { name: setName(imp), skipped: c.error?.detail ?? c.error?.title ?? 'refused' }
-			];
+			outcomes = [outcome(setName(imp), c)];
 		} catch (e) {
 			failure = e;
 		}
@@ -116,11 +163,7 @@
 					body: { ids: ready.map((i) => i.id) }
 				})
 			);
-			outcomes = r.results.map((o) => ({
-				name: setName(o),
-				committed: o.committed ?? undefined,
-				skipped: o.skipped ?? undefined
-			}));
+			results(r);
 		} catch (e) {
 			failure = e;
 		}
@@ -132,22 +175,23 @@
 <h1>Staging</h1>
 
 <div class="top">
-	<Button choice disabled={busy}>
-		{busy ? 'Uploading…' : 'Upload files'}
+	<Button choice disabled={uploading}>
+		{uploading ? 'Uploading…' : 'Upload files'}
 		<input
 			bind:this={input}
 			type="file"
 			multiple
 			accept=".ofx,.qfx,.qbo,.csv,.txt"
-			disabled={busy}
+			disabled={uploading}
 			onchange={(e) => e.currentTarget.files?.length && upload(e.currentTarget.files)}
 		/>
 	</Button>
-	<Button disabled={committing || busy || ready.length === 0} onclick={commitReady}>
+	<Button disabled={working || ready.length === 0} onclick={commitReady}>
 		Commit {ready.length} ready
 	</Button>
 </div>
 
+{#each ahead as j (j.id)}<Working job={j} />{/each}
 {#each failures as f (f.file)}
 	<div><strong>{f.file}</strong><Failure error={f.error} /></div>
 {/each}
@@ -170,6 +214,7 @@
 		{#snippet children(look)}
 			{#each staged as imp (imp.id)}
 				{@const st = imp.readiness.state}
+				{@const job = jobOf(imp.id)}
 				<section class="block {states[st].tone}">
 					<div class="head">
 						<span class="title">
@@ -183,7 +228,7 @@
 						<dd>{stampName(imp.created_at)} by <Who who={imp} /></dd>
 						<dd class="aside">
 							{#if st !== 'incomplete'}
-								<Button disabled={committing || busy} onclick={() => tryCommit(imp)}>Commit</Button>
+								<Button disabled={working} onclick={() => tryCommit(imp)}>Commit</Button>
 							{/if}
 						</dd>
 						{#if imp.format}
@@ -211,6 +256,7 @@
 							<dd class="aside"></dd>
 						{/if}
 					</dl>
+					{#if job}<Working {job} />{/if}
 					{#if asking === imp.id}
 						<div class="ask" role="alertdialog" aria-label="Commit with unconfirmed rows">
 							<p>
@@ -218,7 +264,7 @@
 								{unconfirmedQuestion(imp.readiness)}
 							</p>
 							<div class="buttons">
-								<Button disabled={committing} onclick={() => commitOne(imp)}>Commit anyway</Button>
+								<Button disabled={working} onclick={() => commitOne(imp)}>Commit anyway</Button>
 								<Button onclick={() => (asking = null)}>Cancel</Button>
 							</div>
 						</div>

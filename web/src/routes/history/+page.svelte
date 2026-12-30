@@ -8,7 +8,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, ok, type Schemas } from '#lib/api/client.ts';
+	import { api, done, ok, resume, type Schemas } from '#lib/api/client.ts';
+	import { about, type Job } from '#lib/api/jobs.svelte.ts';
 	import Failure from '#lib/components/Failure.svelte';
 	import PageHeading from '#lib/components/PageHeading.svelte';
 	import Quantities from '#lib/components/Quantities.svelte';
@@ -16,6 +17,7 @@
 	import Section from '#lib/components/Section.svelte';
 	import TransactionRow from '#lib/components/TransactionRow.svelte';
 	import Values from '#lib/components/Values.svelte';
+	import Working from '#lib/components/Working.svelte';
 	import Who from '#lib/components/Who.svelte';
 	import { transactionsPath } from '#lib/filters.ts';
 	import { hashQuery } from '#lib/query.ts';
@@ -40,8 +42,8 @@
 	let loading = $state(false);
 	let failure: unknown = $state(null);
 	/** Per operation: undoing it, or why that failed. */
-	let busy: Record<number, boolean> = $state({});
-	let failed: Record<number, unknown> = $state({});
+	let busy: Record<string, boolean> = $state({});
+	let failed: Record<string, unknown> = $state({});
 
 	/** The operations and the upgrades among them, newest first. */
 	let feed = $derived(
@@ -94,19 +96,34 @@
 		load(null, entity, upgradeId);
 	});
 
-	async function undo(op: Operation) {
-		busy[op.id] = true;
-		delete failed[op.id];
+	/** Undoing that was running when the page opened. */
+	async function pickUp() {
+		let running: Job[];
 		try {
-			const r = await api.POST('/api/v1/history/{id}/undo', {
-				params: { path: { id: op.id } }
-			});
-			if (r.error) ok(r);
+			running = ok(await api.GET('/api/v1/jobs', { params: { query: { running: true } } }));
+		} catch {
+			// The page shows what happened either way.
+			return;
+		}
+		for (const j of running.filter((j) => j.kind === 'undo'))
+			undoing(j.subject ?? '', () => resume(j));
+	}
+	pickUp();
+
+	const undo = (op: Operation) =>
+		undoing(`${op.id}`, () =>
+			api.POST('/api/v1/history/{id}/undo', { params: { path: { id: op.id } } })
+		);
+	async function undoing(id: string, ask: () => Promise<{ error?: unknown; response: Response }>) {
+		busy[id] = true;
+		delete failed[id];
+		try {
+			done(await ask());
 			await load(null, entity, upgradeId);
 		} catch (e) {
-			failed[op.id] = e;
+			failed[id] = e;
 		} finally {
-			busy[op.id] = false;
+			busy[id] = false;
 		}
 	}
 </script>
@@ -233,6 +250,7 @@
 		{#if !op.undoable && !op.undone && !op.uploaded && row.words !== 'Undone' && op.not_undoable}
 			<p class="muted why">Can’t be undone: {op.not_undoable}</p>
 		{/if}
+		{#each about({ kinds: ['undo'], subject: `${op.id}` }) as job (job.id)}<Working {job} />{/each}
 	{/snippet}
 	{#snippet values()}{@render list(row.values)}{/snippet}
 	{#snippet actions()}

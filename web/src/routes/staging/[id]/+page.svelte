@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
-	import { all, api, ApiError, done, ok, type Schemas } from '#lib/api/client.ts';
+	import { all, api, ApiError, done, ok, resume, type Schemas } from '#lib/api/client.ts';
 	import Amount from '#lib/components/Amount.svelte';
 	import ChangeRow from '#lib/components/ChangeRow.svelte';
 	import Committed from '#lib/components/Committed.svelte';
@@ -24,6 +24,7 @@
 	import Tags from '#lib/components/Tags.svelte';
 	import TransactionRow from '#lib/components/TransactionRow.svelte';
 	import Values from '#lib/components/Values.svelte';
+	import Working from '#lib/components/Working.svelte';
 	import Who from '#lib/components/Who.svelte';
 	import { dayName, stampName } from '#lib/dates.ts';
 	import { negate } from '#lib/money.ts';
@@ -67,6 +68,7 @@
 		unconfirmedQuestion,
 		type Side
 	} from '#lib/views/staging.ts';
+	import { about, type Job } from '#lib/api/jobs.svelte.ts';
 	import { otherThanExpected } from '#lib/views/recurring.ts';
 	import { effectOn, recurringNames } from '#lib/views/transactions.ts';
 
@@ -260,7 +262,7 @@
 			notice = '';
 			asking = false;
 			show('');
-			load().then(reveal);
+			load().then(pickUp).then(reveal);
 		});
 	});
 	$effect(() => {
@@ -628,14 +630,23 @@
 		return nameOf(r, label, ids[label]);
 	}
 
-	async function commit() {
+	type Answer = {
+		data?: Schemas['Committed'];
+		error?: Schemas['Problem'];
+		response: Response;
+	};
+	const commit = () =>
+		committing(() =>
+			api.POST('/api/v1/staging/{id}/commit', {
+				params: { path: { id }, header: { 'If-Match': etag } }
+			})
+		);
+	async function committing(ask: () => Promise<Answer>) {
 		busy = true;
 		notice = '';
 		asking = false;
 		await serial(async () => {
-			const r = await api.POST('/api/v1/staging/{id}/commit', {
-				params: { path: { id }, header: { 'If-Match': etag } }
-			});
+			const r = await ask();
 			if (r.response.status === 409 && r.error?.detail?.includes('again')) {
 				notice = 'The ledger changed since these rows were checked. Here they are again.';
 				await load();
@@ -652,6 +663,39 @@
 			imp = null;
 		});
 		busy = false;
+	}
+
+	/** What runs on this set. */
+	const job = $derived(about({ subject: id }).at(0));
+
+	/** What was running on this set when the page opened, or ended while it
+	 * was closed. */
+	async function pickUp() {
+		const of = id;
+		let last: Job | undefined;
+		try {
+			[last] = ok(await api.GET('/api/v1/jobs', { params: { query: { subject: of } } }));
+		} catch {
+			// The set shows either way.
+		}
+		if (!last || of !== id) return;
+		const j = last;
+		const missing = failure instanceof ApiError && failure.status === 404;
+		if (!j.answer) {
+			if (j.kind === 'commit') await committing(() => resume(j));
+			else {
+				busy = true;
+				await serial(async () => {
+					ok(await resume(j));
+					await load();
+				});
+				busy = false;
+			}
+		} else if (missing && j.kind === 'commit' && j.answer.status === 200) {
+			await committing(() => resume(j));
+		} else if (imp && j.answer.status >= 500 && j.version === etag) {
+			failure = new ApiError(j.answer.status, j.answer.body as Schemas['Problem'] | undefined);
+		}
 	}
 
 	/** Commit; with anything unconfirmed left, ask once first. */
@@ -724,7 +768,7 @@
 <p class="back"><a href={resolve('/staging')}>← Staging</a></p>
 
 {#if result && names}
-	<h1 class="file">{name}</h1>
+	<h1 class="file">{name || 'Set'}</h1>
 	<Committed committed={result} ref={names} />
 {:else if gone}
 	<h1 class="file">{name}</h1>
@@ -820,7 +864,9 @@
 
 			<div class="actions" class:narrow={look === 'narrow'}>
 				<div class="commit">
-					<Button disabled={busy || line.blocked} onclick={() => tryCommit(i)}>Commit</Button>
+					<Button disabled={busy || !!job || line.blocked} onclick={() => tryCommit(i)}>
+						Commit
+					</Button>
 					<span class="commit-line">
 						{#if line.blocked}<Mark tone="error" label="Incomplete" quiet />{/if}
 						{line.text}
@@ -828,13 +874,14 @@
 				</div>
 				<div class="others">
 					{#if i.format}
-						<Button disabled={busy || refreshing} onclick={refresh}>
+						<Button disabled={busy || !!job || refreshing} onclick={refresh}>
 							{refreshing ? 'Refreshing…' : 'Refresh suggestions'}
 						</Button>
 					{/if}
-					<Button danger onclick={discard}>Discard</Button>
+					<Button danger disabled={busy || !!job} onclick={discard}>Discard</Button>
 				</div>
 			</div>
+			{#if job}<Working {job} />{/if}
 			{#if asking}
 				<div class="ask" role="alertdialog" aria-label="Commit with unconfirmed rows">
 					<p>
@@ -850,33 +897,36 @@
 		{/snippet}
 	</Section>
 
-	{#if i.format}
-		{@render bankRows(i, r)}
-	{/if}
-	{#if changes.length || !i.format}
-		{#if i.format}<h2>Other changes</h2>{/if}
-		<Section label="Changes" tag="section">
-			{#snippet children(look)}
-				<div class="rows">
-					{@render bar(look, unconfirmed(visibleChanges).length, coveredChanges, (all) =>
-						markConfirmed([], all ? unconfirmed(visibleChanges) : coveredChanges, all)
-					)}
-					{#each visibleChanges as c (changeKey(c))}
-						<ChangeRow
-							change={c}
-							ref={r}
-							open={open === changeKey(c)}
-							ontoggle={() => toggleChange(c)}
-							onset={(edit) => setChange(c, edit)}
-							onsave={(set, fresh) => saveChange(c, set, fresh)}
-						/>
-					{:else}
-						<p class="muted none">No changes.</p>
-					{/each}
-				</div>
-			{/snippet}
-		</Section>
-	{/if}
+	<!-- What runs on it changes it: nothing's edited meanwhile. -->
+	<div inert={busy || !!job} class:waiting={!!job}>
+		{#if i.format}
+			{@render bankRows(i, r)}
+		{/if}
+		{#if changes.length || !i.format}
+			{#if i.format}<h2>Other changes</h2>{/if}
+			<Section label="Changes" tag="section">
+				{#snippet children(look)}
+					<div class="rows">
+						{@render bar(look, unconfirmed(visibleChanges).length, coveredChanges, (all) =>
+							markConfirmed([], all ? unconfirmed(visibleChanges) : coveredChanges, all)
+						)}
+						{#each visibleChanges as c (changeKey(c))}
+							<ChangeRow
+								change={c}
+								ref={r}
+								open={open === changeKey(c)}
+								ontoggle={() => toggleChange(c)}
+								onset={(edit) => setChange(c, edit)}
+								onsave={(set, fresh) => saveChange(c, set, fresh)}
+							/>
+						{:else}
+							<p class="muted none">No changes.</p>
+						{/each}
+					</div>
+				{/snippet}
+			</Section>
+		{/if}
+	</div>
 {:else if failure}
 	<Failure error={failure} />
 {:else}
@@ -1140,6 +1190,9 @@
 {/snippet}
 
 <style>
+	.waiting {
+		opacity: 0.6;
+	}
 	.back {
 		margin: 0 0 var(--space-3);
 	}
