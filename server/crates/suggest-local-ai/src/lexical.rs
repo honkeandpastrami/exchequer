@@ -56,72 +56,74 @@ impl Method for LexicalKnn {
         "3"
     }
 
-    fn train(&self, history: &History) -> Box<dyn Suggester> {
-        Box::new(Model::train(self, history))
+    fn train(&self, history: &History, _: Option<&serde_json::Value>) -> Box<dyn Suggester> {
+        Box::new(Model::train(self.name(), self.version(), history, false))
     }
 }
 
 /// A labeled transaction, ready to compare.
-struct Ex {
-    transaction: Uuid,
-    account: Uuid,
-    owner: Option<Uuid>,
-    date: Date,
-    amount: Decimal,
-    key: String,
+pub(crate) struct Ex {
+    pub(crate) transaction: Uuid,
+    pub(crate) account: Uuid,
+    pub(crate) owner: Option<Uuid>,
+    pub(crate) date: Date,
+    pub(crate) amount: Decimal,
+    pub(crate) key: String,
     /// The normalized text, for reasons.
-    shown: String,
-    labels: Labels,
+    pub(crate) shown: String,
+    pub(crate) labels: Labels,
 }
 
-struct Model {
-    identity: Identity,
-    accounts: HashMap<Uuid, Account>,
+pub(crate) struct Model {
+    /// Whether the bank's own texts are compared.
+    bank: bool,
+    pub(crate) identity: Identity,
+    pub(crate) accounts: HashMap<Uuid, Account>,
     /// The same, as a list.
-    account_list: Vec<Account>,
-    ex: Vec<Ex>,
+    pub(crate) account_list: Vec<Account>,
+    pub(crate) ex: Vec<Ex>,
     /// Feature (a trigram or a word) → its index.
-    features: HashMap<String, usize>,
-    idf: Vec<f32>,
+    pub(crate) features: HashMap<String, usize>,
+    pub(crate) idf: Vec<f32>,
     /// Feature → the examples that have it, with its weight in each.
-    postings: Vec<Vec<(u32, f32)>>,
+    pub(crate) postings: Vec<Vec<(u32, f32)>>,
     /// Key → its examples, oldest first.
-    alias: HashMap<String, Vec<u32>>,
+    pub(crate) alias: HashMap<String, Vec<u32>>,
     /// Counterparty (or transfer account) → its examples.
-    by_counterparty: HashMap<Value, Vec<u32>>,
+    pub(crate) by_counterparty: HashMap<Value, Vec<u32>>,
     /// Amount → its examples, to find potential transfer matches.
-    by_amount: HashMap<Decimal, Vec<u32>>,
-    neighbors_curve: BTreeMap<Label, Curve>,
-    alias_curve: BTreeMap<Label, Curve>,
-    account_curve: Curve,
+    pub(crate) by_amount: HashMap<Decimal, Vec<u32>>,
+    pub(crate) neighbors_curve: BTreeMap<Label, Curve>,
+    pub(crate) alias_curve: BTreeMap<Label, Curve>,
+    pub(crate) account_curve: Curve,
 }
 
 /// A row as the model compares it.
-struct Query<'a> {
-    account: Option<Uuid>,
-    owner: Option<Uuid>,
-    date: Date,
-    amount: Decimal,
-    key: &'a str,
-    facts: Facts,
+pub(crate) struct Query<'a> {
+    pub(crate) account: Option<Uuid>,
+    pub(crate) owner: Option<Uuid>,
+    pub(crate) date: Date,
+    pub(crate) amount: Decimal,
+    pub(crate) key: &'a str,
+    pub(crate) facts: Facts,
     /// The accounts of its potential transfer matches.
-    candidates: Vec<Uuid>,
+    pub(crate) candidates: Vec<Uuid>,
     /// The recurring expenses or income it may pay.
-    due: Vec<Uuid>,
-    /// Only examples dated before this (calibration and backtests).
-    before: Option<Date>,
+    pub(crate) due: Vec<Uuid>,
+    /// Only examples dated before this (calibration).
+    pub(crate) before: Option<Date>,
     /// Never this transaction: the one the row duplicates.
-    skip: Option<Uuid>,
+    pub(crate) skip: Option<Uuid>,
 }
 
 impl Query<'_> {
     /// Whether `e` may be evidence for this query.
-    fn sees(&self, e: &Ex) -> bool {
+    pub(crate) fn sees(&self, e: &Ex) -> bool {
         self.before.is_none_or(|b| e.date < b) && self.skip != Some(e.transaction)
     }
 
     /// What `e` says of this query's labels.
-    fn labels(&self, e: &Ex) -> Labels {
+    pub(crate) fn labels(&self, e: &Ex) -> Labels {
         let mut l = e.labels;
         if let Value::Id(r) = l.recurring
             && !self.due.contains(&r)
@@ -133,7 +135,7 @@ impl Query<'_> {
     }
 
     /// Whether `e` agrees with every fact.
-    fn admits(&self, e: &Ex) -> bool {
+    pub(crate) fn admits(&self, e: &Ex) -> bool {
         self.facts.admit(&self.labels(e))
     }
 }
@@ -168,24 +170,29 @@ fn first_of_month(d: Date) -> Date {
 }
 
 /// What a neighbor said about one label.
-struct Vote {
-    value: Value,
-    score: f32,
+pub(crate) struct Vote {
+    pub(crate) value: Value,
+    pub(crate) score: f32,
     /// The heaviest neighbor agreeing.
-    like: u32,
+    pub(crate) like: u32,
 }
 
 /// What alias memory says about one label.
-struct Alias {
-    value: Value,
+pub(crate) struct Alias {
+    pub(crate) value: Value,
     /// How many of the latest rows, in a row, had it (1 to [`ALIAS`]).
-    streak: usize,
+    pub(crate) streak: usize,
 }
 
 impl Model {
-    fn train(method: &LexicalKnn, history: &History) -> Self {
+    /// `bank`: transactions are compared by the bank's own text, not by the
+    /// description, which may have been edited.
+    pub(crate) fn train(name: &str, version: &str, history: &History, bank: bool) -> Self {
         let accounts: HashMap<Uuid, Account> =
             history.accounts.iter().map(|a| (a.id, a.clone())).collect();
+        let text = |e: &'_ suggest::Example| -> String {
+            if bank { e.text() } else { &e.description }.to_owned()
+        };
         let mut ex: Vec<Ex> = history
             .examples
             .iter()
@@ -195,11 +202,8 @@ impl Model {
                 owner: accounts.get(&e.account).map(|a| a.owner),
                 date: e.date,
                 amount: e.amount,
-                key: normalize::key(&e.description),
-                shown: normalize::description(&e.description)
-                    .chars()
-                    .take(80)
-                    .collect(),
+                key: normalize::key(&text(e)),
+                shown: normalize::description(&text(e)).chars().take(80).collect(),
                 labels: e.labels,
             })
             .collect();
@@ -261,10 +265,11 @@ impl Model {
         let account_list: Vec<Account> = history.accounts.clone();
 
         let mut model = Self {
+            bank,
             identity: Identity {
                 kind: Kind::Local,
-                name: method.name().to_owned(),
-                version: method.version().to_owned(),
+                name: name.to_owned(),
+                version: version.to_owned(),
                 details: serde_json::json!({
                     "snapshot": history.snapshot(),
                     "examples": history.examples.len(),
@@ -389,7 +394,7 @@ impl Model {
 
     /// The accounts of an example's potential transfer matches among the
     /// other examples, as if they were staged together.
-    fn candidates_of(&self, i: usize) -> Vec<Uuid> {
+    pub(crate) fn candidates_of(&self, i: usize) -> Vec<Uuid> {
         let e = &self.ex[i];
         let mut out: Vec<Uuid> = self
             .by_amount
@@ -408,7 +413,26 @@ impl Model {
     }
 
     /// The `n` examples most like `q`, with their weights, heaviest first.
-    fn neighbors(&self, q: &Query, n: usize, admit: impl Fn(&Ex) -> bool) -> Vec<(u32, f32)> {
+    pub(crate) fn neighbors(
+        &self,
+        q: &Query,
+        n: usize,
+        admit: impl Fn(&Ex) -> bool,
+    ) -> Vec<(u32, f32)> {
+        self.near(q, n, MIN_SIMILARITY, admit)
+            .into_iter()
+            .map(|(i, w, _)| (i, w))
+            .collect()
+    }
+
+    /// The same, those at least `min` similar, with their similarities too.
+    pub(crate) fn near(
+        &self,
+        q: &Query,
+        n: usize,
+        min: f32,
+        admit: impl Fn(&Ex) -> bool,
+    ) -> Vec<(u32, f32, f32)> {
         let counts = features(q.key);
         if counts.is_empty() {
             return Vec::new();
@@ -456,16 +480,16 @@ impl Model {
                 }
             }
         }
-        let mut out: Vec<(u32, f32)> = touched
+        let mut out: Vec<(u32, f32, f32)> = touched
             .into_iter()
             .map(|i| (i, sims[i as usize]))
             .filter(|(i, s)| {
                 let e = &self.ex[*i as usize];
-                *s >= MIN_SIMILARITY && q.sees(e) && admit(e)
+                *s >= min && q.sees(e) && admit(e)
             })
-            .map(|(i, s)| (i, s * s * self.context(&self.ex[i as usize], q)))
+            .map(|(i, s)| (i, s * s * self.context(&self.ex[i as usize], q), s))
             .collect();
-        out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        out.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         out.truncate(n);
         out
     }
@@ -500,7 +524,7 @@ impl Model {
     }
 
     /// The neighbors' vote and alias memory, per label not in the facts.
-    fn raw(
+    pub(crate) fn raw(
         &self,
         q: &Query,
     ) -> (
@@ -642,7 +666,12 @@ impl Model {
         Some((account, score, first.get(&account).copied().unwrap_or(0)))
     }
 
-    fn query<'a>(&self, r: &Row, key: &'a str) -> Query<'a> {
+    /// A row's text, as compared.
+    pub(crate) fn key(&self, r: &Row) -> String {
+        normalize::key(if self.bank { r.text() } else { &r.description })
+    }
+
+    pub(crate) fn query<'a>(&self, r: &Row, key: &'a str) -> Query<'a> {
         Query {
             account: r.account,
             owner: r
@@ -685,7 +714,7 @@ impl Suggester for Model {
     fn labels(&self, rows: &[Row]) -> Vec<Proposal> {
         rows.iter()
             .map(|r| {
-                let key = normalize::key(&r.description);
+                let key = self.key(r);
                 let (votes, aliases) = self.raw(&self.query(r, &key));
                 let mut p = Proposal::default();
                 for l in Label::ALL {
@@ -725,7 +754,7 @@ impl Suggester for Model {
     }
 
     fn similar(&self, row: &Row, n: usize) -> Vec<Uuid> {
-        let key = normalize::key(&row.description);
+        let key = self.key(row);
         let q = self.query(row, &key);
         let mut near = self.neighbors(&q, n, |e| q.admits(e));
         if near.is_empty() {
@@ -738,10 +767,7 @@ impl Suggester for Model {
 
     fn account(&self, statement: &Statement) -> Option<Guess<Uuid>> {
         let rows = spread(&statement.rows, STATEMENT_ROWS);
-        let keys: Vec<String> = rows
-            .iter()
-            .map(|r| normalize::key(&r.description))
-            .collect();
+        let keys: Vec<String> = rows.iter().map(|r| self.key(r)).collect();
         let queries: Vec<Query> = rows
             .iter()
             .zip(&keys)

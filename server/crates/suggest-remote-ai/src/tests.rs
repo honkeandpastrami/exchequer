@@ -154,6 +154,8 @@ fn history() -> History {
             date: d,
             amount: Decimal::new(cents, 2),
             description: text.into(),
+            bank: None,
+            raw: serde_json::Value::Null,
             labels: Labels {
                 counterparty: Value::Id(cp),
                 category: Value::Id(cat),
@@ -166,6 +168,7 @@ fn history() -> History {
         accounts: vec![],
         examples,
         recurring: vec![],
+        names: Vec::new(),
     }
 }
 
@@ -189,7 +192,12 @@ impl Suggester for Evidence {
 
 fn level(fake: Arc<Fake>) -> Level {
     let evidence = Evidence(vec![Uuid::from_u128(101), Uuid::from_u128(100)]);
-    Remote::new(fake, 2).level(&history(), &catalog(), Some(Arc::new(evidence)))
+    Remote::new(fake, 2).level(
+        &history(),
+        &catalog(),
+        Some(Arc::new(evidence)),
+        QUESTIONS[0],
+    )
 }
 
 fn row(description: &str, facts: Facts) -> Row {
@@ -198,6 +206,7 @@ fn row(description: &str, facts: Facts) -> Row {
         date: date!(2026 - 03 - 03),
         amount: Decimal::new(-450, 2),
         description: description.into(),
+        bank: None,
         raw: serde_json::json!({ "Type": "Sale", "Card Member": "ALEX", "Reference": "998877665544" }),
         facts,
         transfer_candidates: Vec::new(),
@@ -331,7 +340,12 @@ fn what_is_due_is_one_more_question() {
     }];
     let answer = |fake: &Arc<Fake>| {
         let evidence = Evidence(vec![Uuid::from_u128(101)]);
-        let l = Remote::new(fake.clone(), 2).level(&h, &catalog(), Some(Arc::new(evidence)));
+        let l = Remote::new(fake.clone(), 2).level(
+            &h,
+            &catalog(),
+            Some(Arc::new(evidence)),
+            QUESTIONS[0],
+        );
         let p = l.labels(std::slice::from_ref(&r)).remove(0);
         p.recurring.map(|g| g.value)
     };
@@ -368,6 +382,8 @@ fn cash_is_named_apart() {
         date: date!(2026 - 02 - 03),
         amount: Decimal::new(-10_000, 2),
         description: "ATM WITHDRAWAL".into(),
+        bank: None,
+        raw: serde_json::Value::Null,
         labels: Labels {
             counterparty: Value::Id(counterparty),
             category: Value::Id(DINING),
@@ -379,9 +395,15 @@ fn cash_is_named_apart() {
         accounts: vec![],
         examples: vec![example(200, CASH), example(201, CASH_SHOP)],
         recurring: vec![],
+        names: Vec::new(),
     };
     let evidence = Evidence(vec![Uuid::from_u128(200), Uuid::from_u128(201)]);
-    let l = Remote::new(fake.clone(), 2).level(&history, &catalog(), Some(Arc::new(evidence)));
+    let l = Remote::new(fake.clone(), 2).level(
+        &history,
+        &catalog(),
+        Some(Arc::new(evidence)),
+        QUESTIONS[0],
+    );
     let p = &l.labels(&[row("ATM WITHDRAWAL", Facts::default())])[0];
     assert_eq!(
         p.counterparty.as_ref().map(|g| g.value),
@@ -458,7 +480,7 @@ fn a_refusal_skips_the_row_and_a_failure_stops_asking() {
         code: None,
     });
     let fake = Arc::new(fake);
-    let l = Remote::new(fake.clone(), 1).level(&history(), &catalog(), None);
+    let l = Remote::new(fake.clone(), 1).level(&history(), &catalog(), None, QUESTIONS[0]);
     assert_eq!(l.labels(&rows), vec![Proposal::default(); 3]);
     assert_eq!(fake.asked.lock().unwrap().len(), 1);
     // Never answered: the identity is the deployment's.
@@ -493,6 +515,7 @@ fn context_shuffle(items: &mut [u32], seed: &str) {
             date: date!(2026 - 03 - 03),
             amount: Decimal::ONE,
             description: seed.into(),
+            bank: None,
             raw: serde_json::Value::Null,
             facts: Facts::default(),
             transfer_candidates: Vec::new(),

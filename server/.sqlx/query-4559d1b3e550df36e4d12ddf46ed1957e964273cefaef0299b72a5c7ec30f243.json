@@ -1,0 +1,127 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ai_evaluation (id, first_month, months, remote) VALUES ($1, $2, $3, $4)\n         ON CONFLICT (state) WHERE state = 'running' DO NOTHING\n         RETURNING *",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ai_evaluation",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ai_evaluation",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "first_month",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ai_evaluation",
+            "name": "first_month"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "months",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "ai_evaluation",
+            "name": "months"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "remote",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "ai_evaluation",
+            "name": "remote"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ai_evaluation",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "months_done",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "ai_evaluation",
+            "name": "months_done"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "failure",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ai_evaluation",
+            "name": "failure"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "result",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "ai_evaluation",
+            "name": "result"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Int2",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "4559d1b3e550df36e4d12ddf46ed1957e964273cefaef0299b72a5c7ec30f243"
+}

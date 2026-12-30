@@ -17,10 +17,10 @@ how review and commit treat a row, are in [`import.md`](import.md).
 > `import.md` (link it); more than one example per rule.
 >
 > **Shape:** sections in this order: what's suggested, transfers, matching, the stack,
-> what a suggestion records, review and commit, then one section per level. Each opens with
-> a one-line job, then its rules. Budget: about 20 lines a section, 40 for a level's
-> section with its tables, 250 for the doc. Over budget means detail crept in: cut, don't
-> make room.
+> what a suggestion records, review and commit, then one section per level, then
+> evaluations. Each opens with a one-line job, then its rules. Budget: about 20 lines a
+> section, 40 for a level's section with its tables, 250 for the doc. Over budget means
+> detail crept in: cut, don't make room.
 
 ## Concepts
 
@@ -138,9 +138,22 @@ Job: suggest from the ledger's own past, with a confidence that means what it sa
 - Local AI learns from every transaction with one split between one of your accounts and
   the outside, and every one-split transfer between two of yours, from each side;
   adjustments are left out.
-- It's trained on the ledger as it is when needed, and kept until the ledger changes.
-- The server runs one method, chosen by `EXCHEQUER_LOCAL_AI` (the newest by default,
-  [`config.rs`](../server/crates/server/src/config.rs)), or none (`off`).
+- Each method says what past transactions like the row had:
+
+  | Method | Compares | Gives |
+  |---|---|---|
+  | `lexical-knn` | Descriptions | What most similar past transactions have |
+  | `ranked` | The bank's own text, where there is one | The value a ranker says is most likely right; of a new text, a counterparty it names is one of them |
+
+- What it finds comes from the ledger as it is.
+- A ranker is trained on the ledger's own past, on the right and the wrong values alike;
+  the one in use, in the background when the server starts and after each commit, the one
+  before being used until it's done.
+- A label with fewer than [`LEAST_ROWS`](../server/crates/suggest-local-ai/src/params.rs)
+  past transactions, or no ranker yet, gets what most similar past transactions have.
+- One method is in use, chosen by `EXCHEQUER_LOCAL_AI`
+  ([`config.rs`](../server/crates/server/src/config.rs)), or none (`off`); the others only
+  take part in [evaluations](#evaluations).
 - A method's suggestions name it and its version, so methods can be compared on what was
   committed and on the same past.
 - A confidence of *p* means right about a fraction *p* of the time on this ledger's
@@ -150,14 +163,6 @@ Job: suggest from the ledger's own past, with a confidence that means what it sa
   file's kind; transfers don't vote.
 - Its reasons name what it resembles: a past transaction, the last times the same text was
   seen, or how many rows look like an account's.
-
-**Backtest:** for each month of a range, a method learns from everything before it and
-suggests the month's labels and accounts; it reports per label how often guesses and
-confident guesses were right, and by confidence, whether *p* holds. It stores nothing, any
-method can be named, and with remote AI configured it can include remote AI (billed, for at
-most [`BACKTEST_REMOTE_MONTHS`](../server/crates/api/src/params.rs)). Outside the server,
-the [backtest example](../server/crates/suggest-local-ai/examples/backtest.rs) runs the same
-on a history file.
 
 **Labeled history:** what local AI learns from, with the bank's own texts and every recorded
 answer, can be downloaded to try methods on elsewhere.
@@ -180,7 +185,8 @@ Job: a decision model on Azure AI Foundry answers what local AI left unsure.
   an identifier.
 - A request the service refuses makes remote AI step aside for that row; any other failure
   stops it for the rest of that upload. Either is logged without the request.
-- A new wording is a new questions version, measured with the backtest before use.
+- A new wording is a new questions version; one is in use, and the others only take part in
+  [evaluations](#evaluations).
 - A data-zone deployment keeps the data in that zone.
 
 | Question | Options |
@@ -197,3 +203,20 @@ Job: a decision model on Azure AI Foundry answers what local AI left unsure.
 | `EXCHEQUER_REMOTE_AI_DEPLOYMENT` | The model's deployment name |
 | `REMOTE_AI_KEY_FILE` | A file holding the resource's key (podman secret `exchequer_remote_ai_key`) |
 | `EXCHEQUER_REMOTE_AI_CONCURRENCY` | Requests at once ([`config.rs`](../server/crates/server/src/config.rs)) |
+
+## Evaluations
+
+Job: any version of local AI or of the questions is compared with the one in use, on this
+ledger's own past, before it's used.
+
+- For each of the last whole months, every version learns from everything before it, then
+  suggests that month's labels and accounts.
+- It reports, per label and for whole transactions, how often each version was right,
+  confident, and wrong when confident, what it got right that the one in use didn't and the
+  reverse, and whether confidences hold.
+- It runs in the background, only when started by you, one at a time, and can be stopped;
+  one a restart cuts short is failed.
+- Remote AI is asked only when you include it, and every version's requests are billed;
+  without it, the evaluation says how many it would take, estimated from local AI alone.
+- Results are kept until deleted, as counts: nothing in them names anything in the ledger.
+- Suggestions, and what's in use, never change because of one.

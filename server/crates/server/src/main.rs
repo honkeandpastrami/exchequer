@@ -272,6 +272,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         undo_days: config.undo_days,
         backups: backups.clone(),
     };
+    let suggestions = state.suggestions.clone();
     let app = match &config.web_dir {
         Some(dir) => api::app_with_web(state, dir),
         None => api::app(state),
@@ -289,6 +290,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(async move {
         upgrade.finish().await;
         tracing::info!(schema = store::schema_version(), "database ready");
+        suggestions.start(pool.clone()).await;
         ready.open(app);
         tokio::spawn(backups.run(pool));
     });

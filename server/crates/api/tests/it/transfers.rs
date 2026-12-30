@@ -36,7 +36,7 @@ impl Method for OtherSide {
         "1"
     }
 
-    fn train(&self, _: &History) -> Box<dyn Suggester> {
+    fn train(&self, _: &History, _: Option<&serde_json::Value>) -> Box<dyn Suggester> {
         Box::new(Fixed(
             *self,
             Identity {

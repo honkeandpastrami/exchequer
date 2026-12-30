@@ -34,6 +34,7 @@ mod commodities;
 mod common;
 pub mod conventions;
 mod counterparties;
+mod evaluations;
 mod filter;
 mod fingerprints;
 mod health;
@@ -152,6 +153,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(reports::routes())
         .merge(balance_checks::routes())
         .merge(suggesters::routes())
+        .merge(evaluations::routes())
         .merge(undo::routes())
         .merge(upgrades::routes())
         .merge(backups::routes())

@@ -47,6 +47,8 @@ fn history() -> History {
                 date: day,
                 amount: Decimal::new(amount, 2),
                 description,
+                bank: None,
+                raw: serde_json::Value::Null,
                 labels: l,
             });
         };
@@ -113,6 +115,7 @@ fn history() -> History {
         ],
         examples,
         recurring: vec![],
+        names: Vec::new(),
     }
 }
 
@@ -122,6 +125,7 @@ fn row(account: Option<Uuid>, amount: i64, description: &str) -> Row {
         date: date!(2026 - 01 - 10),
         amount: Decimal::new(amount, 2),
         description: description.into(),
+        bank: None,
         raw: serde_json::Value::Null,
         facts: Facts::default(),
         transfer_candidates: Vec::new(),
@@ -132,7 +136,7 @@ fn row(account: Option<Uuid>, amount: i64, description: &str) -> Row {
 
 #[test]
 fn a_familiar_row_is_labeled_confidently() {
-    let m = LexicalKnn.train(&history());
+    let m = LexicalKnn.train(&history(), None);
     assert_eq!(m.identity().name, "lexical-knn");
     let p = &m.labels(&[row(Some(CARD), -463, "SQ *CORNER CAFE #0412 01/10")])[0];
     let cp = p.counterparty.as_ref().unwrap();
@@ -159,9 +163,11 @@ fn a_duplicate_doesnt_echo_the_transaction_it_duplicates() {
         date: date!(2026 - 01 - 10),
         amount: Decimal::new(-463, 2),
         description: "SQ *CORNER CAFE #0412 01/10".into(),
+        bank: None,
+        raw: serde_json::Value::Null,
         labels: Labels::default(),
     });
-    let m = LexicalKnn.train(&h);
+    let m = LexicalKnn.train(&h, None);
     let mut r = row(Some(CARD), -463, "SQ *CORNER CAFE #0412 01/10");
     let echoed = m.labels(std::slice::from_ref(&r))[0].counterparty.clone();
     assert_eq!(
@@ -180,7 +186,7 @@ fn a_duplicate_doesnt_echo_the_transaction_it_duplicates() {
 #[test]
 fn similar_transactions_are_evidence() {
     let h = history();
-    let m = LexicalKnn.train(&h);
+    let m = LexicalKnn.train(&h, None);
     let near = m.similar(&row(Some(CARD), -463, "SQ *CORNER CAFE #0412"), 3);
     assert_eq!(near.len(), 3);
     for t in near {
@@ -192,7 +198,7 @@ fn similar_transactions_are_evidence() {
 
 #[test]
 fn a_card_payment_is_a_transfer_to_the_card() {
-    let m = LexicalKnn.train(&history());
+    let m = LexicalKnn.train(&history(), None);
     let mut r = row(Some(CHECKING), -45_000, "CARD AUTOPAY 2461050");
     let p = &m.labels(std::slice::from_ref(&r))[0];
     let cp = p.counterparty.as_ref().unwrap();
@@ -213,7 +219,7 @@ fn a_card_payment_is_a_transfer_to_the_card() {
 
 #[test]
 fn a_stranger_gets_nothing_confident() {
-    let m = LexicalKnn.train(&history());
+    let m = LexicalKnn.train(&history(), None);
     let p = &m.labels(&[row(Some(CARD), -1999, "UNHEARD OF HARDWARE")])[0];
     for l in Label::ALL {
         assert!(
@@ -225,7 +231,7 @@ fn a_stranger_gets_nothing_confident() {
 
 #[test]
 fn facts_are_left_out_and_steer_the_rest() {
-    let m = LexicalKnn.train(&history());
+    let m = LexicalKnn.train(&history(), None);
     let mut r = row(Some(CARD), -463, "SQ *CORNER CAFE");
     r.facts.set(Label::Counterparty, Value::Id(GROCER));
     let p = &m.labels(&[r])[0];
@@ -235,7 +241,7 @@ fn facts_are_left_out_and_steer_the_rest() {
 
 #[test]
 fn a_statement_is_matched_to_its_account() {
-    let m = LexicalKnn.train(&history());
+    let m = LexicalKnn.train(&history(), None);
     let s = Statement {
         file_name: None,
         number: None,
@@ -259,7 +265,7 @@ fn a_statement_is_matched_to_its_account() {
 
 #[test]
 fn nothing_learned_suggests_nothing() {
-    let m = LexicalKnn.train(&History::default());
+    let m = LexicalKnn.train(&History::default(), None);
     assert_eq!(
         m.labels(&[row(None, -100, "CAFE")]),
         vec![Proposal::default()]
@@ -278,24 +284,22 @@ fn nothing_learned_suggests_nothing() {
 #[test]
 fn the_snapshot_names_the_data() {
     let h = history();
-    let a = LexicalKnn.train(&h);
-    let b = LexicalKnn.train(&h.before(date!(2025 - 06 - 01)));
+    let a = LexicalKnn.train(&h, None);
+    let b = LexicalKnn.train(&h.before(date!(2025 - 06 - 01)), None);
     assert_ne!(a.identity(), b.identity());
-    assert_eq!(a.identity(), LexicalKnn.train(&h).identity());
+    assert_eq!(a.identity(), LexicalKnn.train(&h, None).identity());
 }
 
 #[test]
-fn a_backtest_measures_the_method() {
-    let r = suggest::backtest::run(
-        &LexicalKnn,
-        &history(),
-        date!(2025 - 12 - 01),
-        date!(2026 - 01 - 01),
-    );
-    let cp = &r.labels[&Label::Counterparty];
-    assert!(cp.asked > 30 && cp.correct == cp.asked, "{cp:?}");
-    assert_eq!(r.accounts.asked, 2);
-    assert_eq!(r.accounts.correct, 2);
+fn it_is_right_about_a_month_it_has_not_seen() {
+    let (h, start) = (history(), date!(2025 - 12 - 01));
+    let m = LexicalKnn.train(&h.before(start), None);
+    let this = suggest::evaluation::outcomes(&[m.as_ref()], &h, start, date!(2026 - 01 - 01));
+    let mut t = suggest::evaluation::Tally::default();
+    t.add(&this, &this);
+    let cp = &t.labels[&Label::Counterparty];
+    assert!(cp.asked > 30 && cp.right == cp.asked, "{cp:?}");
+    assert_eq!((t.accounts.asked, t.accounts.right), (2, 2));
 }
 
 const CLUB: Uuid = Uuid::from_u128(40);
@@ -327,7 +331,7 @@ fn with_club() -> History {
 
 #[test]
 fn what_is_recurring_is_learned_like_any_label() {
-    let m = LexicalKnn.train(&with_club());
+    let m = LexicalKnn.train(&with_club(), None);
     let mut r = row(Some(CARD), -2500, "CORNER CAFE COFFEE CLUB");
     r.due = vec![suggest::Due {
         recurring: CLUB,

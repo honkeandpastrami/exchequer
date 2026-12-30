@@ -6254,48 +6254,58 @@
         ]
       }
     },
-    "/api/v1/suggesters/backtest": {
+    "/api/v1/suggesters": {
       "get": {
         "tags": [
           "suggesters"
         ],
-        "summary": "Measure a local AI method, alone or with remote AI after it, on the\nledger's own past. For each month, the method learns from\neverything before it, then suggests labels for the month's transactions\n(between one of your accounts and the outside) as if they were being\nimported, and an account for each account's transactions; remote AI, if\nasked, is shown what's before the month and asked about what the method\nleft unsure. The guesses are compared with the ledger. Reads only;\nnothing is stored.",
-        "operationId": "suggesters_backtest",
+        "summary": "The versions of local AI and of remote AI's questions.",
+        "operationId": "suggesters_versions",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Versions"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/suggesters/evaluations": {
+      "get": {
+        "tags": [
+          "suggesters"
+        ],
+        "summary": "List evaluations, the newest first.",
+        "operationId": "suggesters_list",
         "parameters": [
           {
-            "name": "from",
+            "name": "limit",
             "in": "query",
-            "description": "First month, `YYYY-MM`.",
-            "required": true,
+            "description": "Items per page (default 100, max 500).",
+            "required": false,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
             }
           },
           {
-            "name": "to",
+            "name": "cursor",
             "in": "query",
-            "description": "Last month, `YYYY-MM`; `from` if omitted (at most 24 months in all).",
+            "description": "`next_cursor` from the previous page. Opaque.",
             "required": false,
             "schema": {
               "type": "string"
-            }
-          },
-          {
-            "name": "method",
-            "in": "query",
-            "description": "The local method to measure, as configured (`lexical-knn-v3`); the\nserver's own if omitted.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "remote",
-            "in": "query",
-            "description": "Also ask remote AI, as configured, about what the method leaves\nunsure (at most 3 months). Its requests are real ones, billed.",
-            "required": false,
-            "schema": {
-              "type": "boolean"
             }
           }
         ],
@@ -6305,13 +6315,97 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Backtest"
+                  "$ref": "#/components/schemas/Page_Evaluation"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "suggesters"
+        ],
+        "summary": "Compare versions of AI with what's in use, on the ledger's last months.\nIt runs in the background: one at a time.",
+        "operationId": "suggesters_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewEvaluation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Evaluation"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "One is running",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
           },
           "422": {
             "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/suggesters/evaluations/{id}": {
+      "delete": {
+        "tags": [
+          "suggesters"
+        ],
+        "summary": "Delete an evaluation, stopping it if it's running.",
+        "operationId": "suggesters_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8274,138 +8368,6 @@
           }
         }
       },
-      "Backtest": {
-        "type": "object",
-        "required": [
-          "method",
-          "remote",
-          "months",
-          "total"
-        ],
-        "properties": {
-          "method": {
-            "type": "string",
-            "description": "The method measured (`<name>-v<version>`)."
-          },
-          "months": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BacktestMonth"
-            }
-          },
-          "remote": {
-            "type": "boolean",
-            "description": "Whether remote AI was asked too."
-          },
-          "total": {
-            "$ref": "#/components/schemas/BacktestTotal"
-          }
-        }
-      },
-      "BacktestLevel": {
-        "type": "object",
-        "description": "One level's share: of the rows (or statements), those whose final\nsuggestion it made, and how right they were.",
-        "required": [
-          "kind",
-          "name",
-          "version",
-          "details",
-          "labels",
-          "accounts"
-        ],
-        "properties": {
-          "accounts": {
-            "$ref": "#/components/schemas/Score"
-          },
-          "details": {
-            "type": "object",
-            "description": "What it records as its details (e.g. its data's snapshot)."
-          },
-          "kind": {
-            "type": "string",
-            "description": "`local` or `remote`."
-          },
-          "labels": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LabelScore"
-            }
-          },
-          "name": {
-            "type": "string"
-          },
-          "version": {
-            "type": "string"
-          }
-        }
-      },
-      "BacktestMonth": {
-        "type": "object",
-        "description": "One month: the levels built from everything before it, then asked about\nits transactions.",
-        "required": [
-          "month",
-          "trained_on",
-          "labels",
-          "accounts",
-          "levels"
-        ],
-        "properties": {
-          "accounts": {
-            "$ref": "#/components/schemas/Score",
-            "description": "Each account's transactions in the month, as one statement asked its\naccount."
-          },
-          "labels": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LabelScore"
-            },
-            "description": "The month's transactions, each asked its labels with its account\nknown: the final suggestions, whichever level made them."
-          },
-          "levels": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BacktestLevel"
-            },
-            "description": "Per level, in order."
-          },
-          "month": {
-            "type": "string"
-          },
-          "trained_on": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Labeled transactions they learned from.",
-            "minimum": 0
-          }
-        }
-      },
-      "BacktestTotal": {
-        "type": "object",
-        "description": "All months together.",
-        "required": [
-          "labels",
-          "accounts",
-          "levels"
-        ],
-        "properties": {
-          "accounts": {
-            "$ref": "#/components/schemas/Score"
-          },
-          "labels": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LabelScore"
-            }
-          },
-          "levels": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BacktestLevel"
-            },
-            "description": "Per level, in order."
-          }
-        }
-      },
       "BackupFailure": {
         "type": "object",
         "required": [
@@ -8688,7 +8650,7 @@
       },
       "Bin": {
         "type": "object",
-        "description": "Guesses by confidence: those from `from` up to the next bin's `from`\n(the last bin includes 1000).",
+        "description": "Suggestions by confidence: those from `from` up to the next bin's `from`\n(the last bin includes 1000).",
         "required": [
           "from",
           "guesses",
@@ -9396,6 +9358,228 @@
           "settlement"
         ]
       },
+      "EvaluatedLabel": {
+        "type": "object",
+        "required": [
+          "label",
+          "asked",
+          "right",
+          "sure",
+          "sure_right",
+          "gained",
+          "lost"
+        ],
+        "properties": {
+          "asked": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "gained": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Right where what's in use isn't.",
+            "minimum": 0
+          },
+          "label": {
+            "type": "string",
+            "description": "`counterparty`, `category`, `purpose`, `recurring`, or a statement's\n`account`."
+          },
+          "lost": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Not right where what's in use is.",
+            "minimum": 0
+          },
+          "right": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "sure": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Suggested at 900 or more, which commit would take.",
+            "minimum": 0
+          },
+          "sure_right": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "EvaluatedVersion": {
+        "type": "object",
+        "required": [
+          "in_use",
+          "labels",
+          "all_right",
+          "all_sure",
+          "all_sure_right",
+          "bins"
+        ],
+        "properties": {
+          "all_right": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Transactions with every label right.",
+            "minimum": 0
+          },
+          "all_sure": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Transactions with every label confident.",
+            "minimum": 0
+          },
+          "all_sure_right": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Transactions with every label confident and right.",
+            "minimum": 0
+          },
+          "bins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bin"
+            },
+            "description": "The labels' suggestions by confidence."
+          },
+          "in_use": {
+            "type": "boolean"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvaluatedLabel"
+            }
+          },
+          "local": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "None if local AI is off."
+          },
+          "questions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The questions remote AI was asked; none if it wasn't.",
+            "minimum": 0
+          }
+        }
+      },
+      "Evaluation": {
+        "type": "object",
+        "description": "Each version learned from everything before a month, then suggested that\nmonth's labels and accounts, for each month of the period.",
+        "required": [
+          "id",
+          "created_at",
+          "from",
+          "to",
+          "remote",
+          "state",
+          "months",
+          "months_done"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed."
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "months": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "months_done": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "remote": {
+            "type": "boolean",
+            "description": "Whether remote AI was asked."
+          },
+          "result": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/EvaluationState"
+          },
+          "to": {
+            "type": "string"
+          }
+        }
+      },
+      "EvaluationResult": {
+        "type": "object",
+        "description": "Counts only: nothing in it names anything in the ledger.",
+        "required": [
+          "transactions",
+          "versions",
+          "refused"
+        ],
+        "properties": {
+          "refused": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Requests the service refused.",
+            "minimum": 0
+          },
+          "requests": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Requests to remote AI: those made, or those it would take; null if it\nisn't configured.",
+            "minimum": 0
+          },
+          "transactions": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvaluatedVersion"
+            },
+            "description": "What's in use first."
+          }
+        }
+      },
+      "EvaluationState": {
+        "type": "string",
+        "enum": [
+          "running",
+          "done",
+          "failed"
+        ]
+      },
       "ExternalRef": {
         "type": "object",
         "description": "Where a transaction came from outside Exchequer, such as its ID in the\nsystem it was migrated from. Unique per `source`.",
@@ -9813,24 +9997,6 @@
           "category",
           "purpose",
           "recurring"
-        ]
-      },
-      "LabelScore": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Score"
-          },
-          {
-            "type": "object",
-            "required": [
-              "label"
-            ],
-            "properties": {
-              "label": {
-                "$ref": "#/components/schemas/Label"
-              }
-            }
-          }
         ]
       },
       "LabelSuggestion": {
@@ -10333,6 +10499,22 @@
           "payment"
         ]
       },
+      "LocalVersion": {
+        "type": "object",
+        "required": [
+          "id",
+          "in_use"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`<name>-v<version>`."
+          },
+          "in_use": {
+            "type": "boolean"
+          }
+        }
+      },
       "MatchKind": {
         "type": "string",
         "description": "How a duplicate or possible duplicate was found.",
@@ -10374,80 +10556,6 @@
           "flow",
           "balance"
         ]
-      },
-      "Metrics": {
-        "type": "object",
-        "description": "The usual measures, as fractions (null without a denominator). A row\nnot guessed counts against recall and accuracy, not precision; each row\nhas one true value, so accuracy is the micro recall. Macro means are\nover the classes (values, or accounts) either true or guessed, a class\nnever guessed or never true counting 0.",
-        "required": [
-          "samples"
-        ],
-        "properties": {
-          "accuracy": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double"
-          },
-          "coverage": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "description": "Guessed, of the samples."
-          },
-          "f1": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double"
-          },
-          "macro_f1": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double"
-          },
-          "macro_precision": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double"
-          },
-          "macro_recall": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double"
-          },
-          "precision": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "description": "Right, of the guesses."
-          },
-          "recall": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "description": "Right, of the samples."
-          },
-          "samples": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Rows (or statements).",
-            "minimum": 0
-          }
-        }
       },
       "Migration": {
         "type": "object",
@@ -10616,6 +10724,47 @@
         "properties": {
           "name": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewEvaluation": {
+        "type": "object",
+        "properties": {
+          "local": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The versions of local AI compared with the one in use; all if omitted."
+          },
+          "months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many of the ledger's last whole months, at most 24; 6 if omitted.",
+            "minimum": 0
+          },
+          "questions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "The versions of the questions compared with the one in use; all if\nomitted."
+          },
+          "remote": {
+            "type": "boolean",
+            "description": "Whether remote AI is asked what local AI leaves unsure. Its requests\nare real ones, billed; an evaluation without it says how many."
           }
         },
         "additionalProperties": false
@@ -11516,6 +11665,87 @@
                     "null"
                   ],
                   "description": "`cash` for the built-in Cash, known by this, never by name."
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` to get the next page; absent on the last page."
+          }
+        }
+      },
+      "Page_Evaluation": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Each version learned from everything before a month, then suggested that\nmonth's labels and accounts, for each month of the period.",
+              "required": [
+                "id",
+                "created_at",
+                "from",
+                "to",
+                "remote",
+                "state",
+                "months",
+                "months_done"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "failure": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Why it failed."
+                },
+                "from": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "months": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "months_done": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "remote": {
+                  "type": "boolean",
+                  "description": "Whether remote AI was asked."
+                },
+                "result": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/EvaluationResult"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "$ref": "#/components/schemas/EvaluationState"
+                },
+                "to": {
+                  "type": "string"
                 }
               }
             }
@@ -12442,6 +12672,24 @@
             "items": {
               "$ref": "#/components/schemas/Row"
             }
+          }
+        }
+      },
+      "QuestionsVersion": {
+        "type": "object",
+        "description": "What remote AI is asked, and shown.",
+        "required": [
+          "version",
+          "in_use"
+        ],
+        "properties": {
+          "in_use": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -13483,65 +13731,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "Score": {
-        "type": "object",
-        "description": "Guesses against what the ledger says.",
-        "required": [
-          "asked",
-          "guessed",
-          "right",
-          "confident",
-          "confident_right",
-          "bins",
-          "all",
-          "confident_only"
-        ],
-        "properties": {
-          "all": {
-            "$ref": "#/components/schemas/Metrics",
-            "description": "Over all guesses."
-          },
-          "asked": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Rows (or statements) asked about.",
-            "minimum": 0
-          },
-          "bins": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Bin"
-            }
-          },
-          "confident": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Guesses at 900 or more, which commit would take.",
-            "minimum": 0
-          },
-          "confident_only": {
-            "$ref": "#/components/schemas/Metrics",
-            "description": "Over guesses at 900 or more only."
-          },
-          "confident_right": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "guessed": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Of them, those with a guess.",
-            "minimum": 0
-          },
-          "right": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Of them, those guessed right.",
-            "minimum": 0
-          }
-        }
       },
       "Session": {
         "type": "object",
@@ -15124,6 +15313,33 @@
           "version": {
             "type": "string",
             "description": "Server version."
+          }
+        }
+      },
+      "Versions": {
+        "type": "object",
+        "description": "The versions of AI this server has.",
+        "required": [
+          "local",
+          "questions",
+          "remote"
+        ],
+        "properties": {
+          "local": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalVersion"
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionsVersion"
+            }
+          },
+          "remote": {
+            "type": "boolean",
+            "description": "Whether remote AI is configured."
           }
         }
       },

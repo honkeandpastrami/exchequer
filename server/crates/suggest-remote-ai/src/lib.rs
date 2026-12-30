@@ -12,7 +12,8 @@
 //!
 //! The questions are versioned ([`QUESTIONS`]): a change of wording,
 //! options or state is a new version, recorded with every suggestion and
-//! measured by the backtest.
+//! compared with the one in use before it replaces it
+//! ([`suggest::evaluation`]).
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -31,8 +32,9 @@ mod tests;
 pub use context::{AccountInfo, Catalog, PartyInfo, bank_fields};
 use context::{Context, Options};
 
-/// The version of the questions: their wording, options and state.
-pub const QUESTIONS: u32 = 4;
+/// Every version of the questions (their wording, options and state), the one
+/// in use first.
+pub const QUESTIONS: [u32; 1] = [4];
 
 /// The configured service.
 pub struct Remote {
@@ -50,39 +52,47 @@ impl Remote {
         }
     }
 
+    /// The same, but asking what `wrap` makes of the service.
+    #[must_use]
+    pub fn through(&self, wrap: impl FnOnce(Arc<dyn Decide>) -> Arc<dyn Decide>) -> Self {
+        Self::new(wrap(self.decide.clone()), self.concurrency)
+    }
+
     /// A suggester for the ledger as it is: `history` and `catalog` describe
     /// it, `evidence` (the level before, usually local AI) finds each row's
-    /// similar past transactions.
+    /// similar past transactions, `questions` is one of [`QUESTIONS`].
     #[must_use]
     pub fn level(
         &self,
         history: &History,
         catalog: &Catalog,
         evidence: Option<Arc<dyn Suggester>>,
+        questions: u32,
     ) -> Level {
         let deployment = self.decide.deployment().to_owned();
         Level {
             decide: self.decide.clone(),
             concurrency: self.concurrency,
+            questions,
             context: Context::new(history, catalog),
             evidence,
-            fallback: identity(&deployment, &deployment),
+            fallback: identity(&deployment, &deployment, questions),
             identity: OnceLock::new(),
             stopped: AtomicBool::new(false),
         }
     }
 }
 
-fn identity(deployment: &str, model: &str) -> Identity {
+fn identity(deployment: &str, model: &str, questions: u32) -> Identity {
     Identity {
         kind: Kind::Remote,
         name: model.to_owned(),
-        version: format!("q{QUESTIONS}"),
+        version: format!("q{questions}"),
         details: serde_json::json!({
             "provider": "azure-foundry",
             "deployment": deployment,
             "model": model,
-            "questions": QUESTIONS,
+            "questions": questions,
         }),
     }
 }
@@ -91,6 +101,7 @@ fn identity(deployment: &str, model: &str) -> Identity {
 pub struct Level {
     decide: Arc<dyn Decide>,
     concurrency: usize,
+    questions: u32,
     context: Context,
     evidence: Option<Arc<dyn Suggester>>,
     /// Until the service has named its model.
@@ -125,7 +136,7 @@ impl Level {
                     &d.model
                 };
                 self.identity
-                    .get_or_init(|| identity(self.decide.deployment(), model));
+                    .get_or_init(|| identity(self.decide.deployment(), model, self.questions));
                 Outcome::Answered(d)
             }
             Err(e @ Error::Refused { .. }) => {
