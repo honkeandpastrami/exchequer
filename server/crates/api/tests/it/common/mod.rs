@@ -151,12 +151,27 @@ impl Call<'_> {
     }
 
     pub async fn send(self) -> Response {
+        let suggestions = self.suggestions.clone().unwrap_or_default();
+        let (pool, after) = (self.pool, format!("after {} {}", self.method, self.path));
+        let r = self.sent(suggestions.clone()).await;
+        suggestions.settled().await;
+        audited::check(pool, &after).await;
+        r
+    }
+
+    /// Without waiting for what goes on in the background.
+    pub async fn send_only(self) -> Response {
+        let suggestions = self.suggestions.clone().unwrap_or_default();
+        self.sent(suggestions).await
+    }
+
+    async fn sent(self, suggestions: api::Suggestions) -> Response {
         let app = api::app(api::AppState {
             pool: self.pool.clone(),
             passkeys: (!self.passkeys_off).then(|| api::passkeys(ORIGIN).unwrap()),
             agents: (!self.passkeys_off).then(|| api::Agents::new(ORIGIN, Arc::new(Known))),
             zone: jiff::tz::TimeZone::get("America/New_York").unwrap(),
-            suggestions: self.suggestions.unwrap_or_default(),
+            suggestions,
             pricing: self.pricing.unwrap_or_default(),
             undo_days: 90,
             backups: self.backups,

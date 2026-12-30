@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM staged_unshown WHERE import_id = $1 AND statement = $2 AND position = ANY($3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bee0af800cefba4ee48b01ffc68507fe34f14569b721f1c3f60e9eba6e69254d"
+}

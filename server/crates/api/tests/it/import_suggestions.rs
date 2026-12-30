@@ -267,6 +267,7 @@ async fn suggested_labels_are_committed_unless_you_choose(pool: PgPool) {
         &mut db,
         uuid(&id),
         0,
+        &[0, 1, 2, 3, 4],
         &[
             // The coffee: all three confident.
             label(0, "counterparty", Some(&h.store), rule, 1000),
@@ -614,6 +615,42 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
     );
 }
 
+/// A file is suggested for once: suggesting again in the background is for the
+/// others, and would change the set while you review it.
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_file_is_not_suggested_for_again_after_itself(pool: PgPool) {
+    let h = H::new(&pool).await;
+    history(&pool, &h).await;
+    // What's saved is never what was suggested, so suggesting again always
+    // changes the set.
+    for q in [
+        "create function lower_it() returns trigger language plpgsql as
+         $$ begin new.confidence := new.confidence / 2; return new; end $$",
+        "create trigger lower_it before insert on staged_suggestion
+         for each row execute function lower_it()",
+    ] {
+        sqlx::query(q).execute(&pool).await.unwrap();
+    }
+    let upload = async |name: &str, amount: &str| {
+        let csv = format!("Date,Description,Amount\n11/03/2025,SQ *CORNER CAFE,-{amount}\n");
+        call(
+            &pool,
+            "POST",
+            format!("/api/v1/staging/files?file_name={name}"),
+        )
+        .token(&h.t)
+        .bytes(csv.into_bytes())
+        .send()
+        .await
+    };
+    let first = upload("first.csv", "4.75").await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+    assert_eq!(read(&pool, &h, &first.id()).await.etag(), first.etag());
+    let second = upload("second.csv", "5.25").await;
+    assert_eq!(read(&pool, &h, &second.id()).await.etag(), second.etag());
+    assert_ne!(read(&pool, &h, &first.id()).await.etag(), first.etag());
+}
+
 /// The newest evaluation, once it isn't running.
 async fn evaluated(pool: &PgPool, h: &H) -> Value {
     for _ in 0..200 {
@@ -763,7 +800,7 @@ async fn ai_suggestions_short_of_certain_are_unconfirmed(pool: PgPool) {
                     all.push(label(position, l, value, by, confidence));
                 }
             }
-            store::imports::set_suggestions(&mut db, id, 0, &all)
+            store::imports::set_suggestions(&mut db, id, 0, &[0, 1, 2, 3, 4], &all)
                 .await
                 .unwrap();
         }
@@ -842,7 +879,7 @@ async fn confirmed_rows_make_an_import_ready_until_they_change(pool: PgPool) {
                 all.push(label(position, "category", Some(&shopping), remote, 950));
                 all.push(label(position, "purpose", Some(purpose), remote, 950));
             }
-            store::imports::set_suggestions(&mut db, id, 0, &all)
+            store::imports::set_suggestions(&mut db, id, 0, &[0, 1, 2, 3, 4], &all)
                 .await
                 .unwrap();
         }
@@ -907,7 +944,7 @@ async fn confirmed_rows_make_an_import_ready_until_they_change(pool: PgPool) {
     // A row that needs a label can't be ticked: nothing to agree with.
     {
         let mut db = pool.acquire().await.unwrap();
-        store::imports::set_suggestions(&mut db, uuid(&id), 0, &[])
+        store::imports::set_suggestions(&mut db, uuid(&id), 0, &[0, 1, 2, 3, 4], &[])
             .await
             .unwrap();
     }
@@ -942,7 +979,7 @@ async fn answers(pool: &PgPool, id: &str, position: i32, shown: &str, unshown: &
         .unwrap();
     s.retain(|s| s.position != position || s.label != "category");
     s.push(label(position, "category", Some(shown), remote, 700));
-    store::imports::set_suggestions(&mut db, id, 0, &s)
+    store::imports::set_suggestions(&mut db, id, 0, &[0, 1, 2, 3, 4], &s)
         .await
         .unwrap();
     let mut u = store::imports::unshown(&mut *db, id).await.unwrap();
@@ -954,7 +991,7 @@ async fn answers(pool: &PgPool, id: &str, position: i32, shown: &str, unshown: &
         value: Some(uuid(unshown)),
         confidence: 500,
     });
-    store::imports::set_unshown(&mut db, id, 0, &u)
+    store::imports::set_unshown(&mut db, id, 0, &[0, 1, 2, 3, 4], &u)
         .await
         .unwrap();
 }
@@ -1069,7 +1106,7 @@ async fn a_correction_beats_a_confident_suggestion_for_the_rest(pool: PgPool) {
     // Sure it's a transfer, which has no category or purpose: wrong.
     let mut wrong = label(0, "counterparty", None, remote, 950);
     wrong.account_id = Some(uuid(&h.alex_checking));
-    store::imports::set_suggestions(&mut db, uuid(&id), 0, &[wrong])
+    store::imports::set_suggestions(&mut db, uuid(&id), 0, &[0, 1, 2, 3, 4], &[wrong])
         .await
         .unwrap();
     drop(db);

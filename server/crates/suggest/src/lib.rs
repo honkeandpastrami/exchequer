@@ -51,6 +51,11 @@ impl Label {
             Self::Recurring => "recurring",
         }
     }
+
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|l| l.as_str() == s)
+    }
 }
 
 /// A label's value.

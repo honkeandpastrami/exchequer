@@ -348,6 +348,7 @@ async fn undo(
     Extension(principal): Extension<Principal>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, Problem> {
+    let _held = crate::staging::hold(&state, principal);
     let mut tx = state.pool.begin().await?;
     let entries = entries(&mut tx, &[id], true).await?;
     let first = entries.first().ok_or_else(Problem::not_found)?;
@@ -364,6 +365,7 @@ async fn undo(
         return Err(Problem::conflict("already undone"));
     }
     if let Some(set) = entries.iter().find(|e| commits_set(e)) {
+        store::imports::lock_all(&mut *tx).await?;
         undo_set(&mut tx, &state, principal, set, &entries).await?;
         tx.commit().await?;
         return Ok(StatusCode::NO_CONTENT);

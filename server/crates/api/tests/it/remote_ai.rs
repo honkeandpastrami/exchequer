@@ -15,11 +15,34 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use suggest_remote_ai::params::IN_USE;
 
+use crate::staging::Set;
+
 /// Picks a fixed option per question when offered, at 0.95, and keeps what
 /// it was asked.
 #[derive(Default)]
 struct Fake {
     asked: Mutex<Vec<(Value, Vec<Question>)>>,
+    /// Answers at 0.6 instead.
+    unsure: bool,
+    /// No answer comes while it's locked.
+    gate: tokio::sync::Mutex<()>,
+}
+
+impl Fake {
+    /// The rows it was asked about since the last time this was called.
+    fn rows(&self) -> Vec<String> {
+        let mut rows: Vec<String> = std::mem::take(&mut *self.asked.lock().unwrap())
+            .iter()
+            .map(|(state, _)| {
+                state["transaction"]["description"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{state}"))
+                    .to_owned()
+            })
+            .collect();
+        rows.sort();
+        rows
+    }
 }
 
 impl Decide for Fake {
@@ -32,6 +55,8 @@ impl Decide for Fake {
             .lock()
             .unwrap()
             .push((state.clone(), questions.to_vec()));
+        drop(self.gate.blocking_lock());
+        let sure = if self.unsure { 600 } else { 950 };
         let mut answers = BTreeMap::new();
         for q in questions {
             let want = match q.name.as_str() {
@@ -46,7 +71,7 @@ impl Decide for Fake {
                     q.name.clone(),
                     Answer {
                         choice: want.into(),
-                        probabilities: [(want.to_owned(), 950)].into(),
+                        probabilities: [(want.to_owned(), sure)].into(),
                     },
                 );
             }
@@ -327,4 +352,176 @@ async fn remote_ai_is_asked_what_a_row_pays_only_of_what_is_due(pool: PgPool) {
     let rows = rows.body["items"].as_array().unwrap();
     assert_eq!(rows[0]["recurring_id"], r.body["id"], "{}", rows[0]);
     assert_eq!(rows[1].get("recurring_id"), None);
+}
+
+/// A set of bank rows in Alex's credit card, one a day, each for another
+/// amount.
+async fn file<'a>(pool: &'a PgPool, h: &'a H, s: &api::Suggestions, rows: &[&str]) -> Set<'a> {
+    let lines: String = (1..)
+        .zip(rows)
+        .map(|(day, r)| {
+            let cents: u32 = r.bytes().map(u32::from).sum();
+            format!("03/{day:02}/2026,{r},-{}.{:02}\n", cents / 100, cents % 100)
+        })
+        .collect();
+    let path = format!("/api/v1/staging/files?account_id={}", h.alex_credit);
+    let r = call(pool, "POST", path)
+        .token(&h.t)
+        .bytes(format!("Date,Description,Amount\n{lines}").into_bytes())
+        .suggestions(s.clone())
+        .send()
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let path = format!("/api/v1/staging/{}", r.id());
+    Set { pool, h, path }
+}
+
+async fn row(set: &Set<'_>, position: usize) -> Value {
+    let path = format!("{}/rows", set.path);
+    let r = set.h.send(set.pool, "GET", &path, None).await;
+    r.body["items"][position].clone()
+}
+
+/// Sets what a file's only row is, so that it says something new, and commits
+/// it.
+async fn commit_as<'a>(set: &'a Set<'_>, s: &api::Suggestions, category: &str) -> common::Call<'a> {
+    let h = set.h;
+    let to = json!({ "counterparty_id": h.store, "category_id": category, "purpose_id": h.alex });
+    let r = set.send("PATCH", "/rows/0/0", to).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    call(set.pool, "POST", format!("{}/commit", set.path))
+        .token(&h.t)
+        .if_match(&set.get().await.etag())
+        .suggestions(s.clone())
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn after_a_commit_remote_ai_is_asked_only_what_it_could_change(pool: PgPool) {
+    let h = H::new(&pool).await;
+    spend(&pool, &h, "2026-02-01", "CORNER CAFE").await;
+    let fake = Arc::new(Fake {
+        unsure: true,
+        ..Fake::default()
+    });
+    let s = with_remote(&fake);
+    let set = file(
+        &pool,
+        &h,
+        &s,
+        &["CORNER CAFE", "BOOKSHOP NORTH", "BOOKSHOP SOUTH"],
+    )
+    .await;
+    let other = file(&pool, &h, &s, &["BOOKSHOP WEST"]).await;
+    let same = file(&pool, &h, &s, &["BOOKSHOP WEST 22"]).await;
+    // Each file about its own rows only.
+    assert_eq!(fake.rows().len(), 5);
+    // Remote AI couldn't tell the counterparty.
+    let tick = json!({ "counterparty_id": h.store, "confirmed": true });
+    let r = set.send("PATCH", "/rows/0/2", tick).await;
+    assert_eq!(r.body["confirmed"], json!(true), "{}", r.body);
+
+    // The last isn't asked about: you confirmed it.
+    let r = commit_as(&other, &s, &h.shopping).await.send().await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(fake.rows(), ["BOOKSHOP NORTH", "BOOKSHOP WEST 22"]);
+    assert_eq!(row(&set, 2).await["confirmed"], json!(true));
+    // One more like it says nothing new.
+    let r = commit_as(&same, &s, &h.shopping).await.send().await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(fake.rows(), Vec::<String>::new());
+
+    // Asked for, it's about every row still unsure, except yours.
+    let r = call(&pool, "POST", format!("{}/refresh", set.path))
+        .token(&h.t)
+        .if_match(&set.get().await.etag())
+        .suggestions(s.clone())
+        .send()
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(fake.rows(), ["BOOKSHOP NORTH", "CORNER CAFE"]);
+    assert_eq!(row(&set, 2).await["confirmed"], json!(true));
+}
+
+/// Until it's been asked about something.
+async fn until_asked(fake: &Fake) {
+    for _ in 0..400 {
+        if !fake.asked.lock().unwrap().is_empty() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("it's never asked");
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn an_answer_never_replaces_what_you_did_meanwhile(pool: PgPool) {
+    let h = H::new(&pool).await;
+    spend(&pool, &h, "2026-02-01", "CORNER CAFE").await;
+    let fake = Arc::new(Fake {
+        unsure: true,
+        ..Fake::default()
+    });
+    let s = with_remote(&fake);
+    let set = file(&pool, &h, &s, &["BOOKSHOP NORTH", "BOOKSHOP SOUTH"]).await;
+    let other = file(&pool, &h, &s, &["BOOKSHOP WEST"]).await;
+    fake.rows();
+    let before = row(&set, 0).await;
+    assert_eq!(before["category_id"], json!(h.shopping), "{before}");
+
+    let commit = commit_as(&other, &s, &h.shopping).await;
+    let asking = fake.gate.lock().await;
+    // It doesn't wait for remote AI.
+    let r = commit.send_only().await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    until_asked(&fake).await;
+    // What was suggested can be used meanwhile.
+    let meanwhile = row(&set, 0).await;
+    assert_eq!(meanwhile["category_id"], json!(h.shopping), "{meanwhile}");
+    // Remote AI couldn't tell the counterparty.
+    let tick = json!({ "counterparty_id": h.store, "confirmed": true });
+    let r = set.send("PATCH", "/rows/0/0", tick).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let etag = set.get().await.etag();
+    drop(asking);
+    s.settled().await;
+
+    assert_eq!(row(&set, 0).await, r.body);
+    // The other row took its answer.
+    assert_ne!(set.get().await.etag(), etag);
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_commit_drops_the_questions_left_and_starts_over(pool: PgPool) {
+    let h = H::new(&pool).await;
+    spend(&pool, &h, "2026-02-01", "CORNER CAFE").await;
+    let fake = Arc::new(Fake {
+        unsure: true,
+        ..Fake::default()
+    });
+    let s = with_remote(&fake);
+    let names = [
+        "BOOKSHOP EAST",
+        "BOOKSHOP NORTH",
+        "BOOKSHOP SOUTH",
+        "BOOKSHOP UPTOWN",
+    ];
+    let _set = file(&pool, &h, &s, &names).await;
+    let first = file(&pool, &h, &s, &["BOOKSHOP WEST"]).await;
+    let second = file(&pool, &h, &s, &["BOOKSHOP WEST 22"]).await;
+    let first = commit_as(&first, &s, &h.shopping).await;
+    let r = {
+        fake.rows();
+        let _asking = fake.gate.lock().await;
+        let r = first.send_only().await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        until_asked(&fake).await;
+        commit_as(&second, &s, &h.shopping).await.send_only().await
+    };
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    s.settled().await;
+    // The first two, whose answers came too late, twice; the others once.
+    assert_eq!(
+        fake.rows(),
+        [names[0], names[0], names[1], names[1], names[2], names[3]]
+    );
 }

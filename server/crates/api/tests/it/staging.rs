@@ -11,8 +11,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 pub struct Set<'a> {
-    pool: &'a PgPool,
-    h: &'a H,
+    pub pool: &'a PgPool,
+    pub h: &'a H,
     pub path: String,
 }
 
@@ -514,4 +514,40 @@ async fn a_price_stays_as_seen(pool: PgPool) {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let r = h.send(&pool, "GET", "/api/v1/prices?limit=1", None).await;
     assert_eq!(r.body["items"][0]["rate"], "1.2", "{}", r.body);
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_commit_waits_for_an_edit_of_another_set(pool: PgPool) {
+    let h = H::new(&pool).await;
+    let line = "03/01/2026,CORNER CAFE,-4.50\n";
+    let first = Set::file(&pool, &h, &h.alex_credit, line).await;
+    let second = Set::file(&pool, &h, &h.alex_credit, line).await;
+    let r = first
+        .send(
+            "PATCH",
+            "/rows/0/0",
+            json!({ "counterparty_id": h.store, "category_id": h.shopping, "purpose_id": h.alex }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // The second's being edited while the first's committed, which makes the
+    // second's row a duplicate: both get to it.
+    let mut edit = pool.begin().await.unwrap();
+    let id: Uuid = second.path.rsplit('/').next().unwrap().parse().unwrap();
+    store::imports::lock(&mut *edit, id).await.unwrap();
+    let editing = async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        sqlx::query("UPDATE staged_row SET set_description = 'Coffee' WHERE import_id = $1")
+            .bind(id)
+            .execute(&mut *edit)
+            .await
+            .unwrap();
+        edit.rollback().await.unwrap();
+    };
+    let (r, ()) = tokio::join!(first.commit(), editing);
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let path = format!("{}/rows", second.path);
+    let r = h.send(&pool, "GET", &path, None).await;
+    assert_eq!(r.body["items"][0]["status"], "duplicate", "{}", r.body);
 }

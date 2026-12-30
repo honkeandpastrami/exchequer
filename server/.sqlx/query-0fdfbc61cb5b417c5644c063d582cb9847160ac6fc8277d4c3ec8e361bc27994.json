@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO staged_asked (import_id, statement, position, evidence)\n         VALUES ($1, $2, $3, $4)\n         ON CONFLICT (import_id, statement, position) DO UPDATE SET evidence = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0fdfbc61cb5b417c5644c063d582cb9847160ac6fc8277d4c3ec8e361bc27994"
+}
