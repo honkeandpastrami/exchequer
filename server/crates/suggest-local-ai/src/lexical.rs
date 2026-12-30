@@ -1,4 +1,4 @@
-//! `lexical-knn`, version 4: suggestions from the labeled transactions
+//! `lexical-knn`, version 3: suggestions from the labeled transactions
 //! whose bank text looks most like the row's.
 //! Transfers are labeled transactions too: their other side, one of your
 //! accounts, is the counterparty's value.
@@ -53,11 +53,11 @@ impl Method for LexicalKnn {
     }
 
     fn version(&self) -> &'static str {
-        "4"
+        "3"
     }
 
     fn train(&self, history: &History, _: Option<&serde_json::Value>) -> Box<dyn Suggester> {
-        Box::new(Model::train(self.name(), self.version(), history))
+        Box::new(Model::train(self.name(), self.version(), history, false))
     }
 }
 
@@ -75,6 +75,8 @@ pub(crate) struct Ex {
 }
 
 pub(crate) struct Model {
+    /// Whether the bank's own texts are compared.
+    bank: bool,
     pub(crate) identity: Identity,
     pub(crate) accounts: HashMap<Uuid, Account>,
     /// The same, as a list.
@@ -108,7 +110,7 @@ pub(crate) struct Query<'a> {
     pub(crate) candidates: Vec<Uuid>,
     /// The recurring expenses or income it may pay.
     pub(crate) due: Vec<Uuid>,
-    /// Only examples dated before this (calibration and backtests).
+    /// Only examples dated before this (calibration).
     pub(crate) before: Option<Date>,
     /// Never this transaction: the one the row duplicates.
     pub(crate) skip: Option<Uuid>,
@@ -183,9 +185,14 @@ pub(crate) struct Alias {
 }
 
 impl Model {
-    pub(crate) fn train(name: &str, version: &str, history: &History) -> Self {
+    /// `bank`: transactions are compared by the bank's own text, not by the
+    /// description, which may have been edited.
+    pub(crate) fn train(name: &str, version: &str, history: &History, bank: bool) -> Self {
         let accounts: HashMap<Uuid, Account> =
             history.accounts.iter().map(|a| (a.id, a.clone())).collect();
+        let text = |e: &'_ suggest::Example| -> String {
+            if bank { e.text() } else { &e.description }.to_owned()
+        };
         let mut ex: Vec<Ex> = history
             .examples
             .iter()
@@ -195,8 +202,8 @@ impl Model {
                 owner: accounts.get(&e.account).map(|a| a.owner),
                 date: e.date,
                 amount: e.amount,
-                key: normalize::key(e.text()),
-                shown: normalize::description(e.text()).chars().take(80).collect(),
+                key: normalize::key(&text(e)),
+                shown: normalize::description(&text(e)).chars().take(80).collect(),
                 labels: e.labels,
             })
             .collect();
@@ -258,6 +265,7 @@ impl Model {
         let account_list: Vec<Account> = history.accounts.clone();
 
         let mut model = Self {
+            bank,
             identity: Identity {
                 kind: Kind::Local,
                 name: name.to_owned(),
@@ -658,6 +666,11 @@ impl Model {
         Some((account, score, first.get(&account).copied().unwrap_or(0)))
     }
 
+    /// A row's text, as compared.
+    pub(crate) fn key(&self, r: &Row) -> String {
+        normalize::key(if self.bank { r.text() } else { &r.description })
+    }
+
     pub(crate) fn query<'a>(&self, r: &Row, key: &'a str) -> Query<'a> {
         Query {
             account: r.account,
@@ -701,7 +714,7 @@ impl Suggester for Model {
     fn labels(&self, rows: &[Row]) -> Vec<Proposal> {
         rows.iter()
             .map(|r| {
-                let key = normalize::key(r.text());
+                let key = self.key(r);
                 let (votes, aliases) = self.raw(&self.query(r, &key));
                 let mut p = Proposal::default();
                 for l in Label::ALL {
@@ -741,7 +754,7 @@ impl Suggester for Model {
     }
 
     fn similar(&self, row: &Row, n: usize) -> Vec<Uuid> {
-        let key = normalize::key(row.text());
+        let key = self.key(row);
         let q = self.query(row, &key);
         let mut near = self.neighbors(&q, n, |e| q.admits(e));
         if near.is_empty() {
@@ -754,7 +767,7 @@ impl Suggester for Model {
 
     fn account(&self, statement: &Statement) -> Option<Guess<Uuid>> {
         let rows = spread(&statement.rows, STATEMENT_ROWS);
-        let keys: Vec<String> = rows.iter().map(|r| normalize::key(r.text())).collect();
+        let keys: Vec<String> = rows.iter().map(|r| self.key(r)).collect();
         let queries: Vec<Query> = rows
             .iter()
             .zip(&keys)

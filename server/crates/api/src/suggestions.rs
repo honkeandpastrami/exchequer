@@ -13,6 +13,7 @@ use suggest::{
     Candidate, Due, Facts, History, Label, Method, Row, Statement, StatementKind, Suggester, Value,
     stack,
 };
+use suggest_remote_ai::QUESTIONS;
 use uuid::Uuid;
 
 use crate::problem::Problem;
@@ -29,6 +30,8 @@ pub struct Suggestions {
     trained: Arc<Mutex<Trained>>,
     /// Held while the local method learns: once at a time.
     learning: Arc<tokio::sync::Mutex<()>>,
+    /// The evaluation that runs.
+    running: crate::evaluations::Running,
     remote: Option<Arc<suggest_remote_ai::Remote>>,
 }
 
@@ -47,6 +50,7 @@ impl Suggestions {
             local,
             trained: Arc::default(),
             learning: Arc::default(),
+            running: Arc::default(),
             remote: None,
         }
     }
@@ -63,6 +67,10 @@ impl Suggestions {
 
     pub(crate) fn remote(&self) -> Option<&Arc<suggest_remote_ai::Remote>> {
         self.remote.as_ref()
+    }
+
+    pub(crate) fn running(&self) -> &crate::evaluations::Running {
+        &self.running
     }
 
     /// The local method, trained on the ledger as it is now.
@@ -113,9 +121,17 @@ impl Suggestions {
         .map_err(|_| Problem::internal())
     }
 
+    /// When the server starts: what was running isn't, and local AI learns.
+    pub async fn start(&self, pool: PgPool) {
+        if let Err(e) = store::evaluations::interrupted(&pool).await {
+            tracing::error!(error = %e, "evaluations of AI couldn't be updated");
+        }
+        self.learn(pool);
+    }
+
     /// Has the local method learn from the ledger as it is now, in the
     /// background; what it learned before is used until then.
-    pub fn learn(&self, pool: PgPool) {
+    pub(crate) fn learn(&self, pool: PgPool) {
         let this = self.clone();
         tokio::spawn(async move {
             let _one = this.learning.lock().await;
@@ -164,9 +180,11 @@ impl Suggestions {
         levels.extend(local.clone());
         if let Some(r) = self.remote.clone() {
             let catalog = catalog(db).await?;
-            let level = tokio::task::spawn_blocking(move || r.level(&history, &catalog, local))
-                .await
-                .map_err(|_| Problem::internal())?;
+            let level = tokio::task::spawn_blocking(move || {
+                r.level(&history, &catalog, local, QUESTIONS[0])
+            })
+            .await
+            .map_err(|_| Problem::internal())?;
             levels.push(Arc::new(level));
         }
         Ok(levels)
@@ -191,32 +209,35 @@ pub(crate) async fn accounts(db: &mut PgConnection) -> Result<Vec<suggest::Accou
 /// The ledger's labeled history (store::history).
 pub(crate) async fn history(db: &mut PgConnection) -> Result<History, Problem> {
     let accounts = accounts(db).await?;
-    let mut bank: HashMap<(Uuid, Uuid), String> = store::history::bank_rows(&mut *db)
+    let mut bank: HashMap<(Uuid, Uuid), serde_json::Value> = store::history::bank_rows(&mut *db)
         .await?
         .into_iter()
-        .filter_map(|r| {
-            let text = r.raw.as_object().and_then(bank_import::description)?;
-            Some(((r.transaction_id, r.account_id), text))
-        })
+        .map(|r| ((r.transaction_id, r.account_id), r.raw))
         .collect();
     let examples = store::history::examples(&mut *db)
         .await?
         .into_iter()
-        .map(|e| suggest::Example {
-            transaction: e.transaction_id,
-            account: e.account_id,
-            date: e.date,
-            amount: e.amount,
-            bank: bank.remove(&(e.transaction_id, e.account_id)),
-            description: e.description,
-            labels: suggest::Labels {
-                counterparty: e
-                    .transfer_account_id
-                    .map_or_else(|| e.counterparty_id.into(), Value::Account),
-                category: e.category_id.into(),
-                purpose: e.purpose_id.into(),
-                recurring: e.recurring_id.into(),
-            },
+        .map(|e| {
+            let raw = bank
+                .remove(&(e.transaction_id, e.account_id))
+                .unwrap_or_default();
+            suggest::Example {
+                transaction: e.transaction_id,
+                account: e.account_id,
+                date: e.date,
+                amount: e.amount,
+                bank: raw.as_object().and_then(bank_import::description),
+                raw,
+                description: e.description,
+                labels: suggest::Labels {
+                    counterparty: e
+                        .transfer_account_id
+                        .map_or_else(|| e.counterparty_id.into(), Value::Account),
+                    category: e.category_id.into(),
+                    purpose: e.purpose_id.into(),
+                    recurring: e.recurring_id.into(),
+                },
+            }
         })
         .collect();
     Ok(History {

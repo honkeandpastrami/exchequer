@@ -290,8 +290,8 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(async move {
         upgrade.finish().await;
         tracing::info!(schema = store::schema_version(), "database ready");
+        suggestions.start(pool.clone()).await;
         ready.open(app);
-        suggestions.learn(pool.clone());
         tokio::spawn(backups.run(pool));
     });
     // The peer's address is a session's when no reverse proxy forwards one.

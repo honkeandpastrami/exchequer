@@ -1,8 +1,8 @@
 //! Local AI: suggestion methods that learn from the
 //! ledger's labeled history, in process. Each is a [`suggest::Method`];
-//! [`METHODS`] lists them, and configuration picks one by its ID
-//! (`<name>-v<version>`), so a new method replaces an old one without
-//! touching anything else.
+//! [`METHODS`] lists them. One is in use, and a new one is added after it,
+//! compared with it on the ledger's own past ([`suggest::evaluation`]), and
+//! then put first or deleted.
 //!
 //! Similarity scores and calibration are floats; they never become money or
 //! stored data: what's stored is a confidence, per mille.
@@ -21,8 +21,9 @@ pub mod ranked;
 
 use suggest::Method;
 
-/// Every local method, the default first.
-pub static METHODS: [&dyn Method; 2] = [&ranked::Ranked, &lexical::LexicalKnn];
+/// Every local method. The first is in use, unless the server's configuration
+/// names another (`<name>-v<version>`).
+pub static METHODS: [&dyn Method; 2] = [&lexical::LexicalKnn, &ranked::Ranked];
 
 /// The method configuration names `id` (`<name>-v<version>`).
 #[must_use]

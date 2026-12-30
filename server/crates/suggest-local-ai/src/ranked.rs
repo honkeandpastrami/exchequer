@@ -17,8 +17,8 @@
 //!
 //! Trees take seconds to train and hold as the ledger grows, so they're
 //! learned apart ([`Method::learn`]) from the index, which is always current.
-//! Until there are any, or for a label with too little history, `lexical-knn`
-//! answers.
+//! Until there are any, or for a label with too little history, `lexical-knn`'s
+//! vote answers.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -225,7 +225,7 @@ fn best(scores: &[f64]) -> Option<usize> {
 
 impl Model {
     fn new(method: &Ranked, history: &History, learned: Option<&serde_json::Value>) -> Self {
-        let index = Index::train(method.name(), method.version(), history);
+        let index = Index::train(method.name(), method.version(), history, true);
         let learned: Learned = learned
             .and_then(|l| Learned::deserialize(l).ok())
             .unwrap_or_default();
@@ -605,7 +605,7 @@ impl Model {
     /// How often a row's right value was among its candidates, for each label
     /// asked: what the ranker can't do better than.
     pub fn retrieved(&self, row: &Row, label: Label, truth: Value) -> bool {
-        let key = normalize::key(row.text());
+        let key = self.index.key(row);
         let q = self.index.query(row, &key);
         let found = self.retrieve(&q);
         self.candidates(&q, &row.due, &found, label)
@@ -649,7 +649,7 @@ impl Suggester for Model {
         }
         rows.iter()
             .map(|r| {
-                let key = normalize::key(r.text());
+                let key = self.index.key(r);
                 let q = self.index.query(r, &key);
                 let found = self.retrieve(&q);
                 let mut p = Proposal::default();

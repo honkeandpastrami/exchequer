@@ -164,61 +164,51 @@ async fn remote_ai_answers_what_local_ai_leaves_unsure(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
-async fn a_backtest_can_ask_remote_ai_too(pool: PgPool) {
+async fn an_evaluation_asks_remote_ai_only_if_told_to(pool: PgPool) {
     let h = H::new(&pool).await;
-    spend(&pool, &h, "2026-02-01", "CORNER CAFE").await;
-    spend(&pool, &h, "2026-03-01", "CORNER CAFE").await;
+    for day in ["2026-02-01", "2026-03-01", "2026-04-01"] {
+        spend(&pool, &h, day, "CORNER CAFE").await;
+    }
     let fake = Arc::new(Fake::default());
-    let backtest = |query: &str, s: api::Suggestions| {
-        let path = format!("/api/v1/suggesters/backtest?{query}");
-        let (pool, t) = (pool.clone(), h.t.clone());
-        async move {
-            call(&pool, "GET", path)
-                .token(&t)
-                .suggestions(s)
-                .send()
-                .await
+    let path = "/api/v1/suggesters/evaluations";
+    let evaluate = async |remote: bool| {
+        let r = call(&pool, "POST", path)
+            .token(&h.t)
+            .suggestions(with_remote(&fake))
+            .json(json!({ "months": 1, "remote": remote, "local": [] }))
+            .send()
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        for _ in 0..200 {
+            let r = h.send(&pool, "GET", path, None).await;
+            if r.body["items"][0]["state"] != "running" {
+                return r.body["items"][0].clone();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
+        panic!("it's still running");
     };
 
-    let r = backtest("from=2026-03&remote=true", with_remote(&fake)).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let m = &r.body["months"][0];
-    let levels: Vec<(&Value, &Value)> = m["levels"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|l| (&l["kind"], &l["name"]))
-        .collect();
+    // The account, then the row's labels.
+    let e = evaluate(false).await;
+    assert_eq!(e["result"]["requests"], json!(2), "{e}");
+    assert!(fake.asked.lock().unwrap().is_empty());
+
+    let e = evaluate(true).await;
+    assert_eq!(fake.asked.lock().unwrap().len(), 2);
+    let versions = e["result"]["versions"].as_array().unwrap();
+    assert_eq!(versions.len(), 1, "{e}");
+    let v = &versions[0];
     assert_eq!(
-        levels,
-        [
-            (&json!("local"), &json!("ranked")),
-            (&json!("remote"), &json!("decision-model"))
-        ]
+        (&v["local"], &v["questions"], &v["in_use"]),
+        (&json!("lexical-knn-v3"), &json!(4), &json!(true))
     );
-    // Remote AI made the final counterparty suggestion, and it was right.
-    let cp = |scores: &Value| -> (Value, Value) {
-        let s = scores
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|s| s["label"] == "counterparty")
-            .unwrap();
-        (s["guessed"].clone(), s["right"].clone())
-    };
-    assert_eq!(cp(&m["levels"][1]["labels"]), (json!(1), json!(1)));
-    assert_eq!(cp(&m["labels"]), (json!(1), json!(1)));
-    assert!(!fake.asked.lock().unwrap().is_empty());
-
-    // Without remote AI configured, or over too many months: refused.
-    let r = backtest("from=2026-03&remote=true", api::Suggestions::default()).await;
-    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let r = backtest("from=2026-01&to=2026-06&remote=true", with_remote(&fake)).await;
-    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
-    // Local only, as before.
-    let r = backtest("from=2026-03", api::Suggestions::default()).await;
-    assert_eq!(r.body["months"][0]["levels"].as_array().unwrap().len(), 1);
+    // Remote AI says the store, which it was.
+    let counterparty = &v["labels"][0];
+    assert_eq!(
+        (&counterparty["right"], &counterparty["sure"]),
+        (&json!(1), &json!(1))
+    );
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]

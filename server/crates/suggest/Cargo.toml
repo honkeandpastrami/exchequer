@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Suggestions: the interface every suggester implements, the stack that combines them, and the backtest that measures them"
+description = "Suggestions: the interface every suggester implements, the stack that combines them, and the evaluation that compares them"
 
 [lints]
 workspace = true

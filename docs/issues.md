@@ -24,7 +24,7 @@ and `AI`, plus `web UX` if it's about the screen):
 | `web UX` | The web app |
 | `API` | The server's API |
 | `data import` | Bank files, staging, duplicates, transfers, commit |
-| `AI` | Suggestions: local AI, remote AI, backtests |
+| `AI` | Suggestions: local AI, remote AI, evaluations |
 | `tools/deployment` | Containers, releases, backups, CI, dev tooling |
 | `documentation` | The docs |
 

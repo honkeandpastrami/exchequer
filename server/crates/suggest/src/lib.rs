@@ -6,7 +6,7 @@
 //! ledger's labeled history into a suggester; methods are interchangeable, so
 //! replacing one is a configuration change, and each suggestion names the
 //! exact suggester that made it ([`Identity`]). [`stack`] combines the levels;
-//! [`backtest`] measures a method on the ledger's own past.
+//! [`evaluation`] compares versions of them on the ledger's own past.
 //!
 //! Confidences are per mille ([`CONFIDENT`] is 0.9); nothing here is a float.
 //! Every level's tunable parameters are in its crate's `params`; these are
@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use time::Date;
 use uuid::Uuid;
 
-pub mod backtest;
+pub mod evaluation;
 pub mod params;
 pub mod stack;
 
@@ -237,6 +237,8 @@ pub struct Example {
     /// The bank's own text, if it came with a bank row: the description may
     /// have been edited, and a transfer's is one side's.
     pub bank: Option<String>,
+    /// What the bank file said about it, as a [`Row::raw`].
+    pub raw: serde_json::Value,
     pub labels: Labels,
 }
 

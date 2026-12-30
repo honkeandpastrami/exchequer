@@ -1322,27 +1322,56 @@ export interface paths {
 		patch: operations['staging_set_statement'];
 		trace?: never;
 	};
-	'/api/v1/suggesters/backtest': {
+	'/api/v1/suggesters': {
 		parameters: {
 			query?: never;
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
-		/**
-		 * Measure a local AI method, alone or with remote AI after it, on the
-		 *     ledger's own past. For each month, the method learns from
-		 *     everything before it, then suggests labels for the month's transactions
-		 *     (between one of your accounts and the outside) as if they were being
-		 *     imported, and an account for each account's transactions; remote AI, if
-		 *     asked, is shown what's before the month and asked about what the method
-		 *     left unsure. The guesses are compared with the ledger. Reads only;
-		 *     nothing is stored.
-		 */
-		get: operations['suggesters_backtest'];
+		/** The versions of local AI and of remote AI's questions. */
+		get: operations['suggesters_versions'];
 		put?: never;
 		post?: never;
 		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/suggesters/evaluations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List evaluations, the newest first. */
+		get: operations['suggesters_list'];
+		put?: never;
+		/**
+		 * Compare versions of AI with what's in use, on the ledger's last months.
+		 *     It runs in the background: one at a time.
+		 */
+		post: operations['suggesters_create'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/suggesters/evaluations/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Delete an evaluation, stopping it if it's running. */
+		delete: operations['suggesters_delete'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -1767,59 +1796,6 @@ export interface components {
 			 */
 			release?: string | null;
 		};
-		Backtest: {
-			/** @description The method measured (`<name>-v<version>`). */
-			method: string;
-			months: components['schemas']['BacktestMonth'][];
-			/** @description Whether remote AI was asked too. */
-			remote: boolean;
-			total: components['schemas']['BacktestTotal'];
-		};
-		/**
-		 * @description One level's share: of the rows (or statements), those whose final
-		 *     suggestion it made, and how right they were.
-		 */
-		BacktestLevel: {
-			accounts: components['schemas']['Score'];
-			/** @description What it records as its details (e.g. its data's snapshot). */
-			details: Record<string, never>;
-			/** @description `local` or `remote`. */
-			kind: string;
-			labels: components['schemas']['LabelScore'][];
-			name: string;
-			version: string;
-		};
-		/**
-		 * @description One month: the levels built from everything before it, then asked about
-		 *     its transactions.
-		 */
-		BacktestMonth: {
-			/**
-			 * @description Each account's transactions in the month, as one statement asked its
-			 *     account.
-			 */
-			accounts: components['schemas']['Score'];
-			/**
-			 * @description The month's transactions, each asked its labels with its account
-			 *     known: the final suggestions, whichever level made them.
-			 */
-			labels: components['schemas']['LabelScore'][];
-			/** @description Per level, in order. */
-			levels: components['schemas']['BacktestLevel'][];
-			month: string;
-			/**
-			 * Format: int64
-			 * @description Labeled transactions they learned from.
-			 */
-			trained_on: number;
-		};
-		/** @description All months together. */
-		BacktestTotal: {
-			accounts: components['schemas']['Score'];
-			labels: components['schemas']['LabelScore'][];
-			/** @description Per level, in order. */
-			levels: components['schemas']['BacktestLevel'][];
-		};
 		BackupFailure: {
 			/** Format: date-time */
 			at: string;
@@ -1942,7 +1918,7 @@ export interface components {
 		/** @enum {string} */
 		BatchKind: 'manual' | 'migration' | 'file';
 		/**
-		 * @description Guesses by confidence: those from `from` up to the next bin's `from`
+		 * @description Suggestions by confidence: those from `from` up to the next bin's `from`
 		 *     (the last bin includes 1000).
 		 */
 		Bin: {
@@ -2229,6 +2205,104 @@ export interface components {
 			| 'transaction'
 			| 'balance_check'
 			| 'settlement';
+		EvaluatedLabel: {
+			/** Format: int32 */
+			asked: number;
+			/**
+			 * Format: int32
+			 * @description Right where what's in use isn't.
+			 */
+			gained: number;
+			/**
+			 * @description `counterparty`, `category`, `purpose`, `recurring`, or a statement's
+			 *     `account`.
+			 */
+			label: string;
+			/**
+			 * Format: int32
+			 * @description Not right where what's in use is.
+			 */
+			lost: number;
+			/** Format: int32 */
+			right: number;
+			/**
+			 * Format: int32
+			 * @description Suggested at 900 or more, which commit would take.
+			 */
+			sure: number;
+			/** Format: int32 */
+			sure_right: number;
+		};
+		EvaluatedVersion: {
+			/**
+			 * Format: int32
+			 * @description Transactions with every label right.
+			 */
+			all_right: number;
+			/**
+			 * Format: int32
+			 * @description Transactions with every label confident.
+			 */
+			all_sure: number;
+			/**
+			 * Format: int32
+			 * @description Transactions with every label confident and right.
+			 */
+			all_sure_right: number;
+			/** @description The labels' suggestions by confidence. */
+			bins: components['schemas']['Bin'][];
+			in_use: boolean;
+			labels: components['schemas']['EvaluatedLabel'][];
+			/** @description None if local AI is off. */
+			local?: string | null;
+			/**
+			 * Format: int32
+			 * @description The questions remote AI was asked; none if it wasn't.
+			 */
+			questions?: number | null;
+		};
+		/**
+		 * @description Each version learned from everything before a month, then suggested that
+		 *     month's labels and accounts, for each month of the period.
+		 */
+		Evaluation: {
+			/** Format: date-time */
+			created_at: string;
+			/** @description Why it failed. */
+			failure?: string | null;
+			from: string;
+			/** Format: uuid */
+			id: string;
+			/** Format: int32 */
+			months: number;
+			/** Format: int32 */
+			months_done: number;
+			/** @description Whether remote AI was asked. */
+			remote: boolean;
+			result?: components['schemas']['EvaluationResult'] | null;
+			state: components['schemas']['EvaluationState'];
+			to: string;
+		};
+		/** @description Counts only: nothing in it names anything in the ledger. */
+		EvaluationResult: {
+			/**
+			 * Format: int32
+			 * @description Requests the service refused.
+			 */
+			refused: number;
+			/**
+			 * Format: int32
+			 * @description Requests to remote AI: those made, or those it would take; null if it
+			 *     isn't configured.
+			 */
+			requests?: number | null;
+			/** Format: int32 */
+			transactions: number;
+			/** @description What's in use first. */
+			versions: components['schemas']['EvaluatedVersion'][];
+		};
+		/** @enum {string} */
+		EvaluationState: 'running' | 'done' | 'failed';
 		/**
 		 * @description Where a transaction came from outside Exchequer, such as its ID in the
 		 *     system it was migrated from. Unique per `source`.
@@ -2423,9 +2497,6 @@ export interface components {
 		 * @enum {string}
 		 */
 		Label: 'counterparty' | 'category' | 'purpose' | 'recurring';
-		LabelScore: components['schemas']['Score'] & {
-			label: components['schemas']['Label'];
-		};
 		/** @description A suggested value for one of a row's labels. */
 		LabelSuggestion: {
 			/**
@@ -2601,6 +2672,11 @@ export interface components {
 		};
 		/** @enum {string} */
 		LineKind: 'claim' | 'payment';
+		LocalVersion: {
+			/** @description `<name>-v<version>`. */
+			id: string;
+			in_use: boolean;
+		};
 		/**
 		 * @description How a duplicate or possible duplicate was found.
 		 * @enum {string}
@@ -2613,45 +2689,6 @@ export interface components {
 		};
 		/** @enum {string} */
 		Measure: 'flow' | 'balance';
-		/**
-		 * @description The usual measures, as fractions (null without a denominator). A row
-		 *     not guessed counts against recall and accuracy, not precision; each row
-		 *     has one true value, so accuracy is the micro recall. Macro means are
-		 *     over the classes (values, or accounts) either true or guessed, a class
-		 *     never guessed or never true counting 0.
-		 */
-		Metrics: {
-			/** Format: double */
-			accuracy?: number | null;
-			/**
-			 * Format: double
-			 * @description Guessed, of the samples.
-			 */
-			coverage?: number | null;
-			/** Format: double */
-			f1?: number | null;
-			/** Format: double */
-			macro_f1?: number | null;
-			/** Format: double */
-			macro_precision?: number | null;
-			/** Format: double */
-			macro_recall?: number | null;
-			/**
-			 * Format: double
-			 * @description Right, of the guesses.
-			 */
-			precision?: number | null;
-			/**
-			 * Format: double
-			 * @description Right, of the samples.
-			 */
-			recall?: number | null;
-			/**
-			 * Format: int32
-			 * @description Rows (or statements).
-			 */
-			samples: number;
-		};
 		Migration: {
 			description: string;
 			/** @description Absent if it ran before changes were recorded. */
@@ -2709,6 +2746,25 @@ export interface components {
 		};
 		NewCounterparty: {
 			name: string;
+		};
+		NewEvaluation: {
+			/** @description The versions of local AI compared with the one in use; all if omitted. */
+			local?: string[] | null;
+			/**
+			 * Format: int32
+			 * @description How many of the ledger's last whole months, at most 24; 6 if omitted.
+			 */
+			months?: number | null;
+			/**
+			 * @description The versions of the questions compared with the one in use; all if
+			 *     omitted.
+			 */
+			questions?: number[] | null;
+			/**
+			 * @description Whether remote AI is asked what local AI leaves unsure. Its requests
+			 *     are real ones, billed; an evaluation without it says how many.
+			 */
+			remote?: boolean;
 		};
 		NewImportBatch: {
 			/**
@@ -3060,6 +3116,29 @@ export interface components {
 			next_cursor?: string | null;
 		};
 		/** @description One page of results. */
+		Page_Evaluation: {
+			items: {
+				/** Format: date-time */
+				created_at: string;
+				/** @description Why it failed. */
+				failure?: string | null;
+				from: string;
+				/** Format: uuid */
+				id: string;
+				/** Format: int32 */
+				months: number;
+				/** Format: int32 */
+				months_done: number;
+				/** @description Whether remote AI was asked. */
+				remote: boolean;
+				result?: components['schemas']['EvaluationResult'] | null;
+				state: components['schemas']['EvaluationState'];
+				to: string;
+			}[];
+			/** @description Pass as `cursor` to get the next page; absent on the last page. */
+			next_cursor?: string | null;
+		};
+		/** @description One page of results. */
 		Page_ImportBatch: {
 			items: {
 				/** Format: date-time */
@@ -3398,6 +3477,12 @@ export interface components {
 		};
 		QueryResult: {
 			rows: components['schemas']['Row'][];
+		};
+		/** @description What remote AI is asked, and shown. */
+		QuestionsVersion: {
+			in_use: boolean;
+			/** Format: int32 */
+			version: number;
 		};
 		/** @description How close a set is to committing. */
 		Readiness: {
@@ -3845,36 +3930,6 @@ export interface components {
 			 *     `counterparty_id`; `null` is the same as `counterparty_id: null`.
 			 */
 			transfer_account_id?: string | null;
-		};
-		/** @description Guesses against what the ledger says. */
-		Score: {
-			/** @description Over all guesses. */
-			all: components['schemas']['Metrics'];
-			/**
-			 * Format: int32
-			 * @description Rows (or statements) asked about.
-			 */
-			asked: number;
-			bins: components['schemas']['Bin'][];
-			/**
-			 * Format: int32
-			 * @description Guesses at 900 or more, which commit would take.
-			 */
-			confident: number;
-			/** @description Over guesses at 900 or more only. */
-			confident_only: components['schemas']['Metrics'];
-			/** Format: int32 */
-			confident_right: number;
-			/**
-			 * Format: int32
-			 * @description Of them, those with a guess.
-			 */
-			guessed: number;
-			/**
-			 * Format: int32
-			 * @description Of them, those guessed right.
-			 */
-			right: number;
 		};
 		/** @description A client using a token that still works. */
 		Session: {
@@ -4516,6 +4571,13 @@ export interface components {
 			schema: number;
 			/** @description Server version. */
 			version: string;
+		};
+		/** @description The versions of AI this server has. */
+		Versions: {
+			local: components['schemas']['LocalVersion'][];
+			questions: components['schemas']['QuestionsVersion'][];
+			/** @description Whether remote AI is configured. */
+			remote: boolean;
 		};
 		/** @description Who did something: a user, or what acts for them. */
 		Who: {
@@ -8619,23 +8681,33 @@ export interface operations {
 			};
 		};
 	};
-	suggesters_backtest: {
+	suggesters_versions: {
 		parameters: {
-			query: {
-				/** @description First month, `YYYY-MM`. */
-				from: string;
-				/** @description Last month, `YYYY-MM`; `from` if omitted (at most 24 months in all). */
-				to?: string;
-				/**
-				 * @description The local method to measure, as configured (`ranked-v1`); the
-				 *     server's own if omitted.
-				 */
-				method?: string;
-				/**
-				 * @description Also ask remote AI, as configured, about what the method leaves
-				 *     unsure (at most 3 months). Its requests are real ones, billed.
-				 */
-				remote?: boolean;
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Versions'];
+				};
+			};
+		};
+	};
+	suggesters_list: {
+		parameters: {
+			query?: {
+				/** @description Items per page (default 100, max 500). */
+				limit?: number;
+				/** @description `next_cursor` from the previous page. Opaque. */
+				cursor?: string;
 			};
 			header?: never;
 			path?: never;
@@ -8649,11 +8721,73 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Backtest'];
+					'application/json': components['schemas']['Page_Evaluation'];
+				};
+			};
+		};
+	};
+	suggesters_create: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewEvaluation'];
+			};
+		};
+		responses: {
+			/** @description Created */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Evaluation'];
+				};
+			};
+			/** @description One is running */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
 				};
 			};
 			/** @description Unprocessable Entity */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
+	suggesters_delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description No Content */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Not Found */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

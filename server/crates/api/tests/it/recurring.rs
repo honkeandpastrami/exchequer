@@ -424,7 +424,7 @@ async fn staging_suggests_what_a_row_pays(pool: PgPool) {
     );
     let s = all[0]["suggestions"].as_array().unwrap();
     let s = s.iter().find(|s| s["label"] == "recurring").unwrap();
-    assert_eq!(s["suggester"]["name"], "ranked");
+    assert_eq!(s["suggester"]["name"], "lexical-knn");
     // No row lacks one.
     assert!(all.iter().all(|r| {
         !r["missing"]
@@ -508,8 +508,8 @@ async fn what_a_row_pays_is_learned_from_the_past(pool: PgPool) {
         let s = all.iter().find(|s| s["label"] == label).unwrap();
         (s["suggester"]["name"].clone(), s["confident"].clone())
     };
-    assert_eq!(by("recurring"), (json!("ranked"), json!(true)));
-    assert_eq!(by("category"), (json!("ranked"), json!(true)));
+    assert_eq!(by("recurring"), (json!("lexical-knn"), json!(true)));
+    assert_eq!(by("category"), (json!("lexical-knn"), json!(true)));
     assert_eq!(row["purpose_id"], json!(h.household));
 
     // At another price it's still that.

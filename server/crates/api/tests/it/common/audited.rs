@@ -16,6 +16,7 @@ const UNAUDITED: &[&str] = &[
     "installation",
     "idempotency_key",
     "agent",
+    "ai_evaluation",
     "agent_code",
     "agent_secret",
     "api_token",

@@ -31,6 +31,7 @@ fn history() -> History {
             date: day,
             amount: Decimal::new(amount, 2),
             description: "edited since".to_owned(),
+            raw: serde_json::Value::Null,
             bank: Some(format!("{text} #{:03}", i * 7 % 900)),
             labels: Labels {
                 counterparty: Value::Id(to),
@@ -119,9 +120,14 @@ fn a_short_history_is_voted_on() {
     let mut h = history();
     h.examples.truncate(LEAST_ROWS - 1);
     assert_eq!(Ranked.learn(&h), None);
+    // Lexical's vote, though it compares the bank's texts here.
+    let mut same = h.clone();
+    for e in &mut same.examples {
+        e.description = e.bank.take().unwrap();
+    }
     let rows = [row(-500, "SQ *CORNER CAFE #9")];
     assert_eq!(
         Ranked.train(&h, None).labels(&rows),
-        crate::lexical::LexicalKnn.train(&h, None).labels(&rows)
+        crate::lexical::LexicalKnn.train(&same, None).labels(&rows)
     );
 }

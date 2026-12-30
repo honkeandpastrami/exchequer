@@ -48,6 +48,7 @@ fn history() -> History {
                 amount: Decimal::new(amount, 2),
                 description,
                 bank: None,
+                raw: serde_json::Value::Null,
                 labels: l,
             });
         };
@@ -163,6 +164,7 @@ fn a_duplicate_doesnt_echo_the_transaction_it_duplicates() {
         amount: Decimal::new(-463, 2),
         description: "SQ *CORNER CAFE #0412 01/10".into(),
         bank: None,
+        raw: serde_json::Value::Null,
         labels: Labels::default(),
     });
     let m = LexicalKnn.train(&h, None);
@@ -289,17 +291,15 @@ fn the_snapshot_names_the_data() {
 }
 
 #[test]
-fn a_backtest_measures_the_method() {
-    let r = suggest::backtest::run(
-        &LexicalKnn,
-        &history(),
-        date!(2025 - 12 - 01),
-        date!(2026 - 01 - 01),
-    );
-    let cp = &r.labels[&Label::Counterparty];
-    assert!(cp.asked > 30 && cp.correct == cp.asked, "{cp:?}");
-    assert_eq!(r.accounts.asked, 2);
-    assert_eq!(r.accounts.correct, 2);
+fn it_is_right_about_a_month_it_has_not_seen() {
+    let (h, start) = (history(), date!(2025 - 12 - 01));
+    let m = LexicalKnn.train(&h.before(start), None);
+    let this = suggest::evaluation::outcomes(&[m.as_ref()], &h, start, date!(2026 - 01 - 01));
+    let mut t = suggest::evaluation::Tally::default();
+    t.add(&this, &this);
+    let cp = &t.labels[&Label::Counterparty];
+    assert!(cp.asked > 30 && cp.right == cp.asked, "{cp:?}");
+    assert_eq!((t.accounts.asked, t.accounts.right), (2, 2));
 }
 
 const CLUB: Uuid = Uuid::from_u128(40);

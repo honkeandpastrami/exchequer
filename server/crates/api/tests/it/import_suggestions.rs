@@ -90,9 +90,9 @@ async fn a_suggested_account_counts_only_when_confident(pool: PgPool) {
         .send()
         .await;
     let id = r.id();
-    let local = suggester(&pool, "local", "ranked").await;
+    let local = suggester(&pool, "local", "lexical-knn").await;
     // The same identity is the same suggester.
-    assert_eq!(suggester(&pool, "local", "ranked").await, local);
+    assert_eq!(suggester(&pool, "local", "lexical-knn").await, local);
 
     let suggest = |confidence: i16| {
         let pool = pool.clone();
@@ -532,7 +532,7 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
             &json!(h.alex_credit),
             &json!(true),
             &json!(true),
-            &json!("ranked"),
+            &json!("lexical-knn"),
             &json!("unconfirmed")
         ),
         "{s}"
@@ -558,7 +558,7 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
     let local = &all[0]["suggestions"][0]["suggester"];
     assert_eq!(
         (&local["kind"], &local["version"]),
-        (&json!("local"), &json!("1"))
+        (&json!("local"), &json!("3"))
     );
     assert!(local["details"]["snapshot"].is_string(), "{local}");
     // A stranger: nothing confident, so it isn't ready.
@@ -613,64 +613,120 @@ async fn local_ai_suggests_the_account_and_the_labels(pool: PgPool) {
     );
 }
 
+/// The newest evaluation, once it isn't running.
+async fn evaluated(pool: &PgPool, h: &H) -> Value {
+    for _ in 0..200 {
+        let r = h
+            .send(pool, "GET", "/api/v1/suggesters/evaluations", None)
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        if r.body["items"][0]["state"] != "running" {
+            return r.body["items"][0].clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("it's still running");
+}
+
 #[sqlx::test(migrator = "store::MIGRATOR")]
-async fn a_backtest_measures_local_ai_on_past_months(pool: PgPool) {
+async fn an_evaluation_compares_versions_on_past_months(pool: PgPool) {
     let h = H::new(&pool).await;
+    let path = "/api/v1/suggesters/evaluations";
+    let empty = h.send(&pool, "POST", path, Some(json!({}))).await;
+    assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
     history(&pool, &h).await;
-    let r = h
-        .send(
-            &pool,
-            "GET",
-            "/api/v1/suggesters/backtest?from=2025-09&to=2025-10",
-            None,
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert_eq!(r.body["method"], json!("ranked-v1"));
-    let october = &r.body["months"][1];
+
+    let r = h.send(&pool, "GET", "/api/v1/suggesters", None).await;
     assert_eq!(
-        (&october["month"], &october["trained_on"]),
-        (&json!("2025-10"), &json!(54))
+        r.body["local"],
+        json!([
+            { "id": "lexical-knn-v3", "in_use": true },
+            { "id": "ranked-v1", "in_use": false }
+        ])
     );
-    let counterparty = &october["labels"][0];
+
+    let r = h
+        .send(&pool, "POST", path, Some(json!({ "months": 2 })))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    // October isn't over: the two before it.
+    assert_eq!(
+        (&r.body["from"], &r.body["to"], &r.body["state"]),
+        (&json!("2025-08"), &json!("2025-09"), &json!("running"))
+    );
+    let e = evaluated(&pool, &h).await;
+    assert_eq!(
+        (&e["state"], &e["months_done"]),
+        (&json!("done"), &json!(2)),
+        "{e}"
+    );
+    let result = &e["result"];
+    assert_eq!(result["transactions"], json!(12));
+    // Remote AI isn't configured.
+    assert_eq!(result.get("requests"), Some(&Value::Null));
+    let versions = result["versions"].as_array().unwrap();
+    let names: Vec<_> = versions
+        .iter()
+        .map(|v| (&v["local"], &v["in_use"]))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (&json!("lexical-knn-v3"), &json!(true)),
+            (&json!("ranked-v1"), &json!(false))
+        ]
+    );
+    let counterparty = &versions[0]["labels"][0];
     assert_eq!(
         (
             &counterparty["label"],
             &counterparty["asked"],
-            &counterparty["right"]
+            &counterparty["right"],
+            &counterparty["gained"]
         ),
-        (&json!("counterparty"), &json!(6), &json!(6)),
+        (&json!("counterparty"), &json!(12), &json!(12), &json!(0)),
         "{counterparty}"
     );
-    assert_eq!(october["accounts"]["asked"], json!(2));
-    assert_eq!(october["labels"][0]["bins"].as_array().unwrap().len(), 10);
-    // Nothing was stored.
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM suggester")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(n, 0);
 
     for bad in [
-        "from=2025-10&method=magic-v9",
-        "from=2025-10&to=2025-09",
-        "from=2023-01&to=2025-10",
+        json!({ "months": 0 }),
+        json!({ "months": 25 }),
+        json!({ "local": ["magic-v9"] }),
+        json!({ "questions": [999] }),
+        json!({ "remote": true }),
     ] {
-        let r = h
-            .send(
-                &pool,
-                "GET",
-                &format!("/api/v1/suggesters/backtest?{bad}"),
-                None,
-            )
-            .await;
-        assert_eq!(
-            r.status,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "{bad}: {}",
-            r.body
-        );
+        let r = h.send(&pool, "POST", path, Some(bad.clone())).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
     }
+
+    let id = e["id"].as_str().unwrap();
+    let r = h.send(&pool, "DELETE", &format!("{path}/{id}"), None).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    let r = h.send(&pool, "GET", path, None).await;
+    assert_eq!(r.body["items"], json!([]));
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn one_evaluation_runs_at_a_time(pool: PgPool) {
+    let h = H::new(&pool).await;
+    history(&pool, &h).await;
+    sqlx::query(
+        "INSERT INTO ai_evaluation (id, first_month, months, remote)
+         VALUES (gen_random_uuid(), '2025-01-01', 1, false)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let path = "/api/v1/suggesters/evaluations";
+    let r = h.send(&pool, "POST", path, Some(json!({}))).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    // It isn't, after a restart.
+    api::Suggestions::default().start(pool.clone()).await;
+    let e = evaluated(&pool, &h).await;
+    assert_eq!(
+        (&e["state"], &e["failure"]),
+        (&json!("failed"), &json!("the server restarted"))
+    );
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
@@ -878,7 +934,7 @@ async fn confirmed_rows_make_an_import_ready_until_they_change(pool: PgPool) {
 /// Two levels' answers, stored as if they had been given: remote AI's shown,
 /// local AI's not.
 async fn answers(pool: &PgPool, id: &str, position: i32, shown: &str, unshown: &str) {
-    let local = suggester(pool, "local", "ranked").await;
+    let local = suggester(pool, "local", "lexical-knn").await;
     let remote = suggester(pool, "remote", "decision-model").await;
     let mut db = pool.acquire().await.unwrap();
     let id = uuid(id);
