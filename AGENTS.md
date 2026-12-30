@@ -1,8 +1,7 @@
 # Working in this repo
 
 `just --list` has the commands. [`docs/ledger.md`](docs/ledger.md) has the accounting rules
-the code must follow, and [`docs/deployment.md`](docs/deployment.md) how to open a pull
-request.
+the code must follow.
 
 ## Rules
 

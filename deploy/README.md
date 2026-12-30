@@ -115,9 +115,8 @@ To update every night:
 systemctl --user enable --now podman-auto-update.timer
 ```
 
-To update now, run `podman auto-update`. To go back a release, see
-[Going back a release](../docs/deployment.md#going-back-a-release). If a release can't be pulled,
-`deploy/build-images` builds it from your clone.
+To update now, run `podman auto-update`. If a release can't be pulled, `deploy/build-images`
+builds it from your clone.
 
 ### Backup manager not set up
 
