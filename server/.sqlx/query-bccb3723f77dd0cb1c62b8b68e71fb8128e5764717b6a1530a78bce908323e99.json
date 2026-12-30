@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO ai_evaluation (id, first_month, months, remote) VALUES ($1, $2, $3, $4)\n         ON CONFLICT (state) WHERE state = 'running' DO NOTHING\n         RETURNING *",
+  "query": "INSERT INTO ai_evaluation (id, first_month, months, remote, result)\n         VALUES ($1, $2, $3, $4, $5) RETURNING *",
   "describe": {
     "columns": [
       {
@@ -60,39 +60,6 @@
       },
       {
         "ordinal": 5,
-        "name": "state",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "ai_evaluation",
-            "name": "state"
-          }
-        }
-      },
-      {
-        "ordinal": 6,
-        "name": "months_done",
-        "type_info": "Int2",
-        "origin": {
-          "Table": {
-            "table": "ai_evaluation",
-            "name": "months_done"
-          }
-        }
-      },
-      {
-        "ordinal": 7,
-        "name": "failure",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "ai_evaluation",
-            "name": "failure"
-          }
-        }
-      },
-      {
-        "ordinal": 8,
         "name": "result",
         "type_info": "Jsonb",
         "origin": {
@@ -108,7 +75,8 @@
         "Uuid",
         "Date",
         "Int2",
-        "Bool"
+        "Bool",
+        "Jsonb"
       ]
     },
     "nullable": [
@@ -117,11 +85,8 @@
       false,
       false,
       false,
-      false,
-      false,
-      true,
-      true
+      false
     ]
   },
-  "hash": "4559d1b3e550df36e4d12ddf46ed1957e964273cefaef0299b72a5c7ec30f243"
+  "hash": "bccb3723f77dd0cb1c62b8b68e71fb8128e5764717b6a1530a78bce908323e99"
 }

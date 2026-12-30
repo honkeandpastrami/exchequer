@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
-	import { all, api, ApiError, done, jobs, ok, resume, type Schemas } from '#lib/api/client.ts';
+	import { all, api, ApiError, done, ok, type Schemas } from '#lib/api/client.ts';
 	import Amount from '#lib/components/Amount.svelte';
 	import ChangeRow from '#lib/components/ChangeRow.svelte';
 	import Committed from '#lib/components/Committed.svelte';
@@ -68,7 +68,7 @@
 		unconfirmedQuestion,
 		type Side
 	} from '#lib/views/staging.ts';
-	import { about } from '#lib/api/jobs.svelte.ts';
+	import { Tasks, type Answer, type Kind } from '#lib/tasks.svelte.ts';
 	import { otherThanExpected } from '#lib/views/recurring.ts';
 	import { effectOn, recurringNames } from '#lib/views/transactions.ts';
 
@@ -119,7 +119,6 @@
 	let name = $state('');
 	let notice = $state('');
 	let failure: unknown = $state(null);
-	let busy = $state(false);
 	/** Commit asked about unconfirmed rows, and waits for an answer. */
 	let asking = $state(false);
 
@@ -262,7 +261,7 @@
 			notice = '';
 			asking = false;
 			show('');
-			load().then(pickUp).then(reveal);
+			load().then(resume).then(reveal);
 		});
 	});
 	$effect(() => {
@@ -332,24 +331,20 @@
 	/** Picks a statement's account, or confirms its suggestion; the
 	 * rows are worked out again. */
 	const setStatement = (s: Schemas['StagedStatement'], body: Schemas['StatementUpdate']) =>
-		serial(async () => {
+		run('account', () => {
 			const about = () => {
 				const now = imp?.statements.find((x) => x.position === s.position);
 				return [now?.account_id, now?.confirmed];
 			};
-			await onto(about, async () =>
-				ok(
-					await api.PATCH('/api/v1/staging/{id}/statements/{position}', {
-						params: { path: { id, position: s.position }, header: { 'If-Match': etag } },
-						body
-					})
-				)
-			);
-			// The file's number may now be the account's.
-			if (s.number_last4) forgetReference();
-			await load();
+			return onto(about, async () => {
+				const r = await api.PATCH('/api/v1/staging/{id}/statements/{position}', {
+					params: { path: { id, position: s.position }, header: { 'If-Match': etag } },
+					body
+				});
+				ok(r);
+				return r;
+			});
 		});
-
 	const setRow = (row: Row, body: Schemas['RowUpdate']) =>
 		serial(
 			async () => {
@@ -630,66 +625,66 @@
 		return nameOf(r, label, ids[label]);
 	}
 
-	type Answer = {
-		data?: Schemas['Committed'];
-		error?: Schemas['Problem'];
-		response: Response;
-	};
+	const tasks = new Tasks(
+		{
+			commit: async (r) => {
+				if (r.response.status === 409 && r.error?.detail?.includes('again')) {
+					notice = 'The ledger changed since these rows were checked. Here they are again.';
+					await load();
+				} else if (r.response.status === 412) {
+					notice = 'This changed before it was committed. This is how it is now.';
+					await load();
+				} else {
+					result = ok(r) as Schemas['Committed'];
+					failure = null;
+					// What was due may be paid now.
+					forgetReference();
+					imp = null;
+				}
+			},
+			refresh: again,
+			account: again
+		},
+		() => id
+	);
+	const busy = $derived(tasks.busy());
+	async function again(r: Answer) {
+		ok(r);
+		// The file's number may now be the account's.
+		forgetReference();
+		await load();
+	}
+	/** Starts one, after the edits before it: `ask` needs their ETag. */
+	function run(kind: Kind, ask: () => Promise<Answer>) {
+		notice = '';
+		asking = false;
+		tasks.run({ kind, subject: id }, async () => {
+			let answer: Answer | undefined, failed: unknown;
+			await serial(
+				async () => void (answer = await ask()),
+				(e) => (failed = e)
+			);
+			if (!answer) throw failed;
+			return answer;
+		});
+	}
 	const commit = () =>
-		committing(() =>
+		run('commit', () =>
 			api.POST('/api/v1/staging/{id}/commit', {
 				params: { path: { id }, header: { 'If-Match': etag } }
 			})
 		);
-	async function committing(ask: () => Promise<Answer>) {
-		busy = true;
-		notice = '';
-		asking = false;
-		await serial(async () => {
-			const r = await ask();
-			if (r.response.status === 409 && r.error?.detail?.includes('again')) {
-				notice = 'The ledger changed since these rows were checked. Here they are again.';
-				await load();
-				return;
-			}
-			if (r.response.status === 412) {
-				notice = 'This changed before it was committed. This is how it is now.';
-				await load();
-				return;
-			}
-			result = ok(r);
-			// What was due may be paid now.
-			forgetReference();
-			imp = null;
-		});
-		busy = false;
-	}
 
-	/** What runs on this set. */
-	const job = $derived(about({ subject: id }).at(0));
-
-	/** What was running on this set when the page opened, or ended while it
-	 * was closed. */
-	async function pickUp() {
-		const of = id;
-		const j = (await jobs({ subject: of })).at(0);
-		if (!j || of !== id) return;
+	/** What ended while the page was closed, if it's news. */
+	async function resume() {
+		const last = await tasks.resume();
 		const missing = failure instanceof ApiError && failure.status === 404;
-		if (!j.answer) {
-			if (j.kind === 'commit') await committing(() => resume(j));
-			else {
-				busy = true;
-				await serial(async () => {
-					ok(await resume(j));
-					await load();
-				});
-				busy = false;
-			}
-		} else if (missing && j.kind === 'commit' && j.answer.status === 200) {
-			await committing(() => resume(j));
-		} else if (imp && j.answer.status >= 500 && j.version === etag) {
-			failure = new ApiError(j.answer.status, j.answer.body as Schemas['Problem'] | undefined);
-		}
+		if (
+			imp
+				? last && last.answer!.status >= 500 && last.version === etag
+				: missing && last?.kind === 'commit' && last.answer!.status === 200
+		)
+			tasks.replay(last!);
 	}
 
 	/** Commit; with anything unconfirmed left, ask once first. */
@@ -699,24 +694,19 @@
 	}
 
 	// Suggestions, labels and transfer pairs worked out again; yours stay.
-	let refreshing = $state(false);
-	async function refresh() {
-		refreshing = true;
-		notice = '';
-		await serial(async () => {
-			await onto(
+	const refresh = () =>
+		run('refresh', () =>
+			onto(
 				() => null,
-				async () =>
-					ok(
-						await api.POST('/api/v1/staging/{id}/refresh', {
-							params: { path: { id }, header: { 'If-Match': etag } }
-						})
-					)
-			);
-			await load();
-		});
-		refreshing = false;
-	}
+				async () => {
+					const r = await api.POST('/api/v1/staging/{id}/refresh', {
+						params: { path: { id }, header: { 'If-Match': etag } }
+					});
+					ok(r);
+					return r;
+				}
+			)
+		);
 
 	async function discard() {
 		if (!confirm('Discard this? Nothing of it enters the ledger.')) return;
@@ -858,9 +848,7 @@
 
 			<div class="actions" class:narrow={look === 'narrow'}>
 				<div class="commit">
-					<Button disabled={busy || !!job || line.blocked} onclick={() => tryCommit(i)}>
-						Commit
-					</Button>
+					<Button disabled={busy || line.blocked} onclick={() => tryCommit(i)}>Commit</Button>
 					<span class="commit-line">
 						{#if line.blocked}<Mark tone="error" label="Incomplete" quiet />{/if}
 						{line.text}
@@ -868,14 +856,12 @@
 				</div>
 				<div class="others">
 					{#if i.format}
-						<Button disabled={busy || !!job || refreshing} onclick={refresh}>
-							{refreshing ? 'Refreshing…' : 'Refresh suggestions'}
-						</Button>
+						<Button disabled={busy} onclick={refresh}>Refresh suggestions</Button>
 					{/if}
-					<Button danger disabled={busy || !!job} onclick={discard}>Discard</Button>
+					<Button danger disabled={busy} onclick={discard}>Discard</Button>
 				</div>
 			</div>
-			{#if job}<Working {job} />{/if}
+			<Working {tasks} />
 			{#if asking}
 				<div class="ask" role="alertdialog" aria-label="Commit with unconfirmed rows">
 					<p>
@@ -892,7 +878,7 @@
 	</Section>
 
 	<!-- What runs on it changes it: nothing's edited meanwhile. -->
-	<div inert={busy || !!job} class:waiting={!!job}>
+	<div inert={busy} class:waiting={tasks.jobs().length}>
 		{#if i.format}
 			{@render bankRows(i, r)}
 		{/if}

@@ -104,10 +104,10 @@ export const title = (e: Evaluation): string =>
 
 /** Whether remote AI took part, and what it cost or would. */
 export function remoteSaid(e: Evaluation): string {
-	const n = e.result?.requests;
+	const n = e.result.requests;
 	const paid = n == null ? '' : `${n} paid ${n === 1 ? 'request' : 'requests'}`;
 	if (!e.remote) return n ? `Local AI only; with remote AI, ${paid}` : 'Local AI only';
-	const refused = e.result?.refused ? `, ${e.result.refused} refused` : '';
+	const refused = e.result.refused ? `, ${e.result.refused} refused` : '';
 	return paid ? `With remote AI: ${paid}${refused}` : 'With remote AI';
 }
 
@@ -115,10 +115,10 @@ export function remoteSaid(e: Evaluation): string {
 export function asText(e: Evaluation): string {
 	const row = (c: string[]) => `| ${c.join(' | ')} |`;
 	const head = ['Suggested', 'Times', 'Version', ...columns];
-	const bins = (e.result?.versions ?? []).map((v) =>
+	const bins = e.result.versions.map((v) =>
 		row([versionName(v), ...v.bins.map((b) => (b.guesses ? `${b.right}/${b.guesses}` : ''))])
 	);
-	const from = (e.result?.versions[0]?.bins ?? []).map((b) => `${b.from / 10}%+`);
+	const from = (e.result.versions[0]?.bins ?? []).map((b) => `${b.from / 10}%+`);
 	return [
 		`${title(e)}. ${remoteSaid(e)}.`,
 		'',

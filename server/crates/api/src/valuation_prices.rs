@@ -18,6 +18,7 @@ use time::{Date, OffsetDateTime};
 use tokio::sync::watch;
 use uuid::Uuid;
 
+use crate::jobs::{self, JobPhase};
 use crate::problem::Problem;
 
 /// How far back of a range prices are loaded day by day; before that,
@@ -49,19 +50,6 @@ struct Memory {
     down: HashMap<String, Instant>,
     /// The pairs (either way round) a fetch is under way for.
     fetching: HashSet<(Uuid, Uuid)>,
-    refresh: Option<Refresh>,
-}
-
-/// The latest `POST /prices/refresh`.
-#[derive(Debug, Clone)]
-pub struct Refresh {
-    pub started_at: OffsetDateTime,
-    /// `None` while it runs.
-    pub finished_at: Option<OffsetDateTime>,
-    /// Prices stored or replaced.
-    pub stored: usize,
-    /// `source: what went wrong`, for each source that failed.
-    pub errors: Vec<String>,
 }
 
 /// The price sources, in order, and how valuations choose among prices.
@@ -73,8 +61,6 @@ pub struct Pricing {
     memory: Arc<Mutex<Memory>>,
     /// How many fetches are running.
     running: Arc<watch::Sender<usize>>,
-    /// How many refreshes have finished.
-    refreshed: Arc<watch::Sender<u64>>,
 }
 
 impl Default for Pricing {
@@ -112,7 +98,6 @@ impl Pricing {
             outage: OUTAGE,
             memory: Arc::default(),
             running: Arc::new(watch::Sender::new(0)),
-            refreshed: Arc::new(watch::Sender::new(0)),
         }
     }
 
@@ -140,22 +125,6 @@ impl Pricing {
     /// some still run.
     pub async fn fetching(&self, wait: Duration) -> bool {
         tokio::time::timeout(wait, self.settled()).await.is_err()
-    }
-
-    /// The latest refresh, if any since the server started.
-    #[must_use]
-    pub fn last_refresh(&self) -> Option<Refresh> {
-        self.lock().refresh.clone()
-    }
-
-    /// The latest refresh, once it finishes or `wait` is over.
-    pub async fn refresh_after(&self, wait: Duration) -> Option<Refresh> {
-        let mut rx = self.refreshed.subscribe();
-        if self.last_refresh()?.finished_at.is_some() {
-            return self.last_refresh();
-        }
-        let _ = tokio::time::timeout(wait, rx.changed()).await;
-        self.last_refresh()
     }
 
     /// The stored prices that may value `commodities` between two dates.
@@ -260,47 +229,19 @@ impl Pricing {
         true
     }
 
-    /// Fetches every need's range again in the background, ignoring what
-    /// was asked lately, unless a refresh is running already. The refresh
-    /// that's running or just started.
+    /// Fetches every need's range again, ignoring what was asked lately. How
+    /// many prices were stored, and what went wrong.
     pub async fn refresh(
         &self,
         pool: &PgPool,
-        db: &mut PgConnection,
         today: Date,
         needs: &[Need],
-    ) -> Result<Refresh, Problem> {
-        if let Some(r) = self.last_refresh().filter(|r| r.finished_at.is_none()) {
-            return Ok(r);
-        }
-        let commodities = store::commodities::list(&mut *db, None, i64::MAX).await?;
+    ) -> Result<(usize, Vec<String>), Problem> {
+        let commodities = store::commodities::list(pool, None, i64::MAX).await?;
         let gaps = ranges(needs.iter().filter(|n| n.from != n.to));
-        let mut memory = self.lock();
-        if let Some(r) = memory.refresh.as_ref().filter(|r| r.finished_at.is_none()) {
-            return Ok(r.clone());
-        }
-        let started = Refresh {
-            started_at: OffsetDateTime::now_utc(),
-            finished_at: None,
-            stored: 0,
-            errors: Vec::new(),
-        };
-        memory.refresh = Some(started.clone());
-        let guard = self.begin(&mut memory, gaps.keys().copied());
-        drop(memory);
-        let this = self.clone();
-        let pool = pool.clone();
-        tokio::spawn(async move {
-            let _guard = guard;
-            let (stored, errors) = this.fetch(&pool, today, &commodities, &gaps, true).await;
-            if let Some(r) = this.lock().refresh.as_mut() {
-                r.finished_at = Some(OffsetDateTime::now_utc());
-                r.stored = stored;
-                r.errors = errors;
-            }
-            this.refreshed.send_modify(|n| *n += 1);
-        });
-        Ok(started)
+        let _guard = self.begin(&mut self.lock(), gaps.keys().copied());
+        jobs::phase(JobPhase::Prices, gaps.len()).await;
+        Ok(self.fetch(pool, today, &commodities, &gaps, true).await)
     }
 
     /// Whether a fetch would ask some source for `pair`: one that would
@@ -386,6 +327,7 @@ impl Pricing {
         let mut errors = Vec::new();
         let mut failed: HashSet<String> = HashSet::new();
         for (&(from, to), &days) in gaps {
+            jobs::step(1).await;
             let (Some(base), Some(quote)) = (
                 commodities.iter().find(|c| c.id == from),
                 commodities.iter().find(|c| c.id == to),

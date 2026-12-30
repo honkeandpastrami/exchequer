@@ -2,8 +2,7 @@
 	import Button from '#lib/components/Button.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { all, api, jobs, ok, resume, type Schemas } from '#lib/api/client.ts';
-	import { about } from '#lib/api/jobs.svelte.ts';
+	import { all, api, ok, type Schemas } from '#lib/api/client.ts';
 	import Committed from '#lib/components/Committed.svelte';
 	import Failure from '#lib/components/Failure.svelte';
 	import Mark from '#lib/components/Mark.svelte';
@@ -12,6 +11,7 @@
 	import StateCounts from '#lib/components/StateCounts.svelte';
 	import Who from '#lib/components/Who.svelte';
 	import Working from '#lib/components/Working.svelte';
+	import { Tasks, type Answer } from '#lib/tasks.svelte.ts';
 	import { stampName } from '#lib/dates.ts';
 	import { accountLabel } from '#lib/names.ts';
 	import { reference, type Reference } from '#lib/reference.ts';
@@ -19,13 +19,10 @@
 
 	let ref: Reference | null = $state(null);
 	let staged: Schemas['ChangeSet'][] | null = $state(null);
-	let failures: { file: string; error: unknown }[] = $state([]);
 	let failure: unknown = $state(null);
-	let busy = $state(false);
 	let input: HTMLInputElement | undefined = $state();
 	/** What the last commit did, per set. */
 	let outcomes: { name: string; committed?: Schemas['Committed']; skipped?: string }[] = $state([]);
-	let committing = $state(false);
 	/** The set whose Commit asks about what's unconfirmed. */
 	let asking: string | null = $state(null);
 
@@ -41,37 +38,31 @@
 			failure = e;
 		}
 	}
-	load().then(pickUp);
-
-	/** What was still running when the page opened. */
-	async function pickUp() {
-		const running = await jobs({ running: true });
-		await Promise.all(
-			running
-				.filter((j) => j.kind !== 'undo')
-				.map(async (j) => {
-					try {
-						if (j.kind === 'commit_ready') {
-							results(ok(await resume<Schemas['ReadyCommitted']>(j)));
-						} else if (j.kind === 'commit') {
-							const imp = staged?.find((i) => i.id === j.subject);
-							const c = await resume<Schemas['Committed']>(j);
-							outcomes = [outcome(imp ? setName(imp) : 'Set', c)];
-						} else ok(await resume(j));
-					} catch (e) {
-						if (j.file_name) failures.push({ file: j.file_name, error: e });
-						else failure = e;
-					}
-					await load();
-				})
-		);
-	}
-
-	/** A job about a set, if one runs. */
-	const jobOf = (id: string) => about({ subject: id }).at(0);
-	const ahead = $derived(about({ kinds: ['upload', 'commit_ready'] }));
-	const uploading = $derived(busy || ahead.some((j) => j.kind === 'upload'));
-	const working = $derived(committing || uploading || about({}).some((j) => j.kind !== 'undo'));
+	/** One file was chosen: straight to its review. */
+	let alone = false;
+	const again = async (r: Answer) => {
+		await load();
+		ok(r);
+	};
+	const tasks = new Tasks({
+		upload: async (r) => {
+			if (alone && r.data) await goto(resolve('/staging/[id]', { id: r.data.id }));
+			else await again(r);
+		},
+		commit: async (r, { subject }) => {
+			const imp = staged?.find((i) => i.id === subject);
+			outcomes = [outcome(imp ? setName(imp) : 'Set', r)];
+			await load();
+		},
+		commit_ready: async (r) => {
+			await again(r);
+			results(r.data);
+		},
+		refresh: again,
+		account: again
+	});
+	load().then(tasks.resume);
+	const uploading = $derived(tasks.busy({ kinds: ['upload'] }));
 
 	const outcome = (name: string, c: { data?: Schemas['Committed']; error?: Schemas['Problem'] }) =>
 		c.data
@@ -89,55 +80,36 @@
 	async function upload(list: FileList) {
 		// A copy: clearing the input empties `list`.
 		const files = [...list];
-		busy = true;
-		failures = [];
-		const added: string[] = [];
-		for (const f of files) {
-			try {
-				const imp = ok(
-					await api.POST('/api/v1/staging/files', {
-						params: { query: { file_name: f.name } },
-						body: f as unknown as string,
-						bodySerializer: (b) => b,
-						headers: { 'Content-Type': 'application/octet-stream' }
-					})
-				);
-				added.push(imp.id);
-			} catch (e) {
-				failures.push({ file: f.name, error: e });
-			}
-		}
-		busy = false;
 		if (input) input.value = '';
-		// One file: straight to its review.
-		if (added.length === 1 && files.length === 1) {
-			await goto(resolve('/staging/[id]', { id: added[0] }));
-			return;
-		}
-		await load();
+		alone = files.length === 1;
+		tasks.forget();
+		for (const f of files)
+			await tasks.run({ kind: 'upload', file: f.name }, () =>
+				api.POST('/api/v1/staging/files', {
+					params: { query: { file_name: f.name } },
+					body: f as unknown as string,
+					bodySerializer: (b) => b,
+					headers: { 'Content-Type': 'application/octet-stream' }
+				})
+			);
 	}
 
-	/** One set, as it is now; the server refuses it if it's incomplete since. */
-	async function commitOne(imp: Schemas['ChangeSet']) {
-		committing = true;
+	function start() {
 		asking = null;
 		outcomes = [];
 		failure = null;
-		try {
-			const r = await api.GET('/api/v1/staging/{id}', { params: { path: { id: imp.id } } });
-			ok(r);
-			const c = await api.POST('/api/v1/staging/{id}/commit', {
-				params: {
-					path: { id: imp.id },
-					header: { 'If-Match': r.response.headers.get('etag') ?? '' }
-				}
+		tasks.forget();
+	}
+	/** One set, as it is now; the server refuses it if it's incomplete since. */
+	function commitOne({ id }: Schemas['ChangeSet']) {
+		start();
+		tasks.run({ kind: 'commit', subject: id }, async () => {
+			const r = await api.GET('/api/v1/staging/{id}', { params: { path: { id } } });
+			if (!r.data) return r;
+			return api.POST('/api/v1/staging/{id}/commit', {
+				params: { path: { id }, header: { 'If-Match': r.response.headers.get('etag') ?? '' } }
 			});
-			outcomes = [outcome(setName(imp), c)];
-		} catch (e) {
-			failure = e;
-		}
-		committing = false;
-		await load();
+		});
 	}
 
 	/** Commit; with anything unconfirmed left, ask once first. */
@@ -146,23 +118,11 @@
 		else commitOne(imp);
 	}
 
-	async function commitReady() {
-		committing = true;
-		asking = null;
-		outcomes = [];
-		failure = null;
-		try {
-			const r = ok(
-				await api.POST('/api/v1/staging/commit-ready', {
-					body: { ids: ready.map((i) => i.id) }
-				})
-			);
-			results(r);
-		} catch (e) {
-			failure = e;
-		}
-		committing = false;
-		await load();
+	function commitReady() {
+		start();
+		tasks.run({ kind: 'commit_ready' }, () =>
+			api.POST('/api/v1/staging/commit-ready', { body: { ids: ready.map((i) => i.id) } })
+		);
 	}
 </script>
 
@@ -170,7 +130,7 @@
 
 <div class="top">
 	<Button choice disabled={uploading}>
-		{uploading ? 'Uploading…' : 'Upload files'}
+		Upload files
 		<input
 			bind:this={input}
 			type="file"
@@ -180,15 +140,12 @@
 			onchange={(e) => e.currentTarget.files?.length && upload(e.currentTarget.files)}
 		/>
 	</Button>
-	<Button disabled={working || ready.length === 0} onclick={commitReady}>
+	<Button disabled={tasks.busy() || ready.length === 0} onclick={commitReady}>
 		Commit {ready.length} ready
 	</Button>
 </div>
 
-{#each ahead as j (j.id)}<Working job={j} />{/each}
-{#each failures as f (f.file)}
-	<div><strong>{f.file}</strong><Failure error={f.error} /></div>
-{/each}
+<Working {tasks} kinds={['upload', 'commit_ready']} />
 {#if failure}<Failure error={failure} />{/if}
 
 {#if ref}
@@ -208,7 +165,6 @@
 		{#snippet children(look)}
 			{#each staged as imp (imp.id)}
 				{@const st = imp.readiness.state}
-				{@const job = jobOf(imp.id)}
 				<section class="block {states[st].tone}">
 					<div class="head">
 						<span class="title">
@@ -222,7 +178,7 @@
 						<dd>{stampName(imp.created_at)} by <Who who={imp} /></dd>
 						<dd class="aside">
 							{#if st !== 'incomplete'}
-								<Button disabled={working} onclick={() => tryCommit(imp)}>Commit</Button>
+								<Button disabled={tasks.busy()} onclick={() => tryCommit(imp)}>Commit</Button>
 							{/if}
 						</dd>
 						{#if imp.format}
@@ -250,7 +206,7 @@
 							<dd class="aside"></dd>
 						{/if}
 					</dl>
-					{#if job}<Working {job} />{/if}
+					<Working {tasks} subject={imp.id} />
 					{#if asking === imp.id}
 						<div class="ask" role="alertdialog" aria-label="Commit with unconfirmed rows">
 							<p>
@@ -258,7 +214,9 @@
 								{unconfirmedQuestion(imp.readiness)}
 							</p>
 							<div class="buttons">
-								<Button disabled={working} onclick={() => commitOne(imp)}>Commit anyway</Button>
+								<Button disabled={tasks.busy()} onclick={() => commitOne(imp)}>
+									Commit anyway
+								</Button>
 								<Button onclick={() => (asking = null)}>Cancel</Button>
 							</div>
 						</div>

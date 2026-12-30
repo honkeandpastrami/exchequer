@@ -11,7 +11,7 @@ use common::{Call, Response, call};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::remote_ai::{Fake, with_remote};
+use crate::remote_ai::{Fake, spend, with_remote};
 use crate::staging::{Set, create, id};
 
 async fn job(pool: &PgPool, h: &H, id: &str) -> Value {
@@ -139,4 +139,41 @@ async fn a_restart_ends_it(pool: PgPool) {
         j["answer"]["body"]["title"],
         "The server restarted before this finished"
     );
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
+async fn an_evaluation_can_be_stopped(pool: PgPool) {
+    let h = H::new(&pool).await;
+    for day in ["2026-02-01", "2026-03-01", "2026-04-01"] {
+        spend(&pool, &h, day, "CORNER CAFE").await;
+    }
+    let fake = Arc::new(Fake::default());
+    let s = with_remote(&fake);
+    let evaluate = async |months: u8, prefer: &str| {
+        call(&pool, "POST", "/api/v1/suggesters/evaluations")
+            .token(&h.t)
+            .suggestions(s.clone())
+            .header("prefer", prefer)
+            .json(json!({ "months": months, "remote": true, "local": [], "questions": [] }))
+            .send_only()
+            .await
+    };
+    let asking = fake.gate.lock().await;
+    let r = evaluate(1, "respond-async, wait=0").await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    until(&pool, &h, &r.id(), |j| j["phase"] == "months").await;
+    // One at a time.
+    let other = evaluate(2, "").await;
+    assert_eq!(other.status, StatusCode::CONFLICT, "{}", other.body);
+
+    let path = format!("/api/v1/jobs/{}", r.id());
+    let stop = h.send(&pool, "DELETE", &path, None).await;
+    assert_eq!(stop.status, StatusCode::NO_CONTENT, "{}", stop.body);
+    drop(asking);
+    let j = until(&pool, &h, &r.id(), |j| j["answer"].is_object()).await;
+    assert_eq!(j["answer"]["body"]["title"], "Stopped", "{j}");
+    let list = h.send(&pool, "GET", "/api/v1/suggesters/evaluations", None);
+    assert_eq!(list.await.body["items"], json!([]));
+    let again = h.send(&pool, "DELETE", &path, None).await;
+    assert_eq!(again.status, StatusCode::NOT_FOUND);
 }

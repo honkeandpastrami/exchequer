@@ -12,75 +12,29 @@ pub struct EvaluationRow {
     pub first_month: Date,
     pub months: i16,
     pub remote: bool,
-    pub state: String,
-    pub months_done: i16,
-    pub failure: Option<String>,
-    pub result: Option<serde_json::Value>,
+    pub result: serde_json::Value,
 }
 
-/// Starts one; none if one is running.
-pub async fn start(
+pub async fn add(
     db: impl PgExecutor<'_>,
     id: Uuid,
     first_month: Date,
     months: i16,
     remote: bool,
-) -> Result<Option<EvaluationRow>, sqlx::Error> {
+    result: serde_json::Value,
+) -> Result<EvaluationRow, sqlx::Error> {
     sqlx::query_as!(
         EvaluationRow,
-        "INSERT INTO ai_evaluation (id, first_month, months, remote) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (state) WHERE state = 'running' DO NOTHING
-         RETURNING *",
+        "INSERT INTO ai_evaluation (id, first_month, months, remote, result)
+         VALUES ($1, $2, $3, $4, $5) RETURNING *",
         id,
         first_month,
         months,
-        remote
+        remote,
+        result
     )
-    .fetch_optional(db)
+    .fetch_one(db)
     .await
-}
-
-/// Another month is done.
-pub async fn advance(db: impl PgExecutor<'_>, id: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "UPDATE ai_evaluation SET months_done = months_done + 1 WHERE id = $1",
-        id
-    )
-    .execute(db)
-    .await
-    .map(drop)
-}
-
-pub async fn finish(
-    db: impl PgExecutor<'_>,
-    id: Uuid,
-    result: Result<serde_json::Value, String>,
-) -> Result<(), sqlx::Error> {
-    let (state, result, failure) = match result {
-        Ok(r) => ("done", Some(r), None),
-        Err(e) => ("failed", None, Some(e)),
-    };
-    sqlx::query!(
-        "UPDATE ai_evaluation SET state = $2, result = $3, failure = $4 WHERE id = $1",
-        id,
-        state,
-        result,
-        failure
-    )
-    .execute(db)
-    .await
-    .map(drop)
-}
-
-/// Fails what was running when the server stopped.
-pub async fn interrupted(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "UPDATE ai_evaluation SET state = 'failed', failure = 'the server restarted'
-         WHERE state = 'running'"
-    )
-    .execute(db)
-    .await
-    .map(drop)
 }
 
 /// Newest first, those before `before`.

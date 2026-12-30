@@ -1,6 +1,5 @@
 //! `/api/v1/suggesters/evaluations`: comparing versions of local AI and of
-//! remote AI's questions, on the ledger's own past, with those in use. One
-//! runs in the background, on request only.
+//! remote AI's questions, on the ledger's own past, with those in use.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -11,7 +10,6 @@ use axum::http::StatusCode;
 use external_calls::decision::{Decide, Decision, Error, Question};
 use ledger::Month;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use store::evaluations::EvaluationRow;
 use suggest::evaluation::{self, Counts, Outcomes, Tally};
 use suggest::{History, Method, Suggester};
@@ -25,6 +23,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::common::id_cursor;
 use crate::conventions::{Page, PageParams};
+use crate::jobs::{self, JobPhase};
 use crate::params::{EVALUATION_MONTHS, EVALUATION_MOST_MONTHS};
 use crate::problem::{Json, Path, Problem, Query};
 use crate::suggestions::{catalog, history};
@@ -35,9 +34,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(list, create))
         .routes(routes!(delete))
 }
-
-/// Which evaluation runs, and how to stop it.
-pub(crate) type Running = Arc<Mutex<Option<(Uuid, Arc<AtomicBool>)>>>;
 
 /// The versions of AI this server has.
 #[derive(Debug, Serialize, ToSchema)]
@@ -103,14 +99,6 @@ pub struct NewEvaluation {
     questions: Option<Vec<u32>>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum EvaluationState {
-    Running,
-    Done,
-    Failed,
-}
-
 /// Each version learned from everything before a month, then suggested that
 /// month's labels and accounts, for each month of the period.
 #[derive(Debug, Serialize, ToSchema)]
@@ -124,12 +112,8 @@ pub struct Evaluation {
     to: Month,
     /// Whether remote AI was asked.
     remote: bool,
-    state: EvaluationState,
     months: i16,
-    months_done: i16,
-    /// Why it failed.
-    failure: Option<String>,
-    result: Option<EvaluationResult>,
+    result: EvaluationResult,
 }
 
 /// Counts only: nothing in it names anything in the ledger.
@@ -201,19 +185,8 @@ impl TryFrom<EvaluationRow> for Evaluation {
             from,
             to,
             remote: r.remote,
-            state: match r.state.as_str() {
-                "running" => EvaluationState::Running,
-                "done" => EvaluationState::Done,
-                _ => EvaluationState::Failed,
-            },
             months: r.months,
-            months_done: r.months_done,
-            failure: r.failure,
-            result: r
-                .result
-                .map(serde_json::from_value)
-                .transpose()
-                .map_err(|_| Problem::internal())?,
+            result: serde_json::from_value(r.result).map_err(|_| Problem::internal())?,
         })
     }
 }
@@ -235,12 +208,13 @@ async fn list(
 }
 
 /// Compare versions of AI with what's in use, on the ledger's last months.
-/// It runs in the background: one at a time.
+/// One runs at a time, and can take minutes.
 #[utoipa::path(post, path = "/suggesters/evaluations", tag = "suggesters", security(("bearer" = [])),
     request_body = NewEvaluation,
     responses((status = CREATED, body = Evaluation),
               (status = CONFLICT, description = "One is running", body = Problem, content_type = "application/problem+json"),
-              (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json")))]
+              (status = UNPROCESSABLE_ENTITY, body = Problem, content_type = "application/problem+json"),
+              (status = BAD_GATEWAY, description = "It failed: `detail` says why", body = Problem, content_type = "application/problem+json")))]
 async fn create(
     State(state): State<AppState>,
     Json(req): Json<NewEvaluation>,
@@ -286,6 +260,11 @@ async fn create(
         return Err(Problem::invalid("remote: remote AI isn't configured"));
     }
 
+    let _one = state
+        .suggestions
+        .evaluating()
+        .try_lock()
+        .map_err(|_| Problem::conflict("an evaluation is running"))?;
     let mut db = state.pool.acquire().await?;
     let history = Arc::new(history(&mut db).await?);
     let catalog = Arc::new(catalog(&mut db).await?);
@@ -298,21 +277,9 @@ async fn create(
         periods.push(periods[periods.len() - 1].previous());
     }
     periods.reverse();
-    let row = store::evaluations::start(
-        &mut *db,
-        Uuid::now_v7(),
-        periods[0].first_day(),
-        i16::from(months),
-        req.remote,
-    )
-    .await?
-    .ok_or_else(|| Problem::conflict("an evaluation is running"))?;
     drop(db);
 
-    let stop = Arc::new(AtomicBool::new(false));
-    if let Ok(mut r) = state.suggestions.running().lock() {
-        *r = Some((row.id, stop.clone()));
-    }
+    let stop = jobs::stopped();
     let run = Arc::new(Run {
         local,
         questions,
@@ -335,13 +302,34 @@ async fn create(
         }),
         history,
         catalog,
-        stop,
+        stop: stop.clone(),
     });
-    tokio::spawn(run.all(state.pool.clone(), row.id, periods));
+    let first = periods[0].first_day();
+    let result = run.months(periods).await.map_err(|why| {
+        if stop.load(Ordering::Relaxed) {
+            return Problem::new(StatusCode::CONFLICT, "stopped", "Stopped");
+        }
+        tracing::warn!(why, "an evaluation of AI failed");
+        Problem::new(
+            StatusCode::BAD_GATEWAY,
+            "evaluation-failed",
+            "The evaluation failed",
+        )
+        .detail(why)
+    })?;
+    let row = store::evaluations::add(
+        &state.pool,
+        Uuid::now_v7(),
+        first,
+        i16::from(months),
+        req.remote,
+        result,
+    )
+    .await?;
     Ok((StatusCode::CREATED, axum::Json(row.try_into()?)))
 }
 
-/// Delete an evaluation, stopping it if it's running.
+/// Delete an evaluation.
 #[utoipa::path(delete, path = "/suggesters/evaluations/{id}", tag = "suggesters", security(("bearer" = [])),
     params(("id" = Uuid, Path)),
     responses((status = NO_CONTENT),
@@ -350,12 +338,6 @@ async fn delete(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, Problem> {
-    if let Ok(r) = state.suggestions.running().lock()
-        && let Some((running, stop)) = r.as_ref()
-        && *running == id
-    {
-        stop.store(true, Ordering::Relaxed);
-    }
     if store::evaluations::delete(&state.pool, id).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
@@ -427,26 +409,9 @@ struct Run {
 type Version = (Option<String>, Option<u32>);
 
 impl Run {
-    async fn all(self: Arc<Self>, pool: PgPool, id: Uuid, periods: Vec<Month>) {
-        let result = self.clone().months(&pool, id, periods).await;
-        if self.stop.load(Ordering::Relaxed) {
-            return;
-        }
-        if let Err(failure) = &result {
-            tracing::warn!(failure, "an evaluation of AI failed");
-        }
-        if let Err(e) = store::evaluations::finish(&pool, id, result).await {
-            tracing::error!(error = %e, "an evaluation of AI couldn't be saved");
-        }
-    }
-
-    async fn months(
-        self: Arc<Self>,
-        pool: &PgPool,
-        id: Uuid,
-        periods: Vec<Month>,
-    ) -> Result<serde_json::Value, String> {
+    async fn months(self: Arc<Self>, periods: Vec<Month>) -> Result<serde_json::Value, String> {
         let mut totals: Vec<(Version, Tally)> = Vec::new();
+        jobs::phase(JobPhase::Months, periods.len()).await;
         for m in periods {
             let this = self.clone();
             let outcomes = tokio::task::spawn_blocking(move || this.month(m))
@@ -461,9 +426,7 @@ impl Run {
                 }
                 totals[i].1.add(&outcomes[0].1, o);
             }
-            store::evaluations::advance(pool, id)
-                .await
-                .map_err(|e| format!("the database: {e}"))?;
+            jobs::step(1).await;
         }
         let watched = self.service.as_ref().and_then(|s| s.1.as_ref());
         let count = |n: fn(&Watched) -> &AtomicU32| watched.map(|w| n(w).load(Ordering::Relaxed));

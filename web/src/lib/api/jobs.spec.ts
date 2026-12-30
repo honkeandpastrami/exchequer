@@ -8,6 +8,7 @@ const job = (more: Partial<Job> = {}): Job => ({
 	created_at: '2026-01-01T00:00:00Z',
 	done: 0,
 	total: 0,
+	stops: false,
 	...more
 });
 const json = (j: unknown, status = 200) => new Response(JSON.stringify(j), { status });

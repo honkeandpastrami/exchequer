@@ -5,10 +5,11 @@
 	import Button from '#lib/components/Button.svelte';
 	import Failure from '#lib/components/Failure.svelte';
 	import PageHeading from '#lib/components/PageHeading.svelte';
-	import Progress from '#lib/components/Progress.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import Tag from '#lib/components/Tag.svelte';
+	import Working from '#lib/components/Working.svelte';
 	import { stampName } from '#lib/dates.ts';
+	import { Tasks } from '#lib/tasks.svelte.ts';
 	import {
 		asText,
 		cells,
@@ -19,16 +20,19 @@
 		type Evaluation
 	} from '#lib/views/evaluations.ts';
 
-	/** How often a running evaluation is asked how far it is. */
-	const EVERY = 2000;
-
 	let busy = $state(false);
 	let failure: unknown = $state(null);
 
 	let evaluations: Evaluation[] = $state([]);
 	let versions: Schemas['Versions'] | null = $state(null);
 	let copied: string | null = $state(null);
-	const running = $derived(evaluations.some((e) => e.state === 'running'));
+	const tasks = new Tasks({
+		evaluation: async (r) => {
+			ok(r);
+			await read();
+		}
+	});
+	tasks.resume();
 
 	async function read() {
 		evaluations = ok(await api.GET('/api/v1/suggesters/evaluations')).items;
@@ -39,13 +43,6 @@
 			versions = ok(r);
 		})
 	]).catch((e) => (failure = e));
-
-	$effect(() => {
-		if (!running) return;
-		// A read that fails is tried again.
-		const timer = setInterval(() => read().catch(() => {}), EVERY);
-		return () => clearInterval(timer);
-	});
 
 	async function run(act: () => Promise<unknown>) {
 		busy = true;
@@ -61,12 +58,12 @@
 	}
 
 	const evaluate = (remote: boolean, months?: number) =>
-		run(async () =>
-			ok(await api.POST('/api/v1/suggesters/evaluations', { body: { remote, months } }))
+		tasks.run({ kind: 'evaluation' }, () =>
+			api.POST('/api/v1/suggesters/evaluations', { body: { remote, months } })
 		);
 
 	function withRemote(e: Evaluation) {
-		const n = e.result?.requests;
+		const n = e.result.requests;
 		if (confirm(`Ask remote AI? It takes about ${n} paid ${n === 1 ? 'request' : 'requests'}.`))
 			evaluate(true, e.months);
 	}
@@ -114,10 +111,11 @@
 
 <PageHeading>
 	<h1>AI</h1>
-	<Button onclick={() => evaluate(false)} disabled={busy || running}>Evaluate versions</Button>
+	<Button onclick={() => evaluate(false)} disabled={tasks.busy()}>Evaluate versions</Button>
 	<Button onclick={download} disabled={busy}>Download labeled history</Button>
 </PageHeading>
 {#if failure}<Failure error={failure} />{/if}
+<Working {tasks} />
 
 {#if versions}
 	<dl class="versions">
@@ -146,28 +144,16 @@
 						<div class="muted small">{remoteSaid(e)} · {stampName(e.created_at)}</div>
 					</div>
 					<div class="actions" class:narrow={look === 'narrow'}>
-						{#if e.state === 'done'}
-							<Button onclick={() => copy(e)}>{copied === e.id ? 'Copied' : 'Copy'}</Button>
-							{#if !e.remote && e.result?.requests}
-								<Button onclick={() => withRemote(e)} disabled={busy || running}>
-									Include remote AI
-								</Button>
-							{/if}
+						<Button onclick={() => copy(e)}>{copied === e.id ? 'Copied' : 'Copy'}</Button>
+						{#if !e.remote && e.result.requests}
+							<Button onclick={() => withRemote(e)} disabled={tasks.busy()}>
+								Include remote AI
+							</Button>
 						{/if}
-						<Button danger onclick={() => remove(e.id)} disabled={busy}>
-							{e.state === 'running' ? 'Stop' : 'Delete'}
-						</Button>
+						<Button danger onclick={() => remove(e.id)} disabled={busy}>Delete</Button>
 					</div>
 				</div>
-				{#if e.state === 'running'}
-					<Progress
-						words="{e.months_done} of {e.months} months"
-						done={e.months_done}
-						total={e.months}
-					/>
-				{:else if e.state === 'failed'}
-					<p class="failed">Failed: {e.failure}</p>
-				{:else if look === 'wide'}
+				{#if look === 'wide'}
 					<table>
 						<thead>
 							<tr>

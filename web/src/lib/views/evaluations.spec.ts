@@ -37,10 +37,7 @@ const done: Evaluation = {
 	from: '2025-09',
 	to: '2026-02',
 	remote: false,
-	state: 'done',
 	months: 6,
-	months_done: 6,
-	failure: null,
 	result: {
 		transactions: 40,
 		versions: [
@@ -81,10 +78,6 @@ describe('evaluations', () => {
 				lost: 2
 			}
 		]);
-	});
-
-	it('has nothing to compare before it ends', () => {
-		expect(compared({ ...done, state: 'running', result: null })).toEqual([]);
 	});
 
 	it('names versions, months and what remote AI costs', () => {

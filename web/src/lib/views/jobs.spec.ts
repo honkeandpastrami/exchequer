@@ -1,7 +1,14 @@
 import { expect, it } from 'vitest';
 import { jobWords } from './jobs';
 
-const job = { id: 'j', kind: 'commit_ready', created_at: '', done: 0, total: 0 } as const;
+const job = {
+	id: 'j',
+	kind: 'commit_ready',
+	created_at: '',
+	done: 0,
+	total: 0,
+	stops: false
+} as const;
 
 it('says what a job is doing and how far it is', () => {
 	expect(jobWords(job)).toBe('Committing');

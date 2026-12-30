@@ -651,21 +651,6 @@ async fn a_file_is_not_suggested_for_again_after_itself(pool: PgPool) {
     assert_ne!(read(&pool, &h, &first.id()).await.etag(), first.etag());
 }
 
-/// The newest evaluation, once it isn't running.
-async fn evaluated(pool: &PgPool, h: &H) -> Value {
-    for _ in 0..200 {
-        let r = h
-            .send(pool, "GET", "/api/v1/suggesters/evaluations", None)
-            .await;
-        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-        if r.body["items"][0]["state"] != "running" {
-            return r.body["items"][0].clone();
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    panic!("it's still running");
-}
-
 #[sqlx::test(migrator = "store::MIGRATOR")]
 async fn an_evaluation_compares_versions_on_past_months(pool: PgPool) {
     let h = H::new(&pool).await;
@@ -691,15 +676,12 @@ async fn an_evaluation_compares_versions_on_past_months(pool: PgPool) {
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     // October isn't over: the two before it.
     assert_eq!(
-        (&r.body["from"], &r.body["to"], &r.body["state"]),
-        (&json!("2025-08"), &json!("2025-09"), &json!("running"))
+        (&r.body["from"], &r.body["to"], &r.body["months"]),
+        (&json!("2025-08"), &json!("2025-09"), &json!(2))
     );
-    let e = evaluated(&pool, &h).await;
-    assert_eq!(
-        (&e["state"], &e["months_done"]),
-        (&json!("done"), &json!(2)),
-        "{e}"
-    );
+    let e = &r.body;
+    let list = h.send(&pool, "GET", path, None).await;
+    assert_eq!(&list.body["items"][0], e);
     let result = &e["result"];
     assert_eq!(result["transactions"], json!(12));
     // Remote AI isn't configured.
@@ -739,29 +721,6 @@ async fn an_evaluation_compares_versions_on_past_months(pool: PgPool) {
     assert_eq!(r.status, StatusCode::NO_CONTENT);
     let r = h.send(&pool, "GET", path, None).await;
     assert_eq!(r.body["items"], json!([]));
-}
-
-#[sqlx::test(migrator = "store::MIGRATOR")]
-async fn one_evaluation_runs_at_a_time(pool: PgPool) {
-    let h = H::new(&pool).await;
-    history(&pool, &h).await;
-    sqlx::query(
-        "INSERT INTO ai_evaluation (id, first_month, months, remote)
-         VALUES (gen_random_uuid(), '2025-01-01', 1, false)",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    let path = "/api/v1/suggesters/evaluations";
-    let r = h.send(&pool, "POST", path, Some(json!({}))).await;
-    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
-    // It isn't, after a restart.
-    api::Suggestions::default().start(pool.clone()).await;
-    let e = evaluated(&pool, &h).await;
-    assert_eq!(
-        (&e["state"], &e["failure"]),
-        (&json!("failed"), &json!("the server restarted"))
-    );
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]

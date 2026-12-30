@@ -9,7 +9,9 @@ const kinds: Record<Job['kind'], string> = {
 	undo: 'Undoing',
 	upload: 'Uploading',
 	refresh: 'Refreshing',
-	account: 'Changing the account'
+	account: 'Changing the account',
+	evaluation: 'Evaluating',
+	prices: 'Fetching prices'
 };
 
 const phases: Record<NonNullable<Job['phase']>, string> = {
@@ -20,7 +22,9 @@ const phases: Record<NonNullable<Job['phase']>, string> = {
 	staged: 'Updating other staged files',
 	suggesting: 'Suggesting labels',
 	asking: 'Asking remote AI',
-	undoing: 'Undoing'
+	undoing: 'Undoing',
+	months: 'Evaluating months',
+	prices: 'Fetching prices'
 };
 
 const count = (n: number) => n.toLocaleString('en-US');

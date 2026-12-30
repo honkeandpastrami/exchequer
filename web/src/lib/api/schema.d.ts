@@ -614,7 +614,8 @@ export interface paths {
 		get: operations['jobs_get'];
 		put?: never;
 		post?: never;
-		delete?: never;
+		/** Stop a job that can be stopped: an evaluation. Its answer says so. */
+		delete: operations['jobs_stop'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -760,17 +761,11 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/**
-		 * The latest refresh since the server started: how it went, once it's
-		 *     finished or the wait is over.
-		 */
-		get: operations['prices_refresh_status'];
+		get?: never;
 		put?: never;
 		/**
-		 * Start fetching every commodity's prices in `value_in` for a range of
-		 *     days, again, from the configured sources in order. It answers at once;
-		 *     `GET /prices/refresh` waits for it and tells how it went. While one runs, another isn't
-		 *     started: the one running is returned.
+		 * Fetch every commodity's prices in `value_in` for a range of days, again,
+		 *     from the configured sources in order.
 		 */
 		post: operations['prices_refresh'];
 		delete?: never;
@@ -1391,7 +1386,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Compare versions of AI with what's in use, on the ledger's last months.
-		 *     It runs in the background: one at a time.
+		 *     One runs at a time, and can take minutes.
 		 */
 		post: operations['suggesters_create'];
 		delete?: never;
@@ -1410,7 +1405,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post?: never;
-		/** Delete an evaluation, stopping it if it's running. */
+		/** Delete an evaluation. */
 		delete: operations['suggesters_delete'];
 		options?: never;
 		head?: never;
@@ -2308,19 +2303,14 @@ export interface components {
 		Evaluation: {
 			/** Format: date-time */
 			created_at: string;
-			/** @description Why it failed. */
-			failure?: string | null;
 			from: string;
 			/** Format: uuid */
 			id: string;
 			/** Format: int32 */
 			months: number;
-			/** Format: int32 */
-			months_done: number;
 			/** @description Whether remote AI was asked. */
 			remote: boolean;
-			result?: components['schemas']['EvaluationResult'] | null;
-			state: components['schemas']['EvaluationState'];
+			result: components['schemas']['EvaluationResult'];
 			to: string;
 		};
 		/** @description Counts only: nothing in it names anything in the ledger. */
@@ -2341,8 +2331,6 @@ export interface components {
 			/** @description What's in use first. */
 			versions: components['schemas']['EvaluatedVersion'][];
 		};
-		/** @enum {string} */
-		EvaluationState: 'running' | 'done' | 'failed';
 		/**
 		 * @description Where a transaction came from outside Exchequer, such as its ID in the
 		 *     system it was migrated from. Unique per `source`.
@@ -2549,6 +2537,8 @@ export interface components {
 			/** Format: int32 */
 			parts?: number | null;
 			phase?: components['schemas']['JobPhase'] | null;
+			/** @description Whether it can be stopped. */
+			stops: boolean;
 			/** @description The ID of the set, or of the operation undone. */
 			subject?: string | null;
 			/** Format: int32 */
@@ -2564,13 +2554,30 @@ export interface components {
 			status: number;
 		};
 		/** @enum {string} */
-		JobKind: 'commit' | 'commit_ready' | 'undo' | 'upload' | 'refresh' | 'account';
+		JobKind:
+			| 'commit'
+			| 'commit_ready'
+			| 'undo'
+			| 'upload'
+			| 'refresh'
+			| 'account'
+			| 'evaluation'
+			| 'prices';
 		/**
 		 * @description What a job is doing.
 		 * @enum {string}
 		 */
 		JobPhase:
-			'checking' | 'rows' | 'changes' | 'payments' | 'staged' | 'suggesting' | 'asking' | 'undoing';
+			| 'checking'
+			| 'rows'
+			| 'changes'
+			| 'payments'
+			| 'staged'
+			| 'suggesting'
+			| 'asking'
+			| 'undoing'
+			| 'months'
+			| 'prices';
 		/**
 		 * @description Derived from who is on each side; never stored or entered.
 		 * @enum {string}
@@ -3206,19 +3213,14 @@ export interface components {
 			items: {
 				/** Format: date-time */
 				created_at: string;
-				/** @description Why it failed. */
-				failure?: string | null;
 				from: string;
 				/** Format: uuid */
 				id: string;
 				/** Format: int32 */
 				months: number;
-				/** Format: int32 */
-				months_done: number;
 				/** @description Whether remote AI was asked. */
 				remote: boolean;
-				result?: components['schemas']['EvaluationResult'] | null;
-				state: components['schemas']['EvaluationState'];
+				result: components['schemas']['EvaluationResult'];
 				to: string;
 			}[];
 			/** @description Pass as `cursor` to get the next page; absent on the last page. */
@@ -3799,21 +3801,15 @@ export interface components {
 			/** @description A commodity code. Default: `USD`. */
 			value_in?: string | null;
 		};
-		/** @description A refresh: running, or how it went. */
+		/** @description How a refresh went. */
 		Refreshed: {
 			/**
 			 * @description `source: what went wrong`, for each failure; the next source was
 			 *     asked instead.
 			 */
 			errors: string[];
-			/** Format: date-time */
-			finished_at?: string | null;
-			/** @description Still fetching: `GET /prices/refresh?wait=…` waits for it. */
-			running: boolean;
 			/** @description The configured sources, in the order asked. */
 			sources: string[];
-			/** Format: date-time */
-			started_at: string;
 			/** @description Prices stored or replaced. */
 			stored: number;
 		};
@@ -6687,6 +6683,35 @@ export interface operations {
 			};
 		};
 	};
+	jobs_stop: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description No Content */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description None running that can be stopped */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+		};
+	};
 	users_me: {
 		parameters: {
 			query?: never;
@@ -7107,41 +7132,6 @@ export interface operations {
 			};
 		};
 	};
-	prices_refresh_status: {
-		parameters: {
-			query?: {
-				/**
-				 * @description Seconds to wait for it to finish, at most 50. Default: 0, answer
-				 *     at once.
-				 */
-				wait?: number;
-			};
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Refreshed'];
-				};
-			};
-			/** @description None since the server started */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['Problem'];
-				};
-			};
-		};
-	};
 	prices_refresh: {
 		parameters: {
 			query?: never;
@@ -7155,8 +7145,8 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Accepted */
-			202: {
+			/** @description OK */
+			200: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -8901,6 +8891,15 @@ export interface operations {
 			};
 			/** @description Unprocessable Entity */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['Problem'];
+				};
+			};
+			/** @description It failed: `detail` says why */
+			502: {
 				headers: {
 					[name: string]: unknown;
 				};

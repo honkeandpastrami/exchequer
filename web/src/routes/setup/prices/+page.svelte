@@ -3,10 +3,12 @@
 	import { api, done, ok, type Schemas } from '#lib/api/client.ts';
 	import Amount from '#lib/components/Amount.svelte';
 	import Failure from '#lib/components/Failure.svelte';
+	import Working from '#lib/components/Working.svelte';
 	import RowForm from '#lib/components/RowForm.svelte';
 	import { dayName, today } from '#lib/dates.ts';
 	import DateField from '#lib/components/dates/DateField.svelte';
 	import { referenceState } from '#lib/reference-state.svelte.ts';
+	import { Tasks } from '#lib/tasks.svelte.ts';
 	import { SETTLEMENT_CODE } from '#lib/settlement-currency.ts';
 
 	type Price = Schemas['Price'];
@@ -75,20 +77,16 @@
 		run(async () => {}, false);
 	});
 
-	/** Starts a refresh and follows it; the page stays usable meanwhile. */
-	async function refresh() {
-		failure = null;
-		try {
-			let r = ok(await api.POST('/api/v1/prices/refresh', { body: {} }));
-			refreshed = r;
-			while (r.running) {
-				r = ok(await api.GET('/api/v1/prices/refresh', { params: { query: { wait: 25 } } }));
-				refreshed = r;
-			}
+	const tasks = new Tasks({
+		prices: async (r) => {
+			refreshed = ok(r) as Schemas['Refreshed'];
 			await page();
-		} catch (e) {
-			failure = e;
 		}
+	});
+	tasks.resume();
+	function refresh() {
+		refreshed = null;
+		tasks.run({ kind: 'prices' }, () => api.POST('/api/v1/prices/refresh', { body: {} }));
 	}
 
 	async function read(id: string) {
@@ -211,19 +209,13 @@
 
 <div class="heading">
 	<h1>Prices</h1>
-	<Button onclick={refresh} disabled={refreshed?.running}>
-		{refreshed?.running ? 'Fetching…' : "Fetch today's prices"}
-	</Button>
+	<Button onclick={refresh} disabled={tasks.busy()}>Fetch today's prices</Button>
 	{#if refreshed}
 		{@const from = refreshed.sources.map((n) => sourceName(`provider:${n}`)).join(', ')}
 		<span class="muted">
-			{#if !refreshed.sources.length}
-				No sources configured
-			{:else if refreshed.running}
-				Fetching from {from}…
-			{:else}
-				{refreshed.stored} stored from {from}
-			{/if}
+			{refreshed.sources.length
+				? `${refreshed.stored} stored from ${from}`
+				: 'No sources configured'}
 		</span>
 		{#each refreshed.errors as e (e)}<span class="warning">{e}</span>{/each}
 	{/if}
@@ -231,6 +223,7 @@
 		<Button disabled={!s.ref || form?.id === null} onclick={adding}>Add price</Button>
 	</span>
 </div>
+<Working {tasks} />
 
 {#if s.ref}
 	<label class="filter">

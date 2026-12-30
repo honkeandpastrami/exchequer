@@ -7,7 +7,9 @@
 //! A client that sends `Prefer: respond-async, wait=<seconds>` is answered
 //! 202 with the job if it isn't done by then; others wait for the answer.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, to_bytes};
@@ -32,7 +34,7 @@ use crate::problem::{Path, Problem, Query};
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list))
-        .routes(routes!(get))
+        .routes(routes!(get, stop))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -46,16 +48,22 @@ pub enum JobKind {
     Refresh,
     /// Changing the account of a set's statement.
     Account,
+    /// Comparing versions of AI.
+    Evaluation,
+    /// Fetching prices.
+    Prices,
 }
 
 impl JobKind {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 8] = [
         Self::Commit,
         Self::CommitReady,
         Self::Undo,
         Self::Upload,
         Self::Refresh,
         Self::Account,
+        Self::Evaluation,
+        Self::Prices,
     ];
 
     const fn as_str(self) -> &'static str {
@@ -66,7 +74,14 @@ impl JobKind {
             Self::Upload => "upload",
             Self::Refresh => "refresh",
             Self::Account => "account",
+            Self::Evaluation => "evaluation",
+            Self::Prices => "prices",
         }
+    }
+
+    /// Whether it looks at [`stopped`] on the way.
+    const fn stops(self) -> bool {
+        matches!(self, Self::Evaluation)
     }
 }
 
@@ -79,6 +94,8 @@ fn slow<'a>(method: &Method, path: &'a str) -> Option<(JobKind, Option<&'a str>)
         ("POST", ["staging", set, "commit"]) => (JobKind::Commit, Some(set)),
         ("POST", ["staging", set, "refresh"]) => (JobKind::Refresh, Some(set)),
         ("PATCH", ["staging", set, "statements", _]) => (JobKind::Account, Some(set)),
+        ("POST", ["suggesters", "evaluations"]) => (JobKind::Evaluation, None),
+        ("POST", ["prices", "refresh"]) => (JobKind::Prices, None),
         ("POST", ["history", operation, "undo"]) => (JobKind::Undo, Some(operation)),
         _ => return None,
     })
@@ -104,10 +121,14 @@ pub enum JobPhase {
     Asking,
     /// Putting back what a set changed.
     Undoing,
+    /// Evaluating a month.
+    Months,
+    /// Fetching a commodity's prices.
+    Prices,
 }
 
 impl JobPhase {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 10] = [
         Self::Checking,
         Self::Rows,
         Self::Changes,
@@ -116,6 +137,8 @@ impl JobPhase {
         Self::Suggesting,
         Self::Asking,
         Self::Undoing,
+        Self::Months,
+        Self::Prices,
     ];
 
     const fn as_str(self) -> &'static str {
@@ -128,6 +151,8 @@ impl JobPhase {
             Self::Suggesting => "suggesting",
             Self::Asking => "asking",
             Self::Undoing => "undoing",
+            Self::Months => "months",
+            Self::Prices => "prices",
         }
     }
 }
@@ -159,6 +184,8 @@ pub struct Job {
     part: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     parts: Option<i32>,
+    /// Whether it can be stopped.
+    stops: bool,
     /// Once it's done.
     #[serde(skip_serializing_if = "Option::is_none")]
     answer: Option<JobAnswer>,
@@ -179,10 +206,14 @@ impl TryFrom<JobRow> for Job {
     type Error = Problem;
 
     fn try_from(r: JobRow) -> Result<Self, Problem> {
-        let kind = JobKind::ALL.into_iter().find(|k| k.as_str() == r.kind);
+        let kind = JobKind::ALL
+            .into_iter()
+            .find(|k| k.as_str() == r.kind)
+            .ok_or_else(Problem::internal)?;
         Ok(Self {
             id: r.id,
-            kind: kind.ok_or_else(Problem::internal)?,
+            kind,
+            stops: kind.stops() && r.status.is_none(),
             subject: r.subject,
             version: r.version.map(|v| format!("\"{v}\"")),
             file_name: r.file_name,
@@ -212,6 +243,19 @@ struct Reporter {
     pool: PgPool,
     id: Uuid,
     now: Mutex<(Progress, Option<Instant>)>,
+    stopped: Arc<AtomicBool>,
+}
+
+/// How to stop those running that can be.
+static STOPS: LazyLock<Mutex<HashMap<Uuid, Arc<AtomicBool>>>> = LazyLock::new(Mutex::default);
+
+fn stops() -> std::sync::MutexGuard<'static, HashMap<Uuid, Arc<AtomicBool>>> {
+    STOPS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Turns true once the job running is to stop.
+pub(crate) fn stopped() -> Arc<AtomicBool> {
+    JOB.try_with(|j| j.stopped.clone()).unwrap_or_default()
 }
 
 tokio::task_local! {
@@ -362,13 +406,18 @@ pub async fn run(
         pool: pool.clone(),
         id,
         now: Mutex::default(),
+        stopped: Arc::default(),
     });
+    if kind.stops() {
+        stops().insert(id, job.stopped.clone());
+    }
     // It goes on, and its answer is saved, whether or not the client waits.
     let mut running = tokio::spawn(async move {
         let done = tokio::spawn(JOB.scope(job, next.run(req)));
         let res = done
             .await
             .unwrap_or_else(|_| Problem::internal().into_response());
+        stops().remove(&id);
         save(&pool, id, res).await
     });
     let done = match wait {
@@ -512,4 +561,16 @@ async fn get(
         .await?
         .ok_or_else(Problem::not_found)?;
     Ok(axum::Json(row.try_into()?))
+}
+
+/// Stop a job that can be stopped: an evaluation. Its answer says so.
+#[utoipa::path(delete, path = "/jobs/{id}", tag = "jobs", security(("bearer" = [])),
+    params(("id" = Uuid, Path)),
+    responses((status = NO_CONTENT),
+              (status = NOT_FOUND, description = "None running that can be stopped", body = Problem, content_type = "application/problem+json")))]
+async fn stop(Path(id): Path<Uuid>) -> Result<StatusCode, Problem> {
+    let stops = stops();
+    let stopped = stops.get(&id).ok_or_else(Problem::not_found)?;
+    stopped.store(true, Ordering::Relaxed);
+    Ok(StatusCode::NO_CONTENT)
 }

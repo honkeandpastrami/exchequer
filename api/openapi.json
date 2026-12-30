@@ -3015,6 +3015,44 @@
             "bearer": []
           }
         ]
+      },
+      "delete": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Stop a job that can be stopped: an evaluation. Its answer says so.",
+        "operationId": "jobs_stop",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "None running that can be stopped",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/api/v1/me": {
@@ -3652,58 +3690,11 @@
       }
     },
     "/api/v1/prices/refresh": {
-      "get": {
-        "tags": [
-          "prices"
-        ],
-        "summary": "The latest refresh since the server started: how it went, once it's\nfinished or the wait is over.",
-        "operationId": "prices_refresh_status",
-        "parameters": [
-          {
-            "name": "wait",
-            "in": "query",
-            "description": "Seconds to wait for it to finish, at most 50. Default: 0, answer\nat once.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refreshed"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "None since the server started",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      },
       "post": {
         "tags": [
           "prices"
         ],
-        "summary": "Start fetching every commodity's prices in `value_in` for a range of\ndays, again, from the configured sources in order. It answers at once;\n`GET /prices/refresh` waits for it and tells how it went. While one runs, another isn't\nstarted: the one running is returned.",
+        "summary": "Fetch every commodity's prices in `value_in` for a range of days, again,\nfrom the configured sources in order.",
         "operationId": "prices_refresh",
         "requestBody": {
           "content": {
@@ -3716,8 +3707,8 @@
           "required": true
         },
         "responses": {
-          "202": {
-            "description": "Accepted",
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -6427,7 +6418,7 @@
         "tags": [
           "suggesters"
         ],
-        "summary": "Compare versions of AI with what's in use, on the ledger's last months.\nIt runs in the background: one at a time.",
+        "summary": "Compare versions of AI with what's in use, on the ledger's last months.\nOne runs at a time, and can take minutes.",
         "operationId": "suggesters_create",
         "requestBody": {
           "content": {
@@ -6469,6 +6460,16 @@
                 }
               }
             }
+          },
+          "502": {
+            "description": "It failed: `detail` says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6483,7 +6484,7 @@
         "tags": [
           "suggesters"
         ],
-        "summary": "Delete an evaluation, stopping it if it's running.",
+        "summary": "Delete an evaluation.",
         "operationId": "suggesters_delete",
         "parameters": [
           {
@@ -9577,21 +9578,13 @@
           "from",
           "to",
           "remote",
-          "state",
           "months",
-          "months_done"
+          "result"
         ],
         "properties": {
           "created_at": {
             "type": "string",
             "format": "date-time"
-          },
-          "failure": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why it failed."
           },
           "from": {
             "type": "string"
@@ -9604,26 +9597,12 @@
             "type": "integer",
             "format": "int32"
           },
-          "months_done": {
-            "type": "integer",
-            "format": "int32"
-          },
           "remote": {
             "type": "boolean",
             "description": "Whether remote AI was asked."
           },
           "result": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/EvaluationResult"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "state": {
-            "$ref": "#/components/schemas/EvaluationState"
+            "$ref": "#/components/schemas/EvaluationResult"
           },
           "to": {
             "type": "string"
@@ -9667,14 +9646,6 @@
             "description": "What's in use first."
           }
         }
-      },
-      "EvaluationState": {
-        "type": "string",
-        "enum": [
-          "running",
-          "done",
-          "failed"
-        ]
       },
       "ExternalRef": {
         "type": "object",
@@ -10073,7 +10044,8 @@
           "kind",
           "created_at",
           "done",
-          "total"
+          "total",
+          "stops"
         ],
         "properties": {
           "answer": {
@@ -10135,6 +10107,10 @@
               }
             ]
           },
+          "stops": {
+            "type": "boolean",
+            "description": "Whether it can be stopped."
+          },
           "subject": {
             "type": [
               "string",
@@ -10188,7 +10164,9 @@
           "undo",
           "upload",
           "refresh",
-          "account"
+          "account",
+          "evaluation",
+          "prices"
         ]
       },
       "JobPhase": {
@@ -10202,7 +10180,9 @@
           "staged",
           "suggesting",
           "asking",
-          "undoing"
+          "undoing",
+          "months",
+          "prices"
         ]
       },
       "Kind": {
@@ -11932,21 +11912,13 @@
                 "from",
                 "to",
                 "remote",
-                "state",
                 "months",
-                "months_done"
+                "result"
               ],
               "properties": {
                 "created_at": {
                   "type": "string",
                   "format": "date-time"
-                },
-                "failure": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Why it failed."
                 },
                 "from": {
                   "type": "string"
@@ -11959,26 +11931,12 @@
                   "type": "integer",
                   "format": "int32"
                 },
-                "months_done": {
-                  "type": "integer",
-                  "format": "int32"
-                },
                 "remote": {
                   "type": "boolean",
                   "description": "Whether remote AI was asked."
                 },
                 "result": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/EvaluationResult"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "state": {
-                  "$ref": "#/components/schemas/EvaluationState"
+                  "$ref": "#/components/schemas/EvaluationResult"
                 },
                 "to": {
                   "type": "string"
@@ -13500,11 +13458,9 @@
       },
       "Refreshed": {
         "type": "object",
-        "description": "A refresh: running, or how it went.",
+        "description": "How a refresh went.",
         "required": [
           "sources",
-          "running",
-          "started_at",
           "stored",
           "errors"
         ],
@@ -13516,27 +13472,12 @@
             },
             "description": "`source: what went wrong`, for each failure; the next source was\nasked instead."
           },
-          "finished_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "running": {
-            "type": "boolean",
-            "description": "Still fetching: `GET /prices/refresh?wait=…` waits for it."
-          },
           "sources": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "description": "The configured sources, in the order asked."
-          },
-          "started_at": {
-            "type": "string",
-            "format": "date-time"
           },
           "stored": {
             "type": "integer",

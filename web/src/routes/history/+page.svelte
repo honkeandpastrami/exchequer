@@ -8,8 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, done, jobs, ok, resume, type Schemas } from '#lib/api/client.ts';
-	import { about } from '#lib/api/jobs.svelte.ts';
+	import { api, done, ok, type Schemas } from '#lib/api/client.ts';
 	import Failure from '#lib/components/Failure.svelte';
 	import PageHeading from '#lib/components/PageHeading.svelte';
 	import Quantities from '#lib/components/Quantities.svelte';
@@ -21,6 +20,7 @@
 	import Who from '#lib/components/Who.svelte';
 	import { transactionsPath } from '#lib/filters.ts';
 	import { hashQuery } from '#lib/query.ts';
+	import { Tasks } from '#lib/tasks.svelte.ts';
 	import { reference, type Reference } from '#lib/reference.ts';
 	import { actsText, rowOf, type Value } from '#lib/views/history.ts';
 	import { changedRow, upgradeRow, upgradesSince } from '#lib/views/upgrades.ts';
@@ -41,10 +41,6 @@
 	let next: string | null = $state(null);
 	let loading = $state(false);
 	let failure: unknown = $state(null);
-	/** Per operation: undoing it, or why that failed. */
-	let busy: Record<string, boolean> = $state({});
-	let failed: Record<string, unknown> = $state({});
-
 	/** The operations and the upgrades among them, newest first. */
 	let feed = $derived(
 		[
@@ -96,29 +92,18 @@
 		load(null, entity, upgradeId);
 	});
 
-	/** Undoing that was running when the page opened. */
-	async function pickUp() {
-		for (const j of (await jobs({ running: true })).filter((j) => j.kind === 'undo'))
-			undoing(j.subject ?? '', () => resume(j));
-	}
-	pickUp();
+	const tasks = new Tasks({
+		undo: async (r) => {
+			done(r);
+			await load(null, entity, upgradeId);
+		}
+	});
+	tasks.resume();
 
 	const undo = (op: Operation) =>
-		undoing(`${op.id}`, () =>
+		tasks.run({ kind: 'undo', subject: `${op.id}` }, () =>
 			api.POST('/api/v1/history/{id}/undo', { params: { path: { id: op.id } } })
 		);
-	async function undoing(id: string, ask: () => Promise<{ error?: unknown; response: Response }>) {
-		busy[id] = true;
-		delete failed[id];
-		try {
-			done(await ask());
-			await load(null, entity, upgradeId);
-		} catch (e) {
-			failed[id] = e;
-		} finally {
-			busy[id] = false;
-		}
-	}
 </script>
 
 <PageHeading>
@@ -230,6 +215,7 @@
 
 {#snippet entry(op: Operation, r: Reference)}
 	{@const row = rowOf(op, r)}
+	{@const subject = `${op.id}`}
 	{#snippet description()}
 		{#if row.noun}<span class="tag small">{row.noun}</span>{/if}{row.title}
 	{/snippet}
@@ -243,15 +229,12 @@
 		{#if !op.undoable && !op.undone && !op.uploaded && row.words !== 'Undone' && op.not_undoable}
 			<p class="muted why">Can’t be undone: {op.not_undoable}</p>
 		{/if}
-		{#each about({ kinds: ['undo'], subject: `${op.id}` }) as job (job.id)}<Working {job} />{/each}
 	{/snippet}
 	{#snippet values()}{@render list(row.values)}{/snippet}
 	{#snippet actions()}
 		<div class="tools">
 			{#if op.undoable}
-				<Button fill disabled={busy[op.id]} onclick={() => undo(op)}>
-					{busy[op.id] ? 'Undoing…' : 'Undo'}
-				</Button>
+				<Button fill disabled={tasks.busy({ subject })} onclick={() => undo(op)}>Undo</Button>
 			{/if}
 			{#if row.batch && !op.undone}
 				<Button fill href={resolve(transactionsPath({ import_batch_id: row.batch }))}>
@@ -263,7 +246,7 @@
 			{/if}
 		</div>
 	{/snippet}
-	{#snippet failedForm()}<Failure error={failed[op.id]} />{/snippet}
+	{#snippet working()}<Working {tasks} {subject} />{/snippet}
 	<TransactionRow
 		label="{row.words}: {row.title}, {actsText(row)}"
 		date={row.date}
@@ -274,7 +257,7 @@
 		{status}
 		values={row.values.length ? values : undefined}
 		{actions}
-		form={failed[op.id] ? failedForm : undefined}
+		form={tasks.jobs({ subject }).length || tasks.failed({ subject }).length ? working : undefined}
 	/>
 {/snippet}
 

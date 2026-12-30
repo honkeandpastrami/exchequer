@@ -34,8 +34,8 @@ pub struct Suggestions {
     trained: Arc<Mutex<Trained>>,
     /// Held while the local method learns: once at a time.
     learning: Arc<tokio::sync::Mutex<()>>,
-    /// The evaluation that runs.
-    running: crate::evaluations::Running,
+    /// Held while versions of AI are evaluated: once at a time.
+    evaluating: Arc<tokio::sync::Mutex<()>>,
     /// Suggesting again on staged files.
     again: Arc<crate::staging::Again>,
     remote: Option<Arc<suggest_remote_ai::Remote>>,
@@ -56,7 +56,7 @@ impl Suggestions {
             local,
             trained: Arc::default(),
             learning: Arc::default(),
-            running: Arc::default(),
+            evaluating: Arc::default(),
             again: Arc::default(),
             remote: None,
         }
@@ -85,8 +85,8 @@ impl Suggestions {
         self.again.settled().await;
     }
 
-    pub(crate) fn running(&self) -> &crate::evaluations::Running {
-        &self.running
+    pub(crate) fn evaluating(&self) -> &tokio::sync::Mutex<()> {
+        &self.evaluating
     }
 
     /// The local method, trained on the ledger as it is now.
@@ -137,17 +137,9 @@ impl Suggestions {
         .map_err(|_| Problem::internal())
     }
 
-    /// When the server starts: what was running isn't, and local AI learns.
-    pub async fn start(&self, pool: PgPool) {
-        if let Err(e) = store::evaluations::interrupted(&pool).await {
-            tracing::error!(error = %e, "evaluations of AI couldn't be updated");
-        }
-        self.learn(pool);
-    }
-
     /// Has the local method learn from the ledger as it is now, in the
     /// background; what it learned before is used until then.
-    pub(crate) fn learn(&self, pool: PgPool) {
+    pub fn learn(&self, pool: PgPool) {
         let this = self.clone();
         tokio::spawn(async move {
             let _one = this.learning.lock().await;
