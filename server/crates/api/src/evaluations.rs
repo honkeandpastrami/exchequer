@@ -15,7 +15,7 @@ use sqlx::PgPool;
 use store::evaluations::EvaluationRow;
 use suggest::evaluation::{self, Counts, Outcomes, Tally};
 use suggest::{History, Method, Suggester};
-use suggest_remote_ai::{Catalog, QUESTIONS, Remote};
+use suggest_remote_ai::{Catalog, QUESTIONS, Remote, params::IN_USE};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -80,7 +80,7 @@ async fn versions(State(state): State<AppState>) -> axum::Json<Versions> {
             .iter()
             .map(|v| QuestionsVersion {
                 version: *v,
-                in_use: remote && *v == QUESTIONS[0],
+                in_use: remote && *v == IN_USE,
             })
             .collect(),
         remote,
@@ -270,7 +270,7 @@ async fn create(
         seen.push(id);
         new
     });
-    let mut questions = vec![QUESTIONS[0]];
+    let mut questions = vec![IN_USE];
     for v in req.questions.as_deref().unwrap_or(&QUESTIONS) {
         if !QUESTIONS.contains(v) {
             return Err(Problem::invalid(format!(

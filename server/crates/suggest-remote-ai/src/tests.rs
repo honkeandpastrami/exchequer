@@ -197,7 +197,7 @@ fn level(fake: Arc<Fake>) -> Level {
         &history(),
         &catalog(),
         Some(Arc::new(evidence)),
-        QUESTIONS[0],
+        params::IN_USE,
     )
 }
 
@@ -244,7 +244,11 @@ fn open_labels_are_asked_and_answers_are_ledger_values() {
     let i = l.identity();
     assert_eq!(
         (i.kind, i.name.as_str(), i.version.as_str()),
-        (Kind::Remote, "decision-model", "q4")
+        (
+            Kind::Remote,
+            "decision-model",
+            format!("q{}", params::IN_USE).as_str()
+        )
     );
     assert_eq!(i.details["deployment"], "my-deployment");
 
@@ -345,7 +349,7 @@ fn what_is_due_is_one_more_question() {
             &h,
             &catalog(),
             Some(Arc::new(evidence)),
-            QUESTIONS[0],
+            params::IN_USE,
         );
         let p = l.labels(std::slice::from_ref(&r)).remove(0);
         p.recurring.map(|g| g.value)
@@ -404,7 +408,7 @@ fn cash_is_named_apart() {
         &history,
         &catalog(),
         Some(Arc::new(evidence)),
-        QUESTIONS[0],
+        params::IN_USE,
     );
     let p = &l.labels(&[row("ATM WITHDRAWAL", Facts::default())])[0];
     assert_eq!(
@@ -482,7 +486,7 @@ fn a_refusal_skips_the_row_and_a_failure_stops_asking() {
         code: None,
     });
     let fake = Arc::new(fake);
-    let l = Remote::new(fake.clone(), 1).level(&history(), &catalog(), None, QUESTIONS[0]);
+    let l = Remote::new(fake.clone(), 1).level(&history(), &catalog(), None, params::IN_USE);
     assert_eq!(l.labels(&rows), vec![Proposal::default(); 3]);
     assert_eq!(fake.asked.lock().unwrap().len(), 1);
     // Never answered: the identity is the deployment's.
@@ -510,7 +514,7 @@ fn context_shuffle(items: &mut [u32], seed: &str) {
             .collect(),
         ..Catalog::default()
     };
-    let ctx = context::Context::new(&History::default(), &c, QUESTIONS[0]);
+    let ctx = context::Context::new(&History::default(), &c, params::IN_USE);
     let (_, asked) = ctx.row(
         &Row {
             account: None,
@@ -674,4 +678,9 @@ fn past_mistakes_and_the_likeliest_values_are_shown() {
             .instructions
             .contains("\"corrections\" are past wrong answers")
     );
+}
+
+#[test]
+fn the_questions_in_use_exist() {
+    assert!(QUESTIONS.contains(&params::IN_USE));
 }

@@ -34,8 +34,8 @@ mod tests;
 pub use context::{AccountInfo, Catalog, PartyInfo, bank_fields};
 use context::{Context, Options};
 
-/// Every version of the questions (their wording, options and state), the one
-/// in use first.
+/// Every version of the questions (their wording, options and state);
+/// [`params::IN_USE`] is the one in use.
 pub const QUESTIONS: [u32; 2] = [4, 5];
 
 /// The configured service.
