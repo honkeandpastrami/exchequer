@@ -294,6 +294,15 @@ pub async fn lock(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<i64>, sqlx
     .await
 }
 
+/// Locks every import, in the same order for everyone, until the transaction
+/// ends: before a change that may reach the rows of more than one.
+pub async fn lock_all(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query!("SELECT id FROM staged_import ORDER BY id FOR UPDATE")
+        .fetch_all(db)
+        .await?;
+    Ok(())
+}
+
 pub async fn touch(db: impl PgExecutor<'_>, id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "UPDATE staged_import SET version = version + 1 WHERE id = $1",
@@ -1240,17 +1249,19 @@ pub async fn suggestions(
     .await
 }
 
-/// Replaces the suggestions for the rows of one statement with these.
+/// Replaces the suggestions for these rows of a statement.
 pub async fn set_suggestions(
     db: &mut sqlx::PgConnection,
     import_id: Uuid,
     statement: i16,
+    rows: &[i32],
     items: &[SuggestionRow],
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "DELETE FROM staged_suggestion WHERE import_id = $1 AND statement = $2",
+        "DELETE FROM staged_suggestion WHERE import_id = $1 AND statement = $2 AND position = ANY($3)",
         import_id,
-        statement
+        statement,
+        rows,
     )
     .execute(&mut *db)
     .await?;
@@ -1317,17 +1328,19 @@ pub async fn unshown(
     .await
 }
 
-/// Replaces the answers not shown for the rows of one statement with these.
+/// Replaces the answers not shown for these rows of a statement.
 pub async fn set_unshown(
     db: &mut sqlx::PgConnection,
     import_id: Uuid,
     statement: i16,
+    rows: &[i32],
     items: &[UnshownRow],
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "DELETE FROM staged_unshown WHERE import_id = $1 AND statement = $2",
+        "DELETE FROM staged_unshown WHERE import_id = $1 AND statement = $2 AND position = ANY($3)",
         import_id,
-        statement
+        statement,
+        rows,
     )
     .execute(&mut *db)
     .await?;
@@ -1350,6 +1363,44 @@ pub async fn set_unshown(
         &confidences,
     )
     .execute(&mut *db)
+    .await?;
+    Ok(())
+}
+
+/// What remote AI was last asked about a statement's rows, those it was.
+pub async fn asked(
+    db: impl PgExecutor<'_>,
+    import_id: Uuid,
+    statement: i16,
+) -> Result<Vec<(i32, String)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT position, evidence FROM staged_asked WHERE import_id = $1 AND statement = $2",
+        import_id,
+        statement,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.position, r.evidence)).collect())
+}
+
+/// Records what remote AI was asked about a row.
+pub async fn set_asked(
+    db: impl PgExecutor<'_>,
+    import_id: Uuid,
+    statement: i16,
+    position: i32,
+    evidence: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO staged_asked (import_id, statement, position, evidence)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (import_id, statement, position) DO UPDATE SET evidence = $4",
+        import_id,
+        statement,
+        position,
+        evidence,
+    )
+    .execute(db)
     .await?;
     Ok(())
 }

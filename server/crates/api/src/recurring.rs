@@ -3,6 +3,7 @@
 //! a transaction.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use axum::Extension;
 use axum::extract::State;
@@ -15,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use store::audit::Action;
 use store::recurring::{LooseRow, PaymentRow, RecurringRow};
-use suggest::{Facts, Label, Row, Value};
+use suggest::{Facts, Label, Row, Suggester, Value};
 use time::{Date, Duration, OffsetDateTime};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -27,7 +28,6 @@ use crate::auth::Principal;
 use crate::common::{Snapshot, audit, delete_error, id_cursor, nullable, valid_name, write_error};
 use crate::conventions::{IfMatch, Page, PageParams, etag};
 use crate::problem::{Json, Path, Problem, Query};
-use crate::suggestions::Suggestions;
 use crate::transactions::set_recurring;
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -489,13 +489,12 @@ const ALIKE: usize = 100;
 /// Of `loose`, those of transactions local AI finds most like `row`, and
 /// `seed`, by date; none but `seed` without local AI.
 async fn alike(
-    db: &mut PgConnection,
-    suggestions: &Suggestions,
+    model: Option<Arc<dyn Suggester>>,
     row: Row,
     loose: Vec<LooseRow>,
     seed: Option<(Uuid, i16)>,
 ) -> Result<Vec<LooseRow>, Problem> {
-    let ids: HashSet<Uuid> = match suggestions.trained(db).await? {
+    let ids: HashSet<Uuid> = match model {
         Some(model) => tokio::task::spawn_blocking(move || model.similar(&row, ALIKE))
             .await
             .map_err(|_| Problem::internal())?
@@ -553,10 +552,11 @@ fn payments_of(loose: &[LooseRow]) -> Vec<rules::Payment> {
     loose.iter().map(of).collect()
 }
 
-/// Matches the past transactions that paid one, and records each.
+/// Matches the past transactions that paid one, and records each. `model`:
+/// local AI, trained on them.
 pub(crate) async fn match_past(
     db: &mut PgConnection,
-    suggestions: &Suggestions,
+    model: Option<Arc<dyn Suggester>>,
     principal: Principal,
     id: Uuid,
     today: Date,
@@ -575,7 +575,7 @@ pub(crate) async fn match_past(
             && (other == Value::None || side(l) == other)
     });
     let row = as_row(&r.kind, None, today, amount, &r.name, other);
-    let loose = alike(db, suggestions, row, loose, None).await?;
+    let loose = alike(model, row, loose, None).await?;
     let schedule = schedule(&r)?;
     let through = today + Duration::days(schedule.days() / 2);
     let paid = rules::follow(
@@ -605,6 +605,17 @@ pub(crate) async fn snapshot(db: &mut PgConnection, id: Uuid) -> Result<Option<S
     let Some(found) = tracked_one(db, id).await? else {
         return Ok(None);
     };
+    let item = found.item()?;
+    Snapshot::of(&item, item.version).map(Some)
+}
+
+/// The same, as if nothing had paid it: payments at new prices add amounts,
+/// which aren't changes to it.
+pub(crate) async fn unpaid(db: &mut PgConnection, id: Uuid) -> Result<Option<Snapshot>, Problem> {
+    let Some(mut found) = tracked_one(db, id).await? else {
+        return Ok(None);
+    };
+    found.payments.clear();
     let item = found.item()?;
     Snapshot::of(&item, item.version).map(Some)
 }
@@ -895,7 +906,8 @@ async fn draft(
         side(&seed),
     );
     let key = (seed.transaction_id, seed.position);
-    let loose = alike(&mut db, &state.suggestions, row, loose, Some(key)).await?;
+    let model = state.suggestions.trained(&mut db).await?;
+    let loose = alike(model, row, loose, Some(key)).await?;
     let at = loose
         .iter()
         .position(is_seed)
@@ -967,7 +979,8 @@ async fn create(
     let id = Uuid::now_v7();
     let item = create_in(&mut tx, principal, id, req, state.today()).await?;
     if past {
-        match_past(&mut tx, &state.suggestions, principal, id, state.today()).await?;
+        let model = state.suggestions.trained(&mut tx).await?;
+        match_past(&mut tx, model, principal, id, state.today()).await?;
     }
     tx.commit().await?;
     let mut res = respond(StatusCode::CREATED, item.version, &item);

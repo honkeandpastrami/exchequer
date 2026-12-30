@@ -24,6 +24,7 @@ const UNAUDITED: &[&str] = &[
     "device_sign_in",
     "invite",
     "learned",
+    "staged_asked",
     "token_session",
 ];
 

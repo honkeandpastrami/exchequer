@@ -791,12 +791,16 @@ pub(super) async fn carry_out(
     }
     // Last: the set's own transactions, and its edits, are what they are.
     if part == Part::After {
-        for c in ordered(list(db, set).await?)? {
-            if c.entity == Entity::Recurring.as_str()
+        let mut matching = ordered(list(db, set).await?)?;
+        matching.retain(|c| {
+            c.entity == Entity::Recurring.as_str()
                 && c.action == Action::Create.as_str()
                 && c.body.as_ref().is_some_and(|b| b["match_past"] == true)
-            {
-                recurring::match_past(db, suggestions, principal, c.entity_id, today).await?;
+        });
+        if !matching.is_empty() {
+            let model = suggestions.trained(db).await?;
+            for c in matching {
+                recurring::match_past(db, model.clone(), principal, c.entity_id, today).await?;
             }
         }
     }
@@ -1034,7 +1038,15 @@ pub(crate) async fn unchanged(
         }
         v
     };
-    let now = now(db, entity, e).await?.map(|n| strip(n.shown));
+    let now = match entity {
+        // Recorded before what it matched, which is undone with it. Undoing
+        // it's refused if anything else pays it.
+        Entity::Recurring if e.action == Action::Create.as_str() => {
+            recurring::unpaid(db, e.entity_id).await?
+        }
+        _ => now(db, entity, e).await?,
+    };
+    let now = now.map(|n| strip(n.shown));
     // A balance check's own fields never change; the rest follows the books.
     let same = match entity {
         Entity::BalanceCheck => now.is_some(),

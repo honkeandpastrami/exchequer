@@ -4,7 +4,6 @@
 //! parsed statements and rows, until the set is committed or discarded.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use axum::Extension;
 use axum::body::Bytes;
@@ -44,7 +43,10 @@ use crate::problem::{Json, Path, Problem, Query};
 use crate::suggestions;
 use crate::transactions::{Leg, MAX_SPLITS, NewSplit, NewTransaction, create_in};
 
+mod again;
 pub(crate) mod changes;
+
+pub(crate) use again::{Again, hold};
 
 use changes::{ChangeEdit, ChangeRef, Created, Entity, Part, StagedChange};
 
@@ -1379,48 +1381,30 @@ async fn staged_statements(
     Ok(statements)
 }
 
-/// Suggests these statements' labels again where they aren't yours or
-/// confidently suggested, and touches the imports whose
-/// suggestions changed.
-async fn resuggest(
-    db: &mut PgConnection,
-    levels: &[Arc<dyn suggest::Suggester>],
-    statements: &[(Uuid, i16)],
-) -> Result<HashSet<Uuid>, Problem> {
-    let mut changed = HashSet::new();
-    for (import, statement) in statements {
-        if suggestions::labels(db, levels, *import, *statement, true).await? {
-            changed.insert(*import);
-        }
-    }
-    for id in &changed {
-        store::imports::touch(&mut *db, *id).await?;
-    }
-    Ok(changed)
-}
-
-/// After the ledger changed: works out every other set again, its rows,
-/// their open labels' suggestions and its other changes, and touches those
-/// where something changed.
+/// After the ledger changed: works out every other set again, its rows and
+/// its other changes, and touches those where something changed. What's
+/// suggested for them comes after ([`again`]).
 pub(crate) async fn refresh_others(
     db: &mut PgConnection,
     state: &AppState,
     principal: Principal,
     except: Uuid,
 ) -> Result<(), Problem> {
-    let levels = &state.suggestions.levels(db).await?;
     let before = matched(db).await?;
     let statements = staged_statements(db, Some(except)).await?;
     for (import, statement) in &statements {
         restatus(db, *import, *statement, &HashSet::new()).await?;
     }
-    let mut touched = resuggest(db, levels, &statements).await?;
-    touched.extend(rematch(db, &HashSet::new()).await?);
+    let forgot = suggestions::forget_paid(db, &statements).await?;
+    let mut touched = rematch(db, &HashSet::new()).await?;
     let after = matched(db).await?;
-    for (k, v) in &after {
-        if before.get(k) != Some(v) && !touched.contains(&k.0) {
-            store::imports::touch(&mut *db, k.0).await?;
-            touched.insert(k.0);
+    let changed = after
+        .iter()
+        .filter(|(k, v)| before.get(*k) != Some(*v))
+        .map(|(k, _)| k.0);
+    for id in changed.chain(forgot) {
+        if touched.insert(id) {
+            store::imports::touch(&mut *db, id).await?;
         }
     }
     for set in store::staged_changes::sets(&mut *db, except).await? {
@@ -2404,6 +2388,7 @@ async fn upload(
     }
 
     let id = Uuid::now_v7();
+    let _held = hold(&state, principal);
     let mut tx = state.pool.begin().await?;
     let token = principal.actor().map(|t| *t.as_uuid());
     store::imports::insert(&mut *tx, id, file_name, &sha256, format, token).await?;
@@ -2510,27 +2495,27 @@ async fn upload(
         if !rows.is_empty() {
             store::imports::insert_rows(&mut *tx, id, &rows).await?;
         }
-        match &statement.suggestion {
-            None => {
-                suggestions::account(&mut tx, &levels, id, file_name, &statement).await?;
+        let suggestion = match statement.suggestion {
+            None if account_id.is_none() => {
+                suggestions::account(&mut tx, &levels, id, file_name, &statement).await?
             }
-            told => {
-                store::imports::set_account_suggestion(&mut *tx, id, position, told.as_ref())
-                    .await?;
-            }
-        }
+            told => told,
+        };
+        store::imports::set_account_suggestion(&mut *tx, id, position, suggestion.as_ref()).await?;
         restatus(&mut tx, id, position, &HashSet::new()).await?;
         positions.push(position);
     }
     // Labels once every statement is in: each sees the others' rows as
     // potential transfer matches.
+    let mut unsure = Vec::new();
     for position in positions {
-        suggestions::labels(&mut tx, &levels, id, position, false).await?;
+        unsure.extend(
+            suggestions::labels(&mut tx, &levels, id, position, None)
+                .await?
+                .unsure,
+        );
     }
-    // The other staged files' rows now see this one's as potential
-    // transfer pairs.
-    let others = staged_statements(&mut tx, Some(id)).await?;
-    resuggest(&mut tx, &levels, &others).await?;
+    store::imports::lock_all(&mut *tx).await?;
     rematch(&mut tx, &HashSet::new()).await?;
     let created = one(&mut tx, id).await?;
     audit(
@@ -2544,7 +2529,8 @@ async fn upload(
     )
     .await?;
     tx.commit().await?;
-    Ok(respond_created(&created))
+    again::ask_now(&state, principal, &levels, &unsure).await;
+    Ok(respond_created(&now(&state, id).await?))
 }
 
 /// What the set changes besides its file's rows, in the order it was first
@@ -2626,10 +2612,10 @@ async fn set_statement(
 ) -> Result<Response, Problem> {
     let mut tx = state.pool.begin().await?;
     lock(&mut tx, id, version).await?;
-    let set = edit_statement(&mut tx, &state, principal, id, position, req).await?;
+    let mut asks = Asks::default();
+    let set = edit_statement(&mut tx, &state, principal, id, position, req, &mut asks).await?;
     rematch(&mut tx, &HashSet::new()).await?;
     store::imports::touch(&mut *tx, id).await?;
-    let after = one(&mut tx, id).await?;
     audit(
         &mut tx,
         principal,
@@ -2641,11 +2627,33 @@ async fn set_statement(
     )
     .await?;
     tx.commit().await?;
-    Ok(respond(StatusCode::OK, &after))
+    asks.send(&state, principal).await;
+    Ok(respond(StatusCode::OK, &now(&state, id).await?))
 }
 
-/// Locks a set, if it's still as the client read it.
+/// What a change to a statement's account leaves to ask remote AI, once it's
+/// made.
+#[derive(Default)]
+struct Asks(Vec<(suggestions::Levels, Vec<suggestions::Question>)>);
+
+impl Asks {
+    async fn send(self, state: &AppState, principal: Principal) {
+        for (levels, questions) in &self.0 {
+            again::ask_now(state, principal, levels, questions).await;
+        }
+    }
+}
+
+/// A set as it is now.
+async fn now(state: &AppState, id: Uuid) -> Result<ChangeSet, Problem> {
+    let mut db = state.pool.acquire().await?;
+    one(&mut db, id).await
+}
+
+/// Locks a set, if it's still as the client read it. The others too: a change
+/// to one can reach a transfer pair's other row, in another.
 async fn lock(db: &mut PgConnection, id: Uuid, version: i64) -> Result<(), Problem> {
+    store::imports::lock_all(&mut *db).await?;
     let current = store::imports::lock(&mut *db, id)
         .await?
         .ok_or_else(Problem::not_found)?;
@@ -2665,6 +2673,7 @@ async fn edit_statement(
     id: Uuid,
     position: i16,
     req: StatementUpdate,
+    asks: &mut Asks,
 ) -> Result<Value, Problem> {
     let (_, statement) = store::imports::statements(&mut *db, &[id])
         .await?
@@ -2729,8 +2738,16 @@ async fn edit_statement(
     }
     restatus(db, id, position, &HashSet::new()).await?;
     // The account is context for the rows' labels.
-    let levels = state.suggestions.levels(db).await?;
-    suggestions::labels(db, &levels, id, position, false).await?;
+    let (_, now) = store::imports::statements(&mut *db, &[id])
+        .await?
+        .into_iter()
+        .find(|(_, s)| s.position == position)
+        .ok_or_else(Problem::internal)?;
+    if now.effective_account() != statement.effective_account() {
+        let levels = state.suggestions.levels(db).await?;
+        let done = suggestions::labels(db, &levels, id, position, None).await?;
+        asks.0.push((levels, done.unsure));
+    }
     Ok(json!({ "statement": position, "account_id": account, "confirmed": confirmed }))
 }
 
@@ -2749,28 +2766,42 @@ async fn refresh(
     Path(id): Path<Uuid>,
     IfMatch(version): IfMatch,
 ) -> Result<Response, Problem> {
+    let _held = hold(&state, principal);
     let mut tx = state.pool.begin().await?;
-    lock(&mut tx, id, version).await?;
     let import = store::imports::get(&mut *tx, id)
         .await?
         .ok_or_else(Problem::not_found)?;
     let levels = state.suggestions.levels(&mut tx).await?;
     let statements = store::imports::statements(&mut *tx, &[id]).await?;
+    // Asked before anything is locked: remote AI can take a while.
+    let mut accounts = Vec::new();
     for (_, s) in &statements {
-        if s.suggestion
-            .as_ref()
-            .is_none_or(|a| a.confidence < store::imports::CONFIDENT)
+        if s.account_id.is_none()
+            && s.suggestion
+                .as_ref()
+                .is_none_or(|a| a.confidence < store::imports::CONFIDENT)
         {
-            suggestions::account(&mut tx, &levels, id, import.file_name.as_deref(), s).await?;
+            let name = import.file_name.as_deref();
+            let account = suggestions::account(&mut tx, &levels, id, name, s).await?;
+            accounts.push((s.position, account));
         }
-        restatus(&mut tx, id, s.position, &HashSet::new()).await?;
     }
-    let positions: Vec<(Uuid, i16)> = statements.iter().map(|(_, s)| (id, s.position)).collect();
-    resuggest(&mut tx, &levels, &positions).await?;
+    lock(&mut tx, id, version).await?;
+    for (position, a) in accounts {
+        store::imports::set_account_suggestion(&mut *tx, id, position, a.as_ref()).await?;
+    }
+    let mut unsure = Vec::new();
+    for (_, s) in &statements {
+        restatus(&mut tx, id, s.position, &HashSet::new()).await?;
+        unsure.extend(
+            again::labels(&mut tx, &levels, id, s.position)
+                .await?
+                .unsure,
+        );
+    }
     rematch(&mut tx, &HashSet::new()).await?;
     changes::check(&mut tx, principal, id, state.today(), &HashSet::new()).await?;
     store::imports::touch(&mut *tx, id).await?;
-    let after = one(&mut tx, id).await?;
     audit(
         &mut tx,
         principal,
@@ -2782,7 +2813,8 @@ async fn refresh(
     )
     .await?;
     tx.commit().await?;
-    Ok(respond(StatusCode::OK, &after))
+    again::ask_now(&state, principal, &levels, &unsure).await;
+    Ok(respond(StatusCode::OK, &now(&state, id).await?))
 }
 
 /// Discard a set: nothing of it enters the ledger.
@@ -2892,6 +2924,7 @@ async fn edit(
     lock(&mut tx, id, version).await?;
     let agent = agent(&mut tx, principal).await?;
     let mut done = serde_json::Map::new();
+    let mut asks = Asks::default();
     if let Some(title) = &req.title {
         let title = valid_title(title)?;
         store::imports::set_title(&mut *tx, id, title).await?;
@@ -2909,8 +2942,8 @@ async fn edit(
     if !req.statements.is_empty() {
         let mut set = Vec::new();
         for s in req.statements {
-            let one = edit_statement(&mut tx, &state, principal, id, s.position, s.set).await?;
-            set.push(one);
+            let (at, to) = (s.position, s.set);
+            set.push(edit_statement(&mut tx, &state, principal, id, at, to, &mut asks).await?);
         }
         rematch(&mut tx, &HashSet::new()).await?;
         done.insert("statements".to_owned(), set.into());
@@ -2933,7 +2966,6 @@ async fn edit(
         done.insert("rows".to_owned(), json!(rows));
     }
     store::imports::touch(&mut *tx, id).await?;
-    let after = one(&mut tx, id).await?;
     audit(
         &mut tx,
         principal,
@@ -2945,7 +2977,8 @@ async fn edit(
     )
     .await?;
     tx.commit().await?;
-    Ok(respond(StatusCode::OK, &after))
+    asks.send(&state, principal).await;
+    Ok(respond(StatusCode::OK, &now(&state, id).await?))
 }
 
 /// A row as stored.
@@ -3497,6 +3530,7 @@ async fn commit(
     Path(id): Path<Uuid>,
     IfMatch(version): IfMatch,
 ) -> Result<axum::Json<Committed>, Problem> {
+    let _held = hold(&state, principal);
     let mut tx = state.pool.begin().await?;
     lock(&mut tx, id, version).await?;
     let committed = carry_out(&mut tx, &state, principal, id).await?;
@@ -3992,6 +4026,7 @@ async fn commit_ready(
     Extension(principal): Extension<Principal>,
     Json(body): Json<CommitReady>,
 ) -> Result<axum::Json<ReadyCommitted>, Problem> {
+    let _held = hold(&state, principal);
     let mut imports = Vec::new();
     {
         let mut db = state.pool.acquire().await?;
@@ -4022,6 +4057,7 @@ async fn commit_ready(
             skipped,
         };
         let mut tx = state.pool.begin().await?;
+        store::imports::lock_all(&mut *tx).await?;
         if store::imports::lock(&mut *tx, i.id).await?.is_none() {
             results.push(outcome(None, Some("it's gone".to_owned())));
             continue;

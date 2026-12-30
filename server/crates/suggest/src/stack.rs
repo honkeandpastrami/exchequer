@@ -9,7 +9,9 @@
 
 use uuid::Uuid;
 
-use crate::{Account, CONFIDENT, Facts, Guess, Label, Row, Statement, Suggester, Value, labeled};
+use crate::{
+    Account, CONFIDENT, Facts, Guess, Label, Proposal, Row, Statement, Suggester, Value, labeled,
+};
 
 /// A guess and the level (its index in the stack) that made it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +79,59 @@ fn settled(r: &Row, picks: &Picks, accounts: &[Account]) -> Facts {
     facts
 }
 
+/// The rows with something still short of confident, each by its index and
+/// with everything that's settled as facts: what the next level is asked.
+#[must_use]
+pub fn open(rows: &[Row], picks: &[Picks], accounts: &[Account]) -> Vec<(usize, Row)> {
+    rows.iter()
+        .zip(picks)
+        .enumerate()
+        .filter_map(|(i, (r, p))| {
+            let facts = settled(r, p, accounts);
+            (!facts.all_settled()).then(|| (i, Row { facts, ..r.clone() }))
+        })
+        .collect()
+}
+
+/// Takes a level's proposal for a row it was asked about ([`open`]), where
+/// it's surer than what was picked before.
+pub fn take(picks: &mut Picks, level: usize, asked: &Row, proposal: &Proposal) {
+    for l in Label::ALL {
+        if asked.facts.get(l).is_some() {
+            continue;
+        }
+        let Some(g) = proposal.get(l) else { continue };
+        let pick = Pick {
+            level,
+            guess: g.clone(),
+        };
+        let slot = picks.slot(l);
+        let other = match slot {
+            Some(old) if pick.guess.confidence <= old.guess.confidence => Some(pick),
+            _ => slot.replace(pick),
+        };
+        picks.others.extend(other.map(|o| (l, o)));
+    }
+}
+
+/// Once every level answered: a transfer settled late loses its other
+/// guesses.
+pub fn finish(row: &Row, picks: &mut Picks, accounts: &[Account]) {
+    let other = row.facts.counterparty.or_else(|| {
+        picks
+            .counterparty
+            .as_ref()
+            .filter(|c| c.guess.confidence >= CONFIDENT)
+            .map(|c| c.guess.value)
+    });
+    if other.is_some_and(|v| !labeled(accounts, row.account, row.amount, v)) {
+        for l in [Label::Category, Label::Purpose, Label::Recurring] {
+            *picks.slot(l) = None;
+            picks.others.retain(|o| o.0 != l);
+        }
+    }
+}
+
 /// Labels for each row, in order. A row's own facts are never suggested.
 /// `accounts` are yours, to tell a transfer from an expense or income
 /// between a liquid and a non-liquid account.
@@ -84,54 +139,16 @@ fn settled(r: &Row, picks: &Picks, accounts: &[Account]) -> Facts {
 pub fn labels(levels: &[&dyn Suggester], rows: &[Row], accounts: &[Account]) -> Vec<Picks> {
     let mut out: Vec<Picks> = vec![Picks::default(); rows.len()];
     for (level, s) in levels.iter().enumerate() {
-        // What's settled so far, per row; rows with everything settled sit
-        // this level out.
-        let mut asked = Vec::new();
-        let mut which = Vec::new();
-        for (i, r) in rows.iter().enumerate() {
-            let facts = settled(r, &out[i], accounts);
-            if !facts.all_settled() {
-                asked.push(Row { facts, ..r.clone() });
-                which.push(i);
-            }
-        }
+        let (which, asked): (Vec<usize>, Vec<Row>) = open(rows, &out, accounts).into_iter().unzip();
         if asked.is_empty() {
             break;
         }
-        let proposals = s.labels(&asked);
-        for ((i, row), p) in which.into_iter().zip(&asked).zip(proposals) {
-            for l in Label::ALL {
-                if row.facts.get(l).is_some() {
-                    continue;
-                }
-                let Some(g) = p.get(l) else { continue };
-                let pick = Pick {
-                    level,
-                    guess: g.clone(),
-                };
-                let slot = out[i].slot(l);
-                let other = match slot {
-                    Some(old) if pick.guess.confidence <= old.guess.confidence => Some(pick),
-                    _ => slot.replace(pick),
-                };
-                out[i].others.extend(other.map(|o| (l, o)));
-            }
+        for ((i, row), p) in which.into_iter().zip(&asked).zip(s.labels(&asked)) {
+            take(&mut out[i], level, row, &p);
         }
     }
-    // A transfer settled late: its other guesses go.
     for (r, p) in rows.iter().zip(&mut out) {
-        let other = r.facts.counterparty.or_else(|| {
-            p.counterparty
-                .as_ref()
-                .filter(|c| c.guess.confidence >= CONFIDENT)
-                .map(|c| c.guess.value)
-        });
-        if other.is_some_and(|v| !labeled(accounts, r.account, r.amount, v)) {
-            for l in [Label::Category, Label::Purpose, Label::Recurring] {
-                *p.slot(l) = None;
-                p.others.retain(|o| o.0 != l);
-            }
-        }
+        finish(r, p, accounts);
     }
     out
 }

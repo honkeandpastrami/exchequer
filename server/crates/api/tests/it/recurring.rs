@@ -319,6 +319,42 @@ async fn creating_one_is_undone(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "store::MIGRATOR")]
+async fn a_set_with_one_paid_at_several_prices_is_undone(pool: PgPool) {
+    let h = H::new(&pool).await;
+    for (days, qty) in [(120, "15.49"), (92, "15.49"), (64, "17.99"), (36, "17.99")] {
+        pay(&pool, &h, days, qty, None).await;
+    }
+    let set = Set::new(&pool, &h).await;
+    let item = id();
+    let mut new = video(&h, 120);
+    new["rule"] = "FREQ=WEEKLY;INTERVAL=4".into();
+    new["amount"] = "17.99".into();
+    new["match_past"] = true.into();
+    set.edit(json!([create("recurring", &item, &new)])).await;
+    let r = set.commit().await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = one(&pool, &h, &item).await;
+    let amounts = r.body["amounts"].as_array().unwrap();
+    assert!(amounts.len() > 1, "{}", r.body);
+
+    let ops = h.send(&pool, "GET", "/api/v1/history", None).await;
+    let path = format!("/api/v1/history/{}/undo", ops.body["items"][0]["id"]);
+    // Edited since: that's never lost.
+    let rename = json!({ "name": "Films" });
+    let url = format!("{PATH}/{item}");
+    let r = change(&pool, &h, "PATCH", &url, rename).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = h.send(&pool, "POST", &path, None).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let back = json!({ "name": "Video" });
+    change(&pool, &h, "PATCH", &url, back).await;
+    let r = h.send(&pool, "POST", &path, None).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert_eq!(one(&pool, &h, &item).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(h.totals(&pool, "recurring=true").await, json!([]));
+}
+
+#[sqlx::test(migrator = "store::MIGRATOR")]
 async fn by_period(pool: PgPool) {
     let h = H::new(&pool).await;
     let video = add(&pool, &h.t, PATH, video(&h, 60)).await;

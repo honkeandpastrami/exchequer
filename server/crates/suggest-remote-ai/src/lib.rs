@@ -99,6 +99,12 @@ fn identity(deployment: &str, model: &str, questions: u32) -> Identity {
     }
 }
 
+/// What a guess says for itself: the model, and how sure it is, per mille.
+#[must_use]
+pub fn reason(model: &str, confidence: u16) -> String {
+    format!("{model}: {:.2}", Decimal::new(i64::from(confidence), 3))
+}
+
 /// The remote level, for one state of the ledger.
 pub struct Level {
     decide: Arc<dyn Decide>,
@@ -126,6 +132,18 @@ enum Outcome {
 }
 
 impl Level {
+    /// How many rows are asked about at once.
+    #[must_use]
+    pub fn concurrency(&self) -> usize {
+        self.concurrency
+    }
+
+    /// Whether the service failed: this level asks it nothing more.
+    #[must_use]
+    pub fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
+
     fn ask(&self, state: &serde_json::Value, questions: &[Question]) -> Outcome {
         if questions.is_empty() || self.stopped.load(Ordering::Relaxed) {
             return Outcome::Skipped;
@@ -168,11 +186,7 @@ impl Level {
         Some(Guess {
             value,
             confidence,
-            reason: format!(
-                "{}: {:.2}",
-                self.identity().name,
-                Decimal::new(i64::from(confidence), 3)
-            ),
+            reason: reason(&self.identity().name, confidence),
         })
     }
 

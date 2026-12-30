@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM staged_suggestion WHERE import_id = $1 AND statement = $2 AND position = ANY($3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9226b49496acbbc0d3d936b282d63f4c8855df85e8880b713e7b9ddb552fd3a0"
+}
