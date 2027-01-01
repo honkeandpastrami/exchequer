@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy/release-version on a scratch repository, with a stand-in for `gh`
 # that answers each commit's pull request author and labels from
-# $LABELS_DIR/<commit>.
+# $LABELS_DIR/<commit>, and a pull request's own from $LABELS_DIR/<number>.
 
 set -euo pipefail
 
@@ -13,9 +13,12 @@ mkdir -p "$work/repo/deploy" "$work/bin" "$work/labels"
 cp "$here/deploy/release-version" "$work/repo/deploy/"
 cat > "$work/bin/gh" << 'EOF'
 #!/usr/bin/env bash
-# gh api repos/<repo>/commits/<commit>/pulls --jq ...: the author, then one label per line.
-commit=$(basename "$(dirname "$2")")
-cat "$LABELS_DIR/$commit" 2> /dev/null || true
+# gh api repos/<repo>/commits/<commit>/pulls --jq ..., or repos/<repo>/pulls/<number>:
+# the author, then one label per line.
+case $2 in
+    */commits/*) cat "$LABELS_DIR/$(basename "$(dirname "$2")")" 2> /dev/null || echo ;;
+    *) cat "$LABELS_DIR/$(basename "$2")" ;;
+esac
 EOF
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH" LABELS_DIR="$work/labels" GITHUB_REPOSITORY=example/exchequer
@@ -60,4 +63,13 @@ for n in 1 2 3 4 5 6 7 8 9 10; do
     expect "10.$n"
     git tag -a "v10.$n" -m "v10.$n"
 done
+git commit -q --allow-empty -m "Bump a dependency (#206)" # linked to no pull request
+printf '%s\n' 'dependabot[bot]' release:patch > "$LABELS_DIR/206"
+expect 10.11                   # found by the number in its title
+printf '%s\n' someone > "$LABELS_DIR/206"
+expect 11.0
+printf '%s\n' someone release:patch > "$LABELS_DIR/206"
+expect 10.11
+git commit -q --allow-empty -m "no number"
+expect 11.0
 echo "release-version: ok"

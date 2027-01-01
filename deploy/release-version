@@ -25,9 +25,15 @@ last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*' HEAD)
 IFS=. read -r major patch _ <<< "${last#v}"
 
 bump="patch"
+# The pull request's author on the first line, then one label per line.
+fields='(.user.login // ""), ((.labels // [])[].name)'
 for commit in $(git rev-list --first-parent "$last..HEAD"); do
-    # The pull request's author on the first line, then one label per line.
-    pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" --jq '.[0] | (.user.login // ""), ((.labels // [])[].name)')
+    pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" --jq ".[0] | $fields")
+    # The merge queue can land one pull request as two commits and link it to only
+    # one of them. Both titles end in its number.
+    if [ -z "$pr" ] && [[ $(git log -1 --format=%s "$commit") =~ \(#([0-9]+)\)$ ]]; then
+        pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${BASH_REMATCH[1]}" --jq "$fields")
+    fi
     author=$(head -n 1 <<< "$pr")
     labels=$(tail -n +2 <<< "$pr")
     [ "$author" = "dependabot[bot]" ] && continue
