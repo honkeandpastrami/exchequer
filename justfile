@@ -55,7 +55,7 @@ check: sweep
     cd server && cargo sqlx prepare --workspace --check -- --all-targets
     cd server && cargo clippy --all-targets -- -D warnings
     cd server && cargo deny check licenses bans sources
-    shellcheck deploy/build-images deploy/restore deploy/tests/backup.sh deploy/tests/image-smoke.sh deploy/version deploy/release-version deploy/versions deploy/tests/release-version.sh deploy/tests/versions.sh
+    shellcheck deploy/build-images deploy/restore deploy/tests/backup.sh deploy/tests/image-smoke.sh deploy/version deploy/release-type deploy/release-version deploy/versions deploy/tests/release-version.sh deploy/tests/versions.sh
     cd server && cargo test
     just backup-test
     deploy/tests/release-version.sh

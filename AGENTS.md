@@ -15,9 +15,9 @@ the code must follow.
   everything else.
 - Every button is `web/src/lib/components/Button.svelte`. If a button needs something it
   can't do, change it there, for all of them.
-- Every merge to `main` is a release. Label a pull request `release:patch`, or
-  `release:major` if it adds a feature or changes how the app, the API or the MCP tools are
-  meant to work.
+- Every merge to `main` is a release. Every pull request needs a label: `release:major` if
+  it adds a feature or changes how the app, the API or the MCP tools are meant to work, else
+  `release:patch`.
 - A migration declares what it changes in existing data, with the functions in
   `0034_migration_audit.sql`. Test it through `store::upgrade::run`.
 

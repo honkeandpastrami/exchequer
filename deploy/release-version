@@ -4,11 +4,9 @@
 #   deploy/release-version
 #
 # HEAD already tagged vX.Y (a release run again): X.Y. Otherwise the last
-# release's version, bumped once: a patch (X.Y+1) if every pull request merged
-# since is one, else a major (X+1.0). `release:patch` makes a pull request a
-# patch, unless it has `release:major` too.
-# Dependabot's pull requests are always a patch, whatever their labels: a
-# dependency bump isn't a feature or an API change of ours.
+# release's version, bumped once: a major (X+1.0) if any pull request merged
+# since is one, else a patch (X.Y+1). deploy/release-type says which each is, and
+# one it can't tell fails the release: fix its labels and run it again.
 # Reads the labels with `gh`, so it needs GH_TOKEN and GITHUB_REPOSITORY.
 
 set -euo pipefail
@@ -24,19 +22,19 @@ last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*' HEAD)
 # Tags up to v7 can have a third number, which no longer counts.
 IFS=. read -r major patch _ <<< "${last#v}"
 
-bump="patch"
+bump=""
 for commit in $(git rev-list --first-parent "$last..HEAD"); do
-    # The pull request's author on the first line, then one label per line.
-    pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" --jq '.[0] | (.user.login // ""), ((.labels // [])[].name)')
-    author=$(head -n 1 <<< "$pr")
-    labels=$(tail -n +2 <<< "$pr")
-    [ "$author" = "dependabot[bot]" ] && continue
-    if grep -qx release:major <<< "$labels" || ! grep -qx release:patch <<< "$labels"; then
-        bump=major
-    fi
+    # The pull request's number, author and labels, one per line.
+    pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" --jq '.[0] // empty | .number, .user.login, .labels[].name')
+    # The merge queue can leave a second commit that belongs to no pull request.
+    [ -n "$pr" ] || { echo "$commit has no pull request" >&2; continue; }
+    mapfile -t pr <<< "$pr"
+    type=$(deploy/release-type "${pr[@]:1}") || { echo "#${pr[0]} has no release type" >&2; exit 1; }
+    [ "$bump" = major ] || bump=$type
 done
 
 case $bump in
     major) echo "$((major + 1)).0" ;;
     patch) echo "$major.$((patch + 1))" ;;
+    *) echo "no pull request merged since $last" >&2; exit 1 ;;
 esac
