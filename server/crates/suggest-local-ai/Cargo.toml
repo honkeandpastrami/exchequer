@@ -10,7 +10,7 @@ description = "Local AI: suggestion methods that learn from the ledger, in proce
 workspace = true
 
 [dependencies]
-forust-ml = "0.4.8"
+forust-ml = "0.8.1"
 rust_decimal = "1.43.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.154"
