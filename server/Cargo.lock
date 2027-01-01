@@ -1432,9 +1432,9 @@ dependencies = [
 
 [[package]]
 name = "forust-ml"
-version = "0.4.8"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36e2b0aa48a6ad52ae5ed92f6f41b46bb9b8e80922fb6c23067bab7022f1b114"
+checksum = "762656a13595f848e9318bbd06b50a734ecdb77dc75ccd9d29a1782b466714f4"
 dependencies = [
  "log",
  "rand 0.8.8",
